@@ -315,6 +315,9 @@ def merge(old: Spec | None, new: Spec) -> Spec:
             continue  # a short reply must not overwrite the original brief
         if name == "stones":
             out.stones = merge_stones(o, n)
+        elif (n.present and o.present and o.hedged and not n.hedged and n.value == o.value
+              and n.confidence < CONF_STATED and n.source != Source.CUSTOMER_ANSWER):
+            continue  # the model re-reading a hedged value from our own context is not the customer confirming it (F2-4)
         elif n.present and (not o.present or n.confidence >= o.confidence):
             setattr(out, name, n)
     out.reference_images = list(dict.fromkeys([*out.reference_images, *new.reference_images]))

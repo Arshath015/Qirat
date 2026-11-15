@@ -53,7 +53,9 @@ export const jewellerApi = {
   edit(id: string, body: Json) {
     return request(`/api/jeweller/quotes/${id}/edit`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());
   },
-  approve(id: string) { return request(`/api/jeweller/quotes/${id}/approve`, { method: "POST" }, jw()); },
+  approve(id: string, acknowledged: string[] = []) {
+    return request(`/api/jeweller/quotes/${id}/approve`, { method: "POST", body: JSON.stringify({ acknowledged }), headers: { "Content-Type": "application/json" } }, jw());
+  },
   reject(id: string, reason: string) {
     return request(`/api/jeweller/quotes/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Content-Type": "application/json" } }, jw());
   },

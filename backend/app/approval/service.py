@@ -24,10 +24,25 @@ def _get(session: Session, quote_id: str) -> QuoteRow:
     return row
 
 
-def approve(session: Session, quote_id: str, user: str, now: datetime) -> QuoteRow:
+# Flags on a field that drives the price (karat, size, stones, piece type) while the customer never settled it. A chip among
+# others is easy to miss, so the jeweller must acknowledge each of these by name before the quote can be approved (F2-4).
+ACK_FLAGS = ("unconfirmed:karat", "low_confidence:karat", "unconfirmed:size", "unconfirmed:stones", "unconfirmed:piece_type")
+
+
+def ack_required(flags: list[str] | None) -> list[str]:
+    return [f for f in ACK_FLAGS if f in (flags or [])]
+
+
+def approve(session: Session, quote_id: str, user: str, now: datetime, acknowledged: list[str] | None = None) -> QuoteRow:
     row = _get(session, quote_id)
     if row.status != "pending_approval":
         raise ApprovalError(f"Quote {quote_id} is {row.status}, not pending approval.")
+    missing = [f for f in ack_required(row.flags_json) if f not in (acknowledged or [])]
+    if missing:
+        raise ApprovalError("Acknowledge these before approving: " + ", ".join(missing) + ". Each is a price-driving detail the "
+                            "customer never confirmed. Check it with them, correct it in the editor, or acknowledge it.")
+    if ack_required(row.flags_json):
+        row.flags_json = [*(row.flags_json or []), *[f"acknowledged:{f}" for f in ack_required(row.flags_json)]]
     row.status, row.approved_by, row.approved_at = "approved", user, now
     session.flush()
     return row

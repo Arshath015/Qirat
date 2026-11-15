@@ -78,11 +78,15 @@ def edit(quote_id: str, edits: QuoteEdits, ctx=CtxDep, who: Jeweller = JewellerD
     return quote_detail(ctx, new)
 
 
+class ApproveBody(BaseModel):
+    acknowledged: list[str] = []
+
+
 @router.post("/quotes/{quote_id}/approve")
-def approve_quote(quote_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
+def approve_quote(quote_id: str, body: ApproveBody | None = Body(None), ctx=CtxDep, who: Jeweller = JewellerDep):
     row = _row(ctx, quote_id)
     try:
-        approve(ctx.session, quote_id, who.name, ctx.now())
+        approve(ctx.session, quote_id, who.name, ctx.now(), (body.acknowledged if body else []))
     except ApprovalError as e:
         raise HTTPException(409, str(e))
     state = resume(ctx, row.case_id)  # sends the quote, opens the job ticket, starts the rate watch

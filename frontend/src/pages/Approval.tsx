@@ -10,6 +10,14 @@ const CUSTOM = "__custom__";
 const KARATS = [24, 22, 21, 18, 14, 9];
 const COLOURS = ["yellow", "white", "rose"];
 
+const ACK_TEXT: Record<string, string> = {
+  "unconfirmed:karat": "The karat is unconfirmed: the customer hedged it (\"probably\") and never confirmed it.",
+  "low_confidence:karat": "The karat is low confidence: it was never clearly stated or confirmed.",
+  "unconfirmed:size": "The size is unconfirmed: the customer hedged it and never confirmed it.",
+  "unconfirmed:stones": "The stone details are unconfirmed: the customer hedged them and never confirmed them.",
+  "unconfirmed:piece_type": "The piece type is unconfirmed.",
+};
+
 const STATUS: Record<string, { label: string; tone: string }> = {
   pending_approval: { label: "Awaiting approval", tone: "warn" }, approved: { label: "Approved", tone: "ok" }, sent: { label: "Sent to customer", tone: "ok" },
   rejected: { label: "Rejected", tone: "bad" }, superseded: { label: "Superseded", tone: "" }, accepted: { label: "Accepted by customer", tone: "ok" }, draft: { label: "Draft", tone: "" },
@@ -34,6 +42,7 @@ export default function Approval() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [acked, setAcked] = useState<string[]>([]);
   const [show3d, setShow3d] = useState(false);
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoNote, setPhotoNote] = useState("");
@@ -65,6 +74,8 @@ export default function Approval() {
   if (!d) return <p className="muted">Loading…</p>;
 
   const pending = d.status === "pending_approval";
+  const ackRequired = ((d.ack_required ?? []) as string[]);
+  const allAcked = ackRequired.every((f) => acked.includes(f));
   const quote = d.quote as Json;
   const st = STATUS[d.status] ?? { label: d.status, tone: "" };
   const flags = d.flags as string[];
@@ -274,10 +285,21 @@ export default function Approval() {
 
       {pending && (
         <div className="decision-bar" role="region" aria-label="Decision">
+          {ackRequired.length > 0 && (
+            <fieldset className="ack" style={{ border: "none", padding: 0, margin: 0, flexBasis: "100%" }}>
+              <legend className="small"><strong>The customer never confirmed these price-driving details. Acknowledge each one to approve:</strong></legend>
+              {ackRequired.map((f) => (
+                <label key={f} className="small" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input type="checkbox" checked={acked.includes(f)} onChange={(e) => setAcked(e.target.checked ? [...acked, f] : acked.filter((x) => x !== f))} />
+                  <span>{ACK_TEXT[f] ?? f}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <span className="muted small grow" style={{ minWidth: 200 }}>Nothing is sent to the customer until you approve.</span>
           <input className="reason" aria-label="Reason for rejecting" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Reason for rejecting (optional)" style={{ maxWidth: 280 }} />
           <button type="button" className="btn danger" disabled={busy} onClick={() => act(() => jewellerApi.reject(d.quote_id, rejectReason), () => "Quote rejected")}><Icon name="x" /> Reject</button>
-          <button type="button" className="btn success" disabled={busy} onClick={() => act(() => jewellerApi.approve(d.quote_id), () => "Approved: the quote was sent to the customer")}><Icon name="check" /> Approve and send</button>
+          <button type="button" className="btn success" disabled={busy || !allAcked} onClick={() => act(() => jewellerApi.approve(d.quote_id, acked), () => "Approved: the quote was sent to the customer")}><Icon name="check" /> Approve and send</button>
         </div>
       )}
     </div>

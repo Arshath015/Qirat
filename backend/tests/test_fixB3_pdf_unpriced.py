@@ -13,7 +13,7 @@ from app.planner.loop import customer_reply, resume, start_case
 from app.pricing.types import Quote
 from tests.test_photo import YELLOW, png, ring_image
 
-FIRST = "Like this ring, 18K rose gold size 7, a diamond centre stone about 0.5 carat"
+FIRST = "Like this ring, 18K rose gold size 7, a diamond centre stone, 0.5 carat"
 
 
 def pdf_text(path):

@@ -84,3 +84,21 @@ describe("Approval screen", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/superseded/));
   });
 });
+
+describe("acknowledging unconfirmed price-driving details (F2-4)", () => {
+  it("keeps Approve disabled until each required flag is acknowledged, then sends them", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.endsWith("/approve") && init?.method === "POST"
+        ? json({ ...base, status: "sent", approved_by: "Salim", ack_required: [] })
+        : json({ ...base, flags: ["low_confidence:karat"], ack_required: ["low_confidence:karat"] }));
+    mount();
+    const approve = await screen.findByRole("button", { name: /approve and send/i });
+    expect((approve as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /karat is low confidence/i }));
+    expect((approve as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(approve);
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/approve"))).toBe(true));
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/approve"))!;
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ acknowledged: ["low_confidence:karat"] });
+  });
+});

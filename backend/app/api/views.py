@@ -4,6 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from pathlib import Path
 
+from app.approval.service import ack_required
 from app.messages.quick import quick_replies
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, QuoteRow
 from app.pricing.types import Quote
@@ -112,7 +113,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
     return {
         "quote_id": row.id, "case_id": row.case_id, "version": row.version, "status": row.status,
         "supersedes": row.supersedes, "kind": row.kind, "language": case.language if case else "en",
-        "flags": flags,
+        "flags": flags, "ack_required": [f for f in ack_required(flags) ],
         "needs_close_look": any(f.startswith(("low_confidence", "missing", "side_stones", "preview", "over_budget", "may_exceed", "implausible", "unsupported", "photo:stones", "unconfirmed",
                                           "photo:colour_conflict", "photo:two_tone", "customer_change")) for f in flags),
         "spec": spec.model_dump(mode="json"),
