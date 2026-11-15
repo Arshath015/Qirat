@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 from app.seed import price_book_rows
@@ -16,19 +17,34 @@ def test_the_catalog_has_50_distinct_pieces():
     assert len({r.sku for r in STOCK}) == 50 and len({r.image_path for r in STOCK}) == 50
 
 
+BACKDROP = (244, 244, 242)  # BGR order differs: compared per channel below, all three are within the tolerance
+
+
 @pytest.mark.parametrize("row", STOCK, ids=lambda r: r.sku)
-def test_every_piece_has_a_real_photo_not_a_placeholder(row):
+def test_every_piece_has_a_real_normalized_photo_not_a_placeholder(row):
     p = ROOT / row.image_path
     assert p.is_file(), row.image_path
-    assert p.stat().st_size > 10_000, f"{row.sku}: {p.stat().st_size} bytes looks like a placeholder"
+    assert p.stat().st_size > 5_000, f"{row.sku}: {p.stat().st_size} bytes looks like a placeholder"
     img = cv2.imread(str(p))
-    assert img is not None and min(img.shape[:2]) >= 400, f"{row.sku}: not a decodable photo of useful size"
-    assert float(img.std()) > 8, f"{row.sku}: almost no detail (a flat placeholder?)"
+    assert img is not None and img.shape[:2] == (800, 800), f"{row.sku}: catalog photos are all 800x800"
+    for y, x in ((0, 0), (0, 799), (799, 0), (799, 799), (400, 4)):  # the same plain backdrop on every photo
+        assert all(abs(int(c) - b) <= 8 for c, b in zip(img[y, x][::-1], BACKDROP)), f"{row.sku}: backdrop at {(y, x)}"
+    away = (abs(img.astype(int) - np.array(BACKDROP[::-1])).max(axis=2) > 25).mean()
+    assert 0.004 < away < 0.6, f"{row.sku}: the piece covers {away:.1%} of the frame (empty cut-out or no background removed)"
+
+
+@pytest.mark.parametrize("row", STOCK, ids=lambda r: r.sku)
+def test_the_untouched_original_is_kept_in_raw(row):
+    raw = ROOT / "data/fixtures/catalog/raw" / f"{row.sku}.jpg"
+    assert raw.is_file() and raw.stat().st_size > 10_000
+    img = cv2.imread(str(raw))
+    assert img is not None and min(img.shape[:2]) >= 400
+    assert raw.read_bytes() != (ROOT / row.image_path).read_bytes()  # the catalog image is a processed copy, not the raw file
 
 
 def test_the_photos_are_unique_files():
-    sizes = {(ROOT / r.image_path).read_bytes() for r in STOCK}
-    assert len(sizes) == 50  # no two pieces share the same image
+    assert len({(ROOT / r.image_path).read_bytes() for r in STOCK}) == 50  # no two pieces share the same image
+    assert len({(ROOT / "data/fixtures/catalog/raw" / f"{r.sku}.jpg").read_bytes() for r in STOCK}) == 50
 
 
 def test_the_catalog_covers_the_axes_the_matcher_is_tested_on():
