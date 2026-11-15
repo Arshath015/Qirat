@@ -4,6 +4,8 @@ import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
 
 const KEY = "qirat.case";
 
+const KEY_NOTE = "Your earlier request is no longer available here, so we started a new one.";
+
 function saved(): { id: string; token: string } | null {
   try { const v = localStorage.getItem(KEY); return v ? JSON.parse(v) : null; } catch { return null; }
 }
@@ -18,12 +20,15 @@ export default function Chat() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [fileKey, setFileKey] = useState(0);
+  const [notice, setNotice] = useState("");
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!session) return;
     let live = true;
-    const load = () => customerApi.get(session.id, session.token).then((v) => live && setView(v)).catch(() => undefined);
+    const load = () => customerApi.get(session.id, session.token).then((v) => live && setView(v)).catch((e) => {
+      if (live && e instanceof ApiError && e.status === 404) forget();  // the saved case no longer exists on the server
+    });
     void load();
     const t = setInterval(load, 5000); // pick up the quote once the jeweller approves
     return () => { live = false; clearInterval(t); };
@@ -31,24 +36,42 @@ export default function Chat() {
 
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: "smooth" }); }, [view?.messages?.length]);
 
+  function forget() {
+    try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
+    setSession(null);
+    setView(null);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!text.trim() && !file) return;
     setBusy(true);
     setError("");
+    setNotice("");
     const form = new FormData();
     form.set("text", text);
     if (!session && lang) form.set("language", lang);
     if (file) { form.set("image", file); form.set("consent", String(consent)); }
     try {
-      if (!session) {
+      const begin = async () => {
+        if (lang) form.set("language", lang);
         const v = await customerApi.start(form);
         const s = { id: v.case_id as string, token: v.access_token as string };
         try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked */ }
         setSession(s);
         setView(v);
+      };
+      if (!session) {
+        await begin();
       } else {
-        setView(await customerApi.reply(session.id, session.token, form));
+        try {
+          setView(await customerApi.reply(session.id, session.token, form));
+        } catch (err) {
+          if (!(err instanceof ApiError && err.status === 404)) throw err;
+          forget();  // the saved case is gone (for example the shop reset its data): start a fresh one with this message
+          await begin();
+          setNotice(KEY_NOTE);
+        }
       }
       setText("");
       setFile(null);
@@ -118,6 +141,7 @@ export default function Chat() {
               I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.
             </label>
           )}
+          {notice && <p role="status" className="muted">{notice}</p>}
           {error && <p role="alert" className="error">{error}</p>}
           <button type="submit" className="primary" disabled={busy || (!!file && !consent)}>Send</button>
         </form>

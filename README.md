@@ -37,7 +37,7 @@ Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m
 
 ```powershell
 cd backend ; python -m pytest -q                      # 181 tests
-cd frontend ; npm test ; npm run build                # 10 component tests, typecheck, production build
+cd frontend ; npm test ; npm run build                # 12 component tests, typecheck, production build
 cd backend ; python -m eval.run_eval                  # 50 sample requests: time to quote and number mismatches
 cd backend ; python -m eval.run_eval --adversarial-llm  # a planner LLM that tries to skip approval and slip numbers in
 ```
