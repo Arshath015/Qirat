@@ -136,7 +136,7 @@ def test_the_llm_sees_what_is_known_and_what_was_just_asked():
 def test_a_budget_the_model_invents_is_not_trusted_as_stated():
     llm = FakeLLM([json.dumps({"budget_aed": 9000})])
     sp = extract("a ring", llm=llm, settings=S).spec
-    assert sp.budget_aed.value == D("9000") and sp.budget_aed.confidence == 0.65  # inferred, not stated
+    assert not sp.budget_aed.present  # a number the customer never wrote next to money is not a budget
 
 
 def test_centre_stone_change_without_a_known_stone_asks_which_stone():

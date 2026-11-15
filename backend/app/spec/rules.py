@@ -119,13 +119,35 @@ def extract_size(t: str, piece: str | None) -> SizeSpec | None:
     return None
 
 
-_BUDGET_CUE = r"(?:under|below|less than|up to|maximum|max|budget(?: of| is)?|within|around|about|اقل من|حتي|ميزانيتي|ميزانيه|بحدود|لا تزيد عن)"
-_CUR = r"(?:aed|dhs?|dirhams?|درهم)"
+_BUDGET_WORDS = (r"(?:under|below|less than|up to|upto|maximum|max|budget(?: of| is)?|within|at most|"
+                 r"اقل من|حتي|ميزانيتي|ميزانيه|بحدود|لا تزيد عن)")
+_CUR = r"(?:\b(?:aed|dhs?|dirhams?)\b|درهم)"
+_AMOUNT = r"(\d[\d,]*(?:\.\d+)?)\s*(k\b)?"
+MIN_PLAUSIBLE_BUDGET = Decimal(100)  # without a currency, anything smaller is a size or a count, not a budget
+
+
+def has_money_signal(t: str) -> bool:
+    """A currency or an explicit budget word is present. 'around 6 or 7' has neither, so it is not about money."""
+    return bool(re.search(_CUR, t) or re.search(_BUDGET_WORDS, t))
+
+
+def _scaled(m: "re.Match[str]") -> Decimal | None:
+    v = _num(m.group(1))
+    return v * 1000 if v is not None and m.group(2) else v
 
 
 def extract_budget(t: str) -> Decimal | None:
-    m = re.search(_BUDGET_CUE + rf"\s*(?:{_CUR}\s*)?(\d[\d,]*(?:\.\d+)?)", t)
-    return _num(m.group(1)) if m else None
+    """A budget needs a money signal next to the number. "around" and "about" are NOT signals: 'somewhere around 6 or 7'
+    (a ring size) once became a budget of AED 6."""
+    for pat in (rf"{_CUR}\s*{_AMOUNT}", rf"{_AMOUNT}\s*{_CUR}"):  # "around AED 5,000", "5000 dirhams", "aed 5k"
+        m = re.search(pat, t)
+        if m:
+            return _scaled(m)
+    m = re.search(_BUDGET_WORDS + r"[^\d\n]{0,12}?" + _AMOUNT, t)  # "budget 6000", "under 6,000", "up to 7k"
+    if m:
+        v = _scaled(m)
+        return v if v is not None and v >= MIN_PLAUSIBLE_BUDGET else None
+    return None
 
 
 _SMALLER, _LARGER = "smaller|small|smallest|lighter|petite|slim", "bigger|larger|big|large|heavier"
@@ -205,7 +227,10 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
         b = extract_budget(t)
         if b is not None:
             return b
-        return _num(bare.group(1)) if bare else None
+        # a bare "5000" IS an answer when the question asked was the budget question (this function is only called with the
+        # field that was asked); it is never read into a budget from a size/karat answer, which go through other fields
+        v = _num(bare.group(1)) if bare else None
+        return v if v is not None and v >= MIN_PLAUSIBLE_BUDGET else None
     if field == "stone_type":
         return _earliest(t, STONE_KEYWORDS)
     if field == "stone_carat":

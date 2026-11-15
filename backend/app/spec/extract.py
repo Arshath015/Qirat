@@ -165,8 +165,11 @@ def _fill_from_llm(spec: Spec, raw: RawSpec, text: str, has_image: bool) -> None
         if v is not None and not attr.present:
             _set(attr, v, *conf_for(v))
     if raw.budget_aed is not None and not spec.budget_aed.present:
+        # the model's budget is only accepted when the customer's text quotes that number next to a currency or a budget
+        # word; "around 6 or 7" (a size) must never become a budget just because a model read it that way
         stated = any(raw.budget_aed == n for n in _numbers(text))
-        _set(spec.budget_aed, raw.budget_aed, CONF_STATED if stated else CONF_INFERRED, Source.TEXT)
+        if stated and rules.has_money_signal(rules.prepare(text)):
+            _set(spec.budget_aed, raw.budget_aed, CONF_STATED, Source.TEXT)
     if raw.stones:  # per role: what the text already gave wins, the model only adds a role that is still missing
         have = {s.role for s in spec.stones.value or []}
         add = [StoneSpec(**s.model_dump()) for s in raw.stones if s.role not in have]
