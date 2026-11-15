@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel
 
-from app.approval.service import ApprovalError
+from app.approval.service import ApprovalError, in_bundle
 from app.db.models import QuoteRow
 from app.planner.loop import load_state, save_state
 from app.spec.schema import CONF_ANSWER, KARATS, COLOURS, PIECE_TYPES, SizeSpec, Source, Spec
@@ -63,6 +63,8 @@ def edit_quote(ctx: ToolContext, quote_id: str, user: str, edits: QuoteEdits) ->
         raise ApprovalError(f"Unknown quote {quote_id}.")
     if old.status not in ("draft", "pending_approval"):
         raise ApprovalError(f"Quote {quote_id} is {old.status}; only a quote awaiting approval can be edited.")
+    if in_bundle(ctx.session, quote_id):
+        raise ApprovalError(f"Quote {quote_id} belongs to a custom-and-stock bundle and cannot be edited on its own.")
     case, state = load_state(ctx, old.case_id)
     spec = _patch_spec(state.spec or Spec.model_validate(old.spec_json), edits)
 

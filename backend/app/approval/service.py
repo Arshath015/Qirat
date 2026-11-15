@@ -10,7 +10,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from app.db.models import QuoteRow
+from app.db.models import QuoteBundle, QuoteRow
 
 
 class ApprovalError(Exception):
@@ -33,7 +33,20 @@ def ack_required(flags: list[str] | None) -> list[str]:
     return [f for f in ACK_FLAGS if f in (flags or [])]
 
 
-def approve(session: Session, quote_id: str, user: str, now: datetime, acknowledged: list[str] | None = None) -> QuoteRow:
+def in_bundle(session: Session, quote_id: str) -> bool:
+    return session.query(QuoteBundle).filter(
+        (QuoteBundle.custom_quote_id == quote_id) | (QuoteBundle.stock_quote_id == quote_id)).first() is not None
+
+
+def _not_alone(session: Session, quote_id: str, via_bundle: bool) -> None:
+    if not via_bundle and in_bundle(session, quote_id):
+        raise ApprovalError(f"Quote {quote_id} belongs to a custom-and-stock bundle: decide it together with the other option, "
+                            "from the bundle.")
+
+
+def approve(session: Session, quote_id: str, user: str, now: datetime, acknowledged: list[str] | None = None,
+            *, via_bundle: bool = False) -> QuoteRow:
+    _not_alone(session, quote_id, via_bundle)
     row = _get(session, quote_id)
     if row.status != "pending_approval":
         raise ApprovalError(f"Quote {quote_id} is {row.status}, not pending approval.")
@@ -48,7 +61,8 @@ def approve(session: Session, quote_id: str, user: str, now: datetime, acknowled
     return row
 
 
-def reject(session: Session, quote_id: str, user: str, reason: str, now: datetime) -> QuoteRow:
+def reject(session: Session, quote_id: str, user: str, reason: str, now: datetime, *, via_bundle: bool = False) -> QuoteRow:
+    _not_alone(session, quote_id, via_bundle)
     row = _get(session, quote_id)
     if row.status != "pending_approval":
         raise ApprovalError(f"Quote {quote_id} is {row.status}, not pending approval.")

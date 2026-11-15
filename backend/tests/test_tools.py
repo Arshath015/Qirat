@@ -19,9 +19,11 @@ def spec_from(ctx, text, **kw):
 
 
 # ------------------------------------------------------------------ registry
-def test_all_ten_tools_registered():
-    assert set(REGISTRY) == {"extract_spec", "ask_customer", "match_inventory", "get_gold_rate", "price_quote",
-                             "render_preview", "request_approval", "send_quote", "create_job_ticket", "watch_rate"}
+def test_all_ten_core_tools_and_the_stock_choice_tools_are_registered():
+    core = {"extract_spec", "ask_customer", "match_inventory", "get_gold_rate", "price_quote",
+            "render_preview", "request_approval", "send_quote", "create_job_ticket", "watch_rate"}
+    stock = {"offer_stock_choice", "show_stock_options", "price_bundle", "request_bundle_approval", "send_bundle"}
+    assert set(REGISTRY) == core | stock
 
 
 def test_call_tool_validates_input(ctx):

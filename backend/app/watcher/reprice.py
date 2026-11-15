@@ -109,9 +109,47 @@ def send_reminder(ctx: ToolContext, reminder_id: int, user: str) -> str:
     return r.draft_body
 
 
-def accept_quote(ctx: ToolContext, case_id: str) -> QuoteRow:
-    """The customer accepts the quote they were sent: stop watching the rate and chasing them."""
+def _stop_chasing(ctx: ToolContext, quote_id: str) -> None:
+    for w in ctx.session.query(RateWatch).filter_by(quote_id=quote_id, status="active"):
+        w.status = "cancelled"
+    for r in ctx.session.query(Reminder).filter(Reminder.quote_id == quote_id, Reminder.status.in_(["pending", "due"])):
+        r.status = "cancelled"
+
+
+def _accept_from_bundle(ctx: ToolContext, case, state, quote_id: str | None) -> QuoteRow:
+    """Two options were sent (custom and stock): the customer accepts one, and the other is closed as not chosen."""
+    from app.approval.bundle import quote_ids
+    from app.db.models import QuoteBundle
+    ids = list(quote_ids(ctx.session.get(QuoteBundle, state.bundle_id)).values())
+    if quote_id is None:
+        raise ValueError("Two options were sent to you: say which one you accept.")
+    if quote_id not in state.bundle_approved or quote_id not in ids:
+        raise ValueError(f"{quote_id} is not one of the options sent to you.")
+    q = ctx.session.get(QuoteRow, quote_id)
+    if q is None or q.status != "sent":
+        raise ValueError("There is no sent quote to accept.")
+    q.status = "accepted"
+    for other in state.bundle_approved:
+        if other != quote_id:
+            row = ctx.session.get(QuoteRow, other)
+            if row is not None and row.status == "sent":
+                row.status = "superseded"  # not chosen
+    for qid in ids:
+        _stop_chasing(ctx, qid)
+    state.quote_id, state.quote_status = q.id, "accepted"
+    save_state(ctx, case, state)
+    ctx.session.flush()
+    return q
+
+
+def accept_quote(ctx: ToolContext, case_id: str, quote_id: str | None = None) -> QuoteRow:
+    """The customer accepts the quote they were sent: stop watching the rate and chasing them.
+    ``quote_id`` is only needed when two options (a custom and a stock quote) were sent."""
     case, state = load_state(ctx, case_id)
+    if state.bundle_id and state.bundle_stage == "sent":
+        return _accept_from_bundle(ctx, case, state, quote_id)
+    if quote_id is not None and quote_id != state.quote_id:
+        raise ValueError(f"{quote_id} is not the quote that was sent to you.")
     q = ctx.session.get(QuoteRow, state.quote_id) if state.quote_id else None
     if q is None or q.status != "sent":
         raise ValueError("There is no sent quote to accept.")

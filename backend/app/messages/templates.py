@@ -37,6 +37,11 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_stone_carat_fit": ("To keep your piece around AED {budget}, a {stone} of about {suggested_carat} carat would fit, "
                                 "at an estimated AED {suggested_low} to AED {suggested_high}. Would you like that size, or a different one?"),
         "ask_budget": "Do you have a budget in mind?",
+        "ask_stock_choice": ("We have some similar pieces in stock, or we can make this to your exact spec. "
+                             "Would you like to see the stock options, a custom quote, or both?"),
+        "stock_options_intro": "Here are the closest pieces we have in stock, each at its exact price. Which one would you like?",
+        "bundle_intro": ("Our jeweller approved both options for you: a piece made to your exact spec, and a piece from our stock. "
+                         "Please accept the one you prefer."),
         "ask_side_stone_type": "What kind of stones would you like for the {count} stones: diamonds, or another stone?",
         "ask_side_stone_carat": "What size should each of the {count} {stone} be, in carat? Small stones are often a few hundredths of a carat.",
         "confirm_side_stone_type": "Just to be sure, are the {count} stones {stone_name}, or a different stone?",
@@ -82,6 +87,11 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_stone_carat_fit": ("للبقاء ضمن ميزانيتك البالغة نحو {budget} درهم، يناسبك {stone} بحجم {suggested_carat} قيراط تقريباً، "
                                 "بسعر تقديري من {suggested_low} إلى {suggested_high} درهم. هل يناسبك هذا الحجم أم تفضّل حجماً آخر؟"),
         "ask_budget": "هل لديك ميزانية محددة؟",
+        "ask_stock_choice": ("لدينا بعض القطع المشابهة في المخزون، ويمكننا أيضاً تصنيع القطعة حسب مواصفاتك بالضبط. "
+                             "هل تود الاطلاع على خيارات المخزون، أم عرض سعر مخصص، أم الاثنين معاً؟"),
+        "stock_options_intro": "هذه أقرب القطع المتوفرة لدينا في المخزون، وكل قطعة بسعرها النهائي. أي قطعة تفضل؟",
+        "bundle_intro": ("اعتمد الصائغ الخيارين لك: قطعة مصنوعة حسب مواصفاتك بالضبط، وقطعة من مخزوننا. "
+                         "يرجى قبول الخيار الذي تفضله."),
         "ask_side_stone_type": "ما نوع الأحجام الـ{count} التي تريدها: ألماس أم حجر آخر؟",
         "ask_side_stone_carat": "ما حجم كل واحد من الأحجار الـ{count} ({stone}) بالقيراط؟ الأحجام الصغيرة غالباً أجزاء من مئة من القيراط.",
         "confirm_side_stone_type": "للتأكد فقط، هل الأحجار الـ{count} من نوع {stone_name} أم حجر آخر؟",

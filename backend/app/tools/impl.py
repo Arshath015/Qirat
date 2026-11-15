@@ -366,6 +366,7 @@ class PriceQuoteIn(BaseModel):
     sku: str | None = None  # price a specific stock piece exactly
     confirmed_weight_g: Decimal | None = None
     making_override_aed: Decimal | None = None
+    supersede_open: bool = True  # False when two quotes are prepared together (a bundle): the first must stay open
 
 
 class PriceQuoteOut(BaseModel):
@@ -451,7 +452,8 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
     now = ctx.now()
     for old in ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id,
                                                    QuoteRow.status.in_(["draft", "pending_approval"])):
-        old.status = "superseded"
+        if inp.supersede_open:
+            old.status = "superseded"
     version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id).count() + 1
     qid = next_id(ctx.session, QuoteRow, "Q", now)
     flags = [*inp.spec.flags, *apply_spec_notes(quote, inp.spec, notes)]
@@ -611,7 +613,7 @@ class TicketOut(BaseModel):
       TicketIn)
 def create_job_ticket(ctx: ToolContext, inp: TicketIn) -> TicketOut:
     row = ctx.session.get(QuoteRow, inp.quote_id)
-    if row is None or row.status not in ("approved", "sent"):
+    if row is None or row.status not in ("approved", "sent", "accepted"):
         raise ApprovalError(f"Quote {inp.quote_id} must be approved before a job ticket is opened.")
     quote = Quote.model_validate(row.quote_json)
     existing = ctx.session.query(JobTicket).filter(JobTicket.case_id == row.case_id).first()

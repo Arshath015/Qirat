@@ -42,6 +42,14 @@ class CaseState(BaseModel):
     finished: bool = False
     outcome: str | None = None  # completed | rejected | escalated
     steps: int = 0
+    # stock-or-custom choice (see planner/stock_choice.py); all None/empty when the feature is off or there is nothing to offer
+    stock_step: str | None = None  # None | choose | answer | show | pick_answer | done  (the customer-facing steps)
+    stock_choice: str | None = None  # stock | custom | both | skipped (the customer did not engage: the plain path runs)
+    stock_options: list[dict] = Field(default_factory=list)  # the pieces offered: sku, names, exact price, score, photo path
+    bundle_sku: str | None = None  # the stock piece picked when the customer wants both
+    bundle_id: str | None = None  # set while a custom+stock bundle is being decided / chosen between
+    bundle_stage: str | None = None  # priced | previewed | submitted | decided | sent | accepted
+    bundle_approved: list[str] = Field(default_factory=list)  # quote ids the jeweller approved
     # the stock piece / weight / making the jeweller chose (kept across re-pricing)
     chosen_sku: str | None = None
     confirmed_weight_g: str | None = None

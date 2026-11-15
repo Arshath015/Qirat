@@ -50,7 +50,7 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
             "quick_replies": quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", []),
-                                  ((st.get("spec") or {}).get("size_candidates") or [])), "messages": conversation(ctx, case.id)}
+                                  ((st.get("spec") or {}).get("size_candidates") or []), st.get("stock_options") or []), "messages": conversation(ctx, case.id)}
 
 
 def stone_rows(spec: Spec, flag_below: float) -> list[dict]:

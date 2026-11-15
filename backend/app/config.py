@@ -81,6 +81,11 @@ class Settings(BaseSettings):
     # Matching.
     match_auto_select_threshold: float = 0.72
     match_top_n: int = 3
+    # Stock-or-custom choice: after stock matching, ask the customer whether they want stock options, a custom quote or both.
+    # Turn it off to keep the plain single-quote path for every case.
+    stock_choice_enabled: bool = True
+    stock_choice_min_score: float = 0.60  # a stock piece scoring lower is not "similar" enough to offer
+    stock_choice_max_options: int = 3
     # Files.
     media_dir: str = "./var/media"
 

@@ -22,8 +22,15 @@ YESNO = {"en": ("Yes", "No"), "ar": ("نعم", "لا")}
 SIDE_CARAT_OPTIONS = tuple(Decimal(x) for x in ("0.01", "0.02", "0.03", "0.05"))  # small side stones, per stone
 
 
+STOCK_CHOICE = {  # the three answers to "stock options, a custom quote, or both?": (label, text sent as the answer)
+    "en": [("Stock options", "Show me the stock options"), ("Custom quote", "A custom quote"), ("Both", "Both")],
+    "ar": [("خيارات المخزون", "أرني خيارات المخزون"), ("عرض مخصص", "عرض سعر مخصص"), ("الاثنين", "الاثنين معاً")],
+}
+NONE_OF_THESE = {"en": ("None of these", "None of these, a custom quote"), "ar": ("لا شيء منها", "لا شيء منها، عرض مخصص")}
+
+
 def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None,
-                  size_options: list | None = None) -> list[dict]:
+                  size_options: list | None = None, stock_options: list[dict] | None = None) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
@@ -31,6 +38,12 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
             yes, no = YESNO[lang]
             out += [{"field": field, "label": yes, "value": "yes" if lang == "en" else "نعم"},
                     {"field": field, "label": no, "value": "no" if lang == "en" else "لا"}]
+        elif field == "stock_choice":  # a three-way choice, not free text
+            out += [{"field": field, "label": label, "value": value} for label, value in STOCK_CHOICE[lang]]
+        elif field == "stock_pick":
+            name = "name_ar" if lang == "ar" else "name_en"
+            out += [{"field": field, "label": o.get(name) or o["sku"], "value": o.get(name) or o["sku"]} for o in stock_options or []]
+            out.append({"field": field, "label": NONE_OF_THESE[lang][0], "value": NONE_OF_THESE[lang][1]})
         elif field == "size" and size_options:  # undecided between two sizes: one tap for each
             out += [{"field": field, "label": format_number(Decimal(str(c)), lang), "value": str(c)} for c in size_options]
         elif field == "karat":

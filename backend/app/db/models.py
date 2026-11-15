@@ -120,6 +120,22 @@ class QuoteRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class QuoteBundle(Base):
+    """A custom quote and a stock-piece quote prepared together for one case. The jeweller decides them together (approve one,
+    both or neither) and the customer receives whichever were approved. Quotes keep their own rows; this ties them."""
+
+    __tablename__ = "quote_bundles"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # B-2026-0001
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    custom_quote_id: Mapped[str] = mapped_column(String(32))
+    stock_quote_id: Mapped[str] = mapped_column(String(32))
+    stock_sku: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | decided
+    decided_by: Mapped[str | None] = mapped_column(String(64))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class Outbox(Base):
     """Everything sent to a customer (chat now, WhatsApp later). The chat UI reads from here."""
 

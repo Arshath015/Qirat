@@ -23,7 +23,7 @@ from app.messages import templates as T
 from app.spec import hedge, rules
 from app.tools.core import REGISTRY, ToolContext, next_id
 
-from . import policy
+from . import policy, stock_choice
 from .policy import FINISH, WAIT_CUSTOMER, WAIT_JEWELLER
 from .state import CaseState
 
@@ -110,6 +110,9 @@ def run_tool(ctx: ToolContext, state: CaseState, name: str, args: dict, decided_
 
 
 def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) -> None:
+    if name in stock_choice.STOCK_TOOLS:
+        stock_choice.apply(state, name, out)
+        return
     if name == "extract_spec":
         state.spec = out.spec
         state.spec.language = state.language  # the spec carries the case's language, never a stale default
@@ -131,6 +134,7 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
         state.match_done = True
         state.top_sku = out.candidates[0].sku if out.candidates else None
         state.top_reliable = out.match.reliable_match_found
+        stock_choice.on_match(ctx, state, out)
     elif name == "price_quote":
         if out.status == "ok":
             state.quote_id, state.quote_status, state.price_failure = out.quote_id, "draft", None
@@ -188,11 +192,12 @@ def advance(ctx: ToolContext, case_id: str) -> CaseState:
     state.waiting = None
     ask_below = ctx.settings.ask_below_confidence
     while not state.finished and state.steps < ctx.settings.planner_max_steps:
+        stock_choice.refresh_bundle(ctx, state)
         refresh_quote_status(ctx, state)
         if state.escalation:
             _wait(ctx, state, WAIT_JEWELLER, "policy", f"escalated: {state.escalation}")
             break
-        legal = policy.legal_actions(state, ask_below)
+        legal = policy.legal_actions(state, ask_below, ctx.settings.stock_choice_enabled)
         if not legal:
             state.escalation = "no_legal_move"
             continue
@@ -212,6 +217,7 @@ def advance(ctx: ToolContext, case_id: str) -> CaseState:
         if out is None:
             continue  # escalation was set; next iteration waits for the jeweller
         apply_result(ctx, state, choice, out)
+        stock_choice.after_tool(state, choice)
     else:
         if not state.finished:
             state.escalation = state.escalation or "step_limit"
@@ -256,6 +262,12 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     ctx.session.add(Inbox(case_id=case_id, body=text, image_path=image_path, language=state.language, ts=ctx.now()))
     if detect_language(text, state.language) == "ar":
         state.language = "ar"
+    state.last_customer_text = text
+    if stock_choice.handle_reply(state, text, has_image=bool(image_path)):
+        # an answer to the stock-or-custom question: nothing else in it to read
+        state.suggestion = None
+        save_state(ctx, case, state)
+        return advance(ctx, case_id)
     required = [f for f in state.pending_fields if f not in policy.OPTIONAL_FIELDS]
     state.last_customer_text = text
     sug = state.suggestion

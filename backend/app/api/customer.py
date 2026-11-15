@@ -87,14 +87,18 @@ def get_case(case_id: str, x_case_token: str | None = Header(default=None), ctx=
 
 
 @router.post("/cases/{case_id}/accept")
-def accept(case_id: str, x_case_token: str | None = Header(default=None), ctx=CtxDep):
-    """The customer accepts the quote they were sent; the shop stops re-pricing and chasing."""
+def accept(case_id: str, quote_id: str | None = None, x_case_token: str | None = Header(default=None), ctx=CtxDep):
+    """The customer accepts the quote they were sent; the shop stops re-pricing and chasing. When two options were sent
+    (a custom and a stock quote) ``quote_id`` says which one."""
+    from app.planner.loop import advance, load_state
     from app.watcher.reprice import accept_quote
     _authorised(ctx, case_id, x_case_token)
     try:
-        accept_quote(ctx, case_id)
+        accept_quote(ctx, case_id, quote_id)
     except ValueError as e:
         raise HTTPException(409, str(e))
+    if load_state(ctx, case_id)[1].bundle_id:
+        advance(ctx, case_id)  # the accepted option's job ticket is opened
     return case_view(ctx, ctx.session.get(Case, case_id))
 
 

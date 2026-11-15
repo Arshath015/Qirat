@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from . import stock_choice
 from .state import CaseState
 
 MAX_ASKS_PER_FIELD = 2
@@ -43,7 +44,7 @@ def budget_due(state: CaseState) -> bool:
     that arrives complete goes straight to a quote; the jeweller can still ask about budget)."""
     return (state.spec is not None and state.quote_id is None and not state.spec.budget_aed.present
             and state.ask_attempts.get("budget_aed", 0) == 0
-            and any(n >= 1 for f, n in state.ask_attempts.items() if f != "budget_aed"))
+            and any(n >= 1 for f, n in state.ask_attempts.items() if f != "budget_aed" and f not in stock_choice.STOCK_FIELDS))
 
 
 def exhausted_required(state: CaseState, ask_below: float) -> list[str]:
@@ -54,7 +55,7 @@ def exhausted_required(state: CaseState, ask_below: float) -> list[str]:
             if state.ask_attempts.get(f, 0) >= MAX_ASKS_PER_FIELD and state.spec.is_missing(f)]
 
 
-def legal_actions(state: CaseState, ask_below: float) -> list[str]:
+def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool = False) -> list[str]:
     """Legal next moves, in default priority order."""
     if state.finished:
         return []
@@ -71,10 +72,16 @@ def legal_actions(state: CaseState, ask_below: float) -> list[str]:
     if exhausted_required(state, ask_below):
         return [WAIT_JEWELLER]  # cannot proceed without a human: escalated by the loop
 
+    if state.bundle_id:  # a custom + stock bundle is being decided: its own moves (planner/stock_choice.py)
+        return stock_choice.bundle_moves(state)
+
     status = state.quote_status
     legal: list[str] = []
     pre_quote = state.quote_id is None or status == "superseded"
     if pre_quote:
+        branch = stock_choice.pre_quote_moves(state, stock_choice_enabled)  # stock-or-custom question; None = the usual path
+        if branch is not None:
+            return branch
         if not state.rate_checked:
             legal.append("get_gold_rate")
         if not state.match_done:
@@ -114,6 +121,8 @@ def legal_actions(state: CaseState, ask_below: float) -> list[str]:
 def build_args(tool: str, state: CaseState) -> dict:
     """Tool arguments are always built by code from state, never by the LLM."""
     spec = state.spec
+    if tool in stock_choice.STOCK_TOOLS:
+        return stock_choice.build_args(tool, state)
     if tool == "ask_customer":
         return {"spec": spec, "language": state.language, "case_id": state.case_id,
                 "already_asked": asked_exclusions(state), "customer_said": state.last_customer_text,
