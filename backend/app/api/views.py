@@ -7,7 +7,7 @@ from pathlib import Path
 from app.approval.service import ack_required
 from app.api.catalog import catalog_url
 from app.messages.quick import quick_replies
-from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, QuoteRow
+from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, QuoteBundle, QuoteRow
 from app.pricing.types import Quote
 from app.spec.schema import Spec
 from app.tools.core import ToolContext
@@ -29,17 +29,35 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
              "has_image": bool(m.image_path), "pdf_url": None, "quote": None} for m in
             ctx.session.query(Inbox).filter_by(case_id=case_id)]
     quotes = {q.id: q for q in ctx.session.query(QuoteRow).filter_by(case_id=case_id)}
+    case = ctx.session.get(Case, case_id)
+    st = (case.state_json if case else None) or {}
+    ar = bool(case and case.language == "ar")
+    offers = st.get("stock_options") or []
+    piece_name = {o["sku"]: (o.get("name_ar") if ar else o.get("name_en")) or o["sku"] for o in offers}
+    bundle = ctx.session.query(QuoteBundle).filter_by(case_id=case_id).first()
 
     def card(m):
         q = quotes.get(m.quote_id) if m.quote_id and m.kind in ("quote", "reprice") else None
         if q is None:
             return None
         j = q.quote_json
-        return {"ref": q.id, "kind": j["kind"], "currency": j.get("currency", "AED"), "total_low": j["total_low"],
-                "total_high": j["total_high"], "karat": j["karat"], "status": q.status, "version": q.version}
+        out = {"ref": q.id, "kind": j["kind"], "currency": j.get("currency", "AED"), "total_low": j["total_low"],
+               "total_high": j["total_high"], "karat": j["karat"], "status": q.status, "version": q.version}
+        if bundle is not None and q.id in (bundle.custom_quote_id, bundle.stock_quote_id):  # one of the two options sent together
+            out["option"] = "custom" if q.id == bundle.custom_quote_id else "stock"
+            if out["option"] == "stock":
+                out["piece"] = piece_name.get(bundle.stock_sku, bundle.stock_sku)
+        return out
+
+    def stock_options(m):
+        """The pieces offered to the customer: real catalog photo and the exact price the pricing engine gave (VAT included)."""
+        if m.kind != "stock_options":
+            return None
+        return [{"sku": o["sku"], "name": piece_name[o["sku"]], "price": o["total"], "currency": "AED",
+                 "image_url": catalog_url(o.get("image_path"))} for o in offers]
 
     msgs += [{"direction": "out", "kind": m.kind, "body": m.body, "ts": m.sent_at.isoformat(), "has_image": False,
-              "pdf_url": media_url(ctx, m.pdf_path), "quote": card(m)}
+              "pdf_url": media_url(ctx, m.pdf_path), "quote": card(m), "options": stock_options(m)}
              for m in ctx.session.query(Outbox).filter_by(case_id=case_id)]
     return sorted(msgs, key=lambda m: m["ts"])
 

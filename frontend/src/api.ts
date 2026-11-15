@@ -44,7 +44,9 @@ export const customerApi = {
     return request(`/api/cases/${caseId}/reply`, { method: "POST", body: form }, { "X-Case-Token": token });
   },
   get(caseId: string, token: string) { return request(`/api/cases/${caseId}`, {}, { "X-Case-Token": token }); },
-  accept(caseId: string, token: string) { return request(`/api/cases/${caseId}/accept`, { method: "POST" }, { "X-Case-Token": token }); },
+  accept(caseId: string, token: string, quoteId?: string) {
+    return request(`/api/cases/${caseId}/accept${quoteId ? `?quote_id=${encodeURIComponent(quoteId)}` : ""}`, { method: "POST" }, { "X-Case-Token": token });
+  },
 };
 
 export const jewellerApi = {

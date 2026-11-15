@@ -280,3 +280,9 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .msg.sending .bubble { opacity: 0.7; }
+.stock-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+.stock-card { margin: 0; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.stock-card img, .stock-noimg { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--surface-2); border-radius: var(--radius-sm); }
+.stock-card figcaption { display: grid; gap: 2px; font-size: 13.5px; }
+.stock-price { font-weight: 650; font-variant-numeric: tabular-nums; }
+.qc-option { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--gold); margin-bottom: 4px; }

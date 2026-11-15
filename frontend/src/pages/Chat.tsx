@@ -1,5 +1,5 @@
 import { DragEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, customerApi, Json, range } from "../api";
+import { aed, ApiError, customerApi, Json, range } from "../api";
 import { Brand } from "../components/Console";
 import Icon from "../components/Icon";
 import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
@@ -15,6 +15,7 @@ const COPY = {
     waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", online: "Online",
     privacy: "Photos are private and deleted after the retention period", checked: "Every quote is checked by a jeweller", live: "Priced at today's gold rate",
     drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", download: "Download PDF", again: "Start a new request",
+    choose: "Choose this piece", exactPrice: "Exact price, VAT included", optCustom: "Made to your exact spec", optStock: "From our stock",
     quote: "Your quote", updated: "Updated quote", estimate: "Estimated total", total: "Total incl. VAT", aed: "AED", hint: "Enter to send · Shift+Enter for a new line",
     examples: ["Like this photo, but with a smaller centre stone. Budget around AED 5,000", "An 18K rose gold solitaire ring with a 0.5 carat diamond", "A 22K yellow gold bangle, 20 cm"],
   },
@@ -26,6 +27,7 @@ const COPY = {
     waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", online: "متصل",
     privacy: "الصور خاصة وتُحذف بعد فترة الاحتفاظ", checked: "الصائغ يراجع كل عرض", live: "التسعير بسعر الذهب اليوم",
     drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", download: "تنزيل PDF", again: "بدء طلب جديد",
+    choose: "اختر هذه القطعة", exactPrice: "السعر النهائي شاملاً الضريبة", optCustom: "مصنوعة حسب مواصفاتك", optStock: "من مخزوننا",
     quote: "عرض السعر", updated: "عرض محدّث", estimate: "الإجمالي التقديري", total: "الإجمالي شاملاً الضريبة", aed: "درهم", hint: "Enter للإرسال",
     examples: ["مثل هذه الصورة لكن بحجر مركزي أصغر. ميزانيتي نحو ٥٠٠٠ درهم", "خاتم سوليتير ذهب وردي عيار ١٨ بألماسة ٠٫٥ قيراط", "إسورة ذهب أصفر عيار ٢٢ بطول ٢٠ سم"],
   },
@@ -41,10 +43,29 @@ function clock(ts: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Copy; enabled: boolean; onPick: (name: string) => void }) {
+  return (
+    <div className="stock-grid" role="list" aria-label="Stock pieces">
+      {options.map((o) => (
+        <figure key={o.sku as string} className="stock-card" role="listitem">
+          {o.image_url ? <img src={o.image_url as string} alt={o.name as string} loading="lazy" /> : <div className="stock-noimg" aria-hidden="true" />}
+          <figcaption>
+            <strong>{o.name as string}</strong>
+            <span className="stock-price"><small>{t.aed}</small> {aed(o.price as string)}</span>
+            <span className="muted small">{t.exactPrice}</span>
+          </figcaption>
+          <button type="button" className="btn sm" disabled={!enabled} onClick={() => onPick(o.name as string)}>{t.choose}</button>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; canAccept: boolean; accepted: boolean; onAccept: () => void }) {
   const q = m.quote as Json;
   return (
     <div className="quote-card">
+      {q.option && <div className="qc-option">{q.option === "stock" ? `${t.optStock}: ${q.piece}` : t.optCustom}</div>}
       <div className="qc-head"><span>{m.kind === "reprice" ? t.updated : t.quote} · {q.ref}</span>{accepted && <span className="badge ok">{t.accepted}</span>}</div>
       <div className="qc-total">
         <div className="qc-label">{q.kind === "exact" ? t.total : t.estimate}</div>
@@ -76,6 +97,9 @@ export default function Chat() {
   const uiLang: "en" | "ar" = view?.language === "ar" ? "ar" : view?.language === "en" ? "en" : lang;
   const t = COPY[uiLang];
   const messages = [...((view?.messages ?? []) as Json[]), ...(outgoing ? [outgoing] : [])];
+  const sentCount = messages.filter((m) => m.quote && (m.quote as Json).status === "sent").length;  // two when a custom and a stock option were both sent
+  const canPick = view?.waiting === "customer" && ((view?.pending_fields ?? []) as string[]).includes("stock_pick");
+  const lastOptionsIdx = messages.reduce((acc, m, i) => (m.options ? i : acc), -1);
   const lastQuoteIdx = useMemo(() => { for (let i = messages.length - 1; i >= 0; i--) if (messages[i].quote) return i; return -1; }, [messages]);
 
   useEffect(() => {
@@ -157,9 +181,9 @@ export default function Chat() {
     if (problem) setError(problem); else { setError(""); setFile(f); }
   }
 
-  async function accept() {
+  async function accept(ref?: string) {
     if (!session) return;
-    try { setView(await customerApi.accept(session.id, session.token)); setError(""); }
+    try { setView(await customerApi.accept(session.id, session.token, ref)); setError(""); }
     catch (err) { setError(err instanceof ApiError ? err.message : "Could not accept the quote."); }
   }
 
@@ -209,9 +233,13 @@ export default function Chat() {
               <div key={i} className={`msg ${m.direction}${m.sending ? " sending" : ""}`} aria-busy={m.sending ? true : undefined}>
                 {m.direction === "out" && <span className="avatar" aria-hidden="true">Q</span>}
                 {m.quote ? (
-                  <QuoteCard m={m} t={t} canAccept={i === lastQuoteIdx && view?.quote_status === "sent"} accepted={view?.quote_status === "accepted" && i === lastQuoteIdx} onAccept={accept} />
+                  <QuoteCard m={m} t={t}
+                    canAccept={(m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
+                    accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
                 ) : (
-                  <div className="bubble">{m.body}{m.has_image && <div className="muted small" style={{ marginTop: 4 }}><Icon name="image" /> photo</div>}</div>
+                  <div className="bubble">{m.body}{m.has_image && <div className="muted small" style={{ marginTop: 4 }}><Icon name="image" /> photo</div>}
+                    {m.options && <StockOptions options={m.options as Json[]} t={t} enabled={canPick && i === lastOptionsIdx && !busy} onPick={(name) => void send(name)} />}
+                  </div>
                 )}
                 <span className="time">{m.sending ? "" : clock(m.ts)}</span>
               </div>
