@@ -67,6 +67,8 @@ def purge_expired(ctx: ToolContext) -> dict:
                 keep.append(ph)
         if not gone:
             continue
+        # a path may be stored with either separator (older rows have Windows backslashes): match both spellings
+        gone |= {g.replace(chr(92), "/") for g in gone} | {g.replace("/", chr(92)) for g in gone}
         case.photos_json = keep or None
         for q in session.query(QuoteRow).filter_by(case_id=case.id):
             prev = dict(q.preview_json or {})

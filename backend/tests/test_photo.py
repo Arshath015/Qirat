@@ -70,7 +70,7 @@ def test_extract_spec_tool_reads_the_stored_photo(ctx, tmp_path):
     p.write_bytes(png(ring_image(ROSE)))
     out = call_tool("extract_spec", ctx, {"text": "ring 18K size 12", "image_path": str(p)})
     assert out.spec.colour.value == "rose" and out.spec.photo.available and out.spec.photo.notes
-    assert out.spec.reference_images == [str(p)]
+    assert out.spec.reference_images == [p.as_posix()]
 
 
 def test_photo_in_a_later_reply_is_read_too(ctx, db, tmp_path):

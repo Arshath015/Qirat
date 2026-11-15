@@ -238,7 +238,7 @@ def test_job_ticket_keeps_the_job_but_loses_the_photo(ctx, db, tmp_path):
     st = start_case(ctx, TEXT, image_path=str(upload))
     approve(ctx.session, st.quote_id, "j", ctx.now())
     resume(ctx, st.case_id)
-    assert db.query(JobTicket).one().reference_images_json == [str(upload)]
+    assert db.query(JobTicket).one().reference_images_json == [upload.as_posix()]
     ctx.now = lambda: now + timedelta(days=31)
     purge_expired(ctx)
     t = db.query(JobTicket).one()

@@ -147,6 +147,7 @@ def get_trace(case_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
 def upload(name: str, ctx=CtxDep, who: Jeweller = JewellerDep):
     """The customer's reference photo, for the jeweller only."""
     root = (ctx.media_dir / "uploads").resolve()
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]  # a stored Windows path (var\\media\\uploads\\x.jpg) reaches here whole
     target = (root / name).resolve()
     if root not in target.parents or not target.is_file():
         raise HTTPException(404, "Not found.")

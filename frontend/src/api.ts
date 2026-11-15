@@ -65,13 +65,18 @@ export const jewellerApi = {
   },
   /** The customer's photo, fetched with the jeweller token (an <img> tag cannot send it) and returned as an object URL. */
   async photo(path: string): Promise<string> {
-    const name = path.split(/[\/]/).pop() ?? "";
+    const name = photoFileName(path);
     const res = await fetch(`/api/jeweller/uploads/${encodeURIComponent(name)}`, { headers: jw() });
     if (!res.ok) throw new ApiError(res.status, "Photo not available (it may have been removed after the retention period).");
     return URL.createObjectURL(await res.blob());
   },
   trace(caseId: string) { return request(`/api/jeweller/cases/${caseId}/trace`, {}, jw()); },
 };
+
+/** The file name of a stored photo path. The server may hand back a Windows path (var\\media\\uploads\\x.jpg): split on both separators. */
+export function photoFileName(path: string): string {
+  return path.split(/[/\\]/).pop() ?? "";
+}
 
 /** Amounts arrive as decimal strings from the API; format for display only, never compute with them. */
 export function aed(value: string | number | null | undefined): string {

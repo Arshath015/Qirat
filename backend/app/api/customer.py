@@ -34,7 +34,7 @@ async def _save_image(ctx, upload: UploadFile | None) -> str | None:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{uuid.uuid4().hex}.{ext}"
     path.write_bytes(data)
-    return str(path)
+    return path.as_posix()  # forward slashes on every OS: Windows backslashes broke the jeweller's photo lookup
 
 
 def _authorised(ctx, case_id: str, token: str | None) -> Case:

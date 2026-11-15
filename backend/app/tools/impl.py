@@ -58,7 +58,7 @@ def extract_spec(ctx: ToolContext, inp: ExtractSpecIn) -> ExtractSpecOut:
         from pathlib import Path
         p = Path(inp.image_path)
         if p.is_file():
-            image, refs = p.read_bytes(), [str(p)]
+            image, refs = p.read_bytes(), [p.as_posix()]  # forward slashes: the jeweller console looks the file up by name
     res: ExtractionResult = extract(inp.text, llm=ctx.llm, settings=ctx.settings, image=image,
                                     existing=inp.existing_spec, language=inp.language,
                                     answering_field=inp.answering_field, reference_images=refs,
