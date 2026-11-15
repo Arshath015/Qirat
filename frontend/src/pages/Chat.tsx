@@ -1,0 +1,100 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { ApiError, customerApi, Json } from "../api";
+
+const KEY = "qirat.case";
+
+function saved(): { id: string; token: string } | null {
+  try { const v = localStorage.getItem(KEY); return v ? JSON.parse(v) : null; } catch { return null; }
+}
+
+export default function Chat() {
+  const [session, setSession] = useState(saved());
+  const [view, setView] = useState<Json | null>(null);
+  const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    let live = true;
+    const load = () => customerApi.get(session.id, session.token).then((v) => live && setView(v)).catch(() => undefined);
+    void load();
+    const t = setInterval(load, 5000); // pick up the quote once the jeweller approves
+    return () => { live = false; clearInterval(t); };
+  }, [session]);
+
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: "smooth" }); }, [view?.messages?.length]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!text.trim() && !file) return;
+    setBusy(true);
+    setError("");
+    const form = new FormData();
+    form.set("text", text);
+    if (file) { form.set("image", file); form.set("consent", String(consent)); }
+    try {
+      if (!session) {
+        const v = await customerApi.start(form);
+        const s = { id: v.case_id as string, token: v.access_token as string };
+        try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked */ }
+        setSession(s);
+        setView(v);
+      } else {
+        setView(await customerApi.reply(session.id, session.token, form));
+      }
+      setText("");
+      setFile(null);
+    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not send."); }
+    setBusy(false);
+  }
+
+  function newRequest() {
+    try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
+    setSession(null); setView(null);
+  }
+
+  const messages = (view?.messages ?? []) as Json[];
+  const rtl = view?.language === "ar";
+
+  return (
+    <div className="chat" dir={rtl ? "rtl" : "ltr"}>
+      <h1>Custom jewellery order</h1>
+      {messages.length === 0 && <p className="muted">Describe the piece you want, or send a photo. English or Arabic. أرسل وصفاً أو صورة.</p>}
+      <div className="log" aria-live="polite">
+        {messages.map((m, i) => (
+          <div key={i} className={`bubble ${m.direction}`}>
+            {m.body}
+            {m.pdf_url && <div><a href={m.pdf_url} target="_blank" rel="noreferrer">Download quote (PDF)</a></div>}
+          </div>
+        ))}
+        {view?.waiting === "jeweller" && <p className="muted">Waiting for our jeweller to check your quote…</p>}
+        <div ref={end} />
+      </div>
+      {view?.finished ? (
+        <p><button type="button" onClick={newRequest}>Start a new request</button></p>
+      ) : (
+        <form className="composer" onSubmit={submit}>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Your message"
+            placeholder="e.g. Like this, in 18K rose gold, under AED 6,000" />
+          {!session && (
+            <>
+              <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Reference photo" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              {file && (
+                <label className="check">
+                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                  I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.
+                </label>
+              )}
+            </>
+          )}
+          {error && <p role="alert" className="error">{error}</p>}
+          <button type="submit" className="primary" disabled={busy || (!!file && !consent)}>Send</button>
+        </form>
+      )}
+    </div>
+  );
+}

@@ -46,3 +46,11 @@ Judgement calls made while building, so they can be reviewed in one place.
 - A rejected quote ends the case (outcome `rejected`); a jeweller edit (step 5) creates a new version and re-opens it.
 - Tool exceptions are audited and escalate (`tool_error:<tool>`); they never crash a case. New tables: `audit_log`, `inbox`.
 - The checkpoint you named, "end of step 4 (approval screen)", is ambiguous between the planner (4) and the approval screen (5). I kept building rather than stop.
+
+## Step 5: jeweller approval screen
+- FastAPI app (`app.api.main:create_app`) + React/Vite frontend (`frontend/`). Run: `python -m app.seed`, `uvicorn app.api.main:create_app --factory`, `npm run dev`. Sample data in `app/seed.py` is **illustrative, not real prices or rates**.
+- Approval screen: spec with confidence bars and flags, price lines with source-row chips, three closest stock pieces with exact prices, preview (always labelled an illustration) with a lazy-loaded Three.js GLB viewer, edit and re-price, approve/reject. A customer chat page and a trace page are included (trace polished in step 8).
+- **Nothing sends without approval**: `approve` is the only route that sets `approved`; `send_quote` refuses anything else. An edit never mutates a quote: it re-prices through the engine and creates a new version that supersedes the old (the old one can no longer be approved: 409).
+- Auth: the jeweller API uses a shared bearer token (`QIRAT_JEWELLER_TOKEN`, default `dev-token`). **A placeholder, change it for any real deployment.** Customer endpoints are public but every case call needs the case's secret token (case ids are sequential), uploads are served to the jeweller only, previews/PDFs use unguessable names. There is no rate limiting yet.
+- Photos and phone numbers are only accepted with a consent flag. Retention purge comes in step 6.
+- A browser smoke test of the demo flow found a real gap: a stock quote of AED 7,164.94 for a customer with a AED 6,000 budget went unflagged. Now flagged `over_budget` / `may_exceed_budget` (compared in code) and shown in the approval banner. The jeweller decides.

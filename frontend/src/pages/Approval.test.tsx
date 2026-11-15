@@ -1,0 +1,86 @@
+import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Approval from "./Approval";
+
+const base = {
+  quote_id: "Q-2026-0002", case_id: "C-2026-0001", version: 1, status: "pending_approval", supersedes: null,
+  kind: "range", language: "en", flags: ["missing:size"], needs_close_look: true,
+  spec: { reference_images: [] },
+  spec_rows: [
+    { field: "karat", value: "18", confidence: 0.9, source: "text", flagged: false },
+    { field: "size", value: null, confidence: 0, source: null, flagged: true },
+  ],
+  quote: {
+    kind: "range", gold_rate_id: "gr_000004", gold_rate_aed_per_g: "360.00", weight_low_g: "4.0", weight_high_g: "6.5",
+    total_low: "1575.00", total_high: "2425.50", assumptions: ["Estimated weight range; the jeweller confirms the final weight."],
+    lines: [
+      { code: "metal", label: "18K gold", low: "1440.00", high: "2340.00", formula: "4.0-6.5g x 360.00 AED/g", source_ids: ["gr_000004", "pb_wb_02"] },
+      { code: "vat", label: "VAT 5%", low: "75.00", high: "115.50", formula: "5% of subtotal", source_ids: ["config:vat_rate"] },
+    ],
+  },
+  matches: [{ sku: "SKU-1001", name_en: "Rose gold solitaire ring", match_score: 0.8, reliable: true, total: "6130.69", price_error: null }],
+  chosen_sku: null, confirmed_weight_g: null, making_override_aed: null,
+  preview: { status: "ok", label: "Illustration only: not the final piece", image_url: "/api/media/previews/x/preview.svg", glb_url: null, glb_note: null, error: null },
+  versions: [{ id: "Q-2026-0002", version: 1, status: "pending_approval", kind: "range", total_low: "1575.00", total_high: "2425.50" }],
+  approved_by: null, rejected_reason: null, job_ticket_id: null, conversation: [{ direction: "in", body: "18K ring", kind: "message" }],
+};
+
+function mount() {
+  return render(
+    <MemoryRouter initialEntries={["/jeweller/quotes/Q-2026-0002"]}>
+      <Routes><Route path="/jeweller/quotes/:quoteId" element={<Approval />} /></Routes>
+    </MemoryRouter>,
+  );
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+describe("Approval screen", () => {
+  it("shows spec with flags, price lines with source ids, the preview label, and the decision buttons", async () => {
+    fetchMock.mockImplementation(() => json(base));
+    mount();
+    expect(await screen.findByText(/Look closer before approving/)).toBeTruthy();
+    expect(screen.getByText("gr_000004")).toBeTruthy();
+    expect(screen.getByText("config:vat_rate")).toBeTruthy();
+    expect(screen.getByText(/Illustration only/)).toBeTruthy();
+    expect(screen.getByText("missing")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Approve and send/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+
+  it("approving calls the approve endpoint and then shows the sent state without decision buttons", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url.endsWith("/approve") && init?.method === "POST"
+        ? json({ ...base, status: "sent", approved_by: "Salim", job_ticket_id: "JT-2026-0001" })
+        : json(base));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
+    expect(await screen.findByText(/Approved by Salim/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve and send/ })).toBeNull();
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/approve"));
+    expect(call?.[1]?.method).toBe("POST");
+  });
+
+  it("does not offer approval for a superseded quote", async () => {
+    fetchMock.mockImplementation(() => json({ ...base, status: "superseded" }));
+    mount();
+    expect(await screen.findByText(/Superseded by a newer version/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve and send/ })).toBeNull();
+  });
+
+  it("surfaces an API error instead of failing silently", async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      init?.method === "POST" ? json({ detail: "Quote Q-2026-0002 is superseded, not pending approval." }, 409) : json(base));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Approve and send/ }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/superseded/));
+  });
+});

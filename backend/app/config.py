@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Planner: let the LLM choose among the legal next moves (off = deterministic default order).
     planner_use_llm: bool = False
     planner_max_steps: int = 40
+    # Jeweller API: shared-secret placeholder for real auth. CHANGE IN ANY NON-DEV DEPLOYMENT.
+    jeweller_token: str = "dev-token"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # Matching.
     match_auto_select_threshold: float = 0.72
     match_top_n: int = 3

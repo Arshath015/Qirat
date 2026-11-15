@@ -285,6 +285,12 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
     version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id).count() + 1
     qid = next_id(ctx.session, QuoteRow, "Q", now)
     flags = [*inp.spec.flags, *notes]
+    budget = inp.spec.budget_aed.value if inp.spec.budget_aed.present else None
+    if budget is not None:  # the customer's own number, compared in code; the jeweller decides what to do
+        if quote.total_low > budget:
+            flags.append("over_budget")
+        elif quote.total_high > budget:
+            flags.append("may_exceed_budget")
     ctx.session.add(QuoteRow(
         id=qid, case_id=inp.case_id, version=version, kind=quote.kind.value, status="draft",
         quote_json=quote.model_dump(mode="json"), spec_json=inp.spec.model_dump(mode="json"),
@@ -354,7 +360,7 @@ def request_approval(ctx: ToolContext, inp: ApprovalIn) -> ApprovalOut:
     row.flags_json = flags
     ctx.session.flush()
     return ApprovalOut(quote_id=row.id, status=row.status, flags=flags,
-                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones")) for f in flags))
+                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones", "over_budget", "may_exceed")) for f in flags))
 
 
 # ---------------------------------------------------------------- send_quote

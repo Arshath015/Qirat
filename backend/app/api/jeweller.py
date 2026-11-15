@@ -1,0 +1,134 @@
+"""Jeweller endpoints: queue, quote detail, edit, approve, reject, gold rate, trace. All require the jeweller token.
+
+Nothing reaches a customer unless `approve` is called here: send_quote refuses any quote that is not
+`approved`, and `approve` is the only route that sets that status.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from app.approval.edit import QuoteEdits, edit_quote
+from app.approval.service import ApprovalError, approve, reject
+from app.db.models import Case, Outbox, QuoteRow
+from app.planner.loop import resume
+from app.pricing.repo import append_gold_rate
+from app.pricing.types import KARATS
+from app.tools.impl import GoldRateIn, get_gold_rate
+
+from .deps import CtxDep, Jeweller, JewellerDep
+from .views import quote_detail, trace
+
+router = APIRouter()
+
+
+@router.get("/queue")
+def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
+    pending = ctx.session.query(QuoteRow).filter_by(status="pending_approval").order_by(QuoteRow.created_at).all()
+    attention = ctx.session.query(Case).filter(Case.status == "needs_attention").all()
+    return {
+        "pending": [{"quote_id": q.id, "case_id": q.case_id, "version": q.version, "kind": q.kind,
+                     "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"],
+                     "flags": q.flags_json or [], "created_at": q.created_at.isoformat()} for q in pending],
+        "needs_attention": [{"case_id": c.id, "escalation": (c.state_json or {}).get("escalation"),
+                             "price_failure": (c.state_json or {}).get("price_failure")} for c in attention],
+    }
+
+
+def _row(ctx, quote_id: str) -> QuoteRow:
+    row = ctx.session.get(QuoteRow, quote_id)
+    if row is None:
+        raise HTTPException(404, "Unknown quote.")
+    return row
+
+
+@router.get("/quotes/{quote_id}")
+def get_quote(quote_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
+    return quote_detail(ctx, _row(ctx, quote_id))
+
+
+@router.post("/quotes/{quote_id}/edit")
+def edit(quote_id: str, edits: QuoteEdits, ctx=CtxDep, who: Jeweller = JewellerDep):
+    _row(ctx, quote_id)
+    try:
+        new = edit_quote(ctx, quote_id, who.name, edits)
+    except ApprovalError as e:
+        raise HTTPException(409, str(e))
+    return quote_detail(ctx, new)
+
+
+@router.post("/quotes/{quote_id}/approve")
+def approve_quote(quote_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
+    row = _row(ctx, quote_id)
+    try:
+        approve(ctx.session, quote_id, who.name, ctx.now())
+    except ApprovalError as e:
+        raise HTTPException(409, str(e))
+    state = resume(ctx, row.case_id)  # sends the quote, opens the job ticket, starts the rate watch
+    ctx.session.refresh(row)
+    return {**quote_detail(ctx, row), "case_outcome": state.outcome, "escalation": state.escalation}
+
+
+class RejectBody(BaseModel):
+    reason: str = ""
+
+
+@router.post("/quotes/{quote_id}/reject")
+def reject_quote(quote_id: str, body: RejectBody = Body(...), ctx=CtxDep, who: Jeweller = JewellerDep):
+    row = _row(ctx, quote_id)
+    try:
+        reject(ctx.session, quote_id, who.name, body.reason, ctx.now())
+    except ApprovalError as e:
+        raise HTTPException(409, str(e))
+    resume(ctx, row.case_id)
+    ctx.session.refresh(row)
+    return quote_detail(ctx, row)
+
+
+@router.get("/rates")
+def rates(ctx=CtxDep, who: Jeweller = JewellerDep):
+    return get_gold_rate(ctx, GoldRateIn()).model_dump(mode="json")
+
+
+class RateBody(BaseModel):
+    karat: int
+    rate_aed_per_g: Decimal
+    note: str | None = None
+
+
+@router.post("/rates")
+def add_rate(body: RateBody, ctx=CtxDep, who: Jeweller = JewellerDep):
+    """Append to the gold rate log (never edits history), then re-price watched quotes (step 6)."""
+    if body.karat not in KARATS:
+        raise HTTPException(422, f"Karat must be one of {KARATS}.")
+    if body.rate_aed_per_g <= 0:
+        raise HTTPException(422, "Rate must be positive.")
+    row = append_gold_rate(ctx.session, body.karat, body.rate_aed_per_g, effective_at=ctx.now(), source="manual",
+                           entered_by=who.name, note=body.note)
+    repriced = []
+    try:
+        from app.watcher.reprice import check_rate_watches
+        repriced = check_rate_watches(ctx)
+    except ImportError:
+        pass
+    return {"rate": row.model_dump(mode="json"), "repriced": repriced}
+
+
+@router.get("/cases/{case_id}/trace")
+def get_trace(case_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
+    if ctx.session.get(Case, case_id) is None:
+        raise HTTPException(404, "Unknown case.")
+    return {"case_id": case_id, "steps": trace(ctx, case_id)}
+
+
+@router.get("/uploads/{name}")
+def upload(name: str, ctx=CtxDep, who: Jeweller = JewellerDep):
+    """The customer's reference photo, for the jeweller only."""
+    root = (ctx.media_dir / "uploads").resolve()
+    target = (root / name).resolve()
+    if root not in target.parents or not target.is_file():
+        raise HTTPException(404, "Not found.")
+    return FileResponse(target)

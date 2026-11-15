@@ -91,6 +91,7 @@ class Case(Base):
     __tablename__ = "cases"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     customer_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    access_token: Mapped[str | None] = mapped_column(String(64))  # the customer's key to this case
     language: Mapped[str] = mapped_column(String(4), default="en")
     status: Mapped[str] = mapped_column(String(24), default="open", index=True)
     spec_json: Mapped[dict | None] = mapped_column(JSON)

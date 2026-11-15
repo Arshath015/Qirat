@@ -300,3 +300,17 @@ def test_reprice_messages_pass_number_check(book, rates, now, lang):
     text = T.quote_message(new, lang, ref="Q-2026-0001", piece_type="ring", previous=old)
     allowed = allowed_from_quote(new) | allowed_from_quote(old)
     assert check_text(text, allowed, required=[new.total_low, new.total_high]).ok
+
+
+def test_over_budget_is_flagged_for_the_jeweller(ctx):
+    tight = spec_from(ctx, "18K rose gold ring, under AED 1,000")
+    out = call_tool("price_quote", ctx, {"case_id": "c1", "spec": tight})  # custom range 1102.50 - 1606.50
+    assert "over_budget" in ctx.session.get(QuoteRow, out.quote_id).flags_json
+    assert call_tool("request_approval", ctx, {"quote_id": out.quote_id}).needs_close_look
+    mid = spec_from(ctx, "18K rose gold ring, budget AED 1,200")
+    out2 = call_tool("price_quote", ctx, {"case_id": "c2", "spec": mid})
+    assert "may_exceed_budget" in ctx.session.get(QuoteRow, out2.quote_id).flags_json
+    fine = spec_from(ctx, "18K rose gold ring, under AED 9,000")
+    out3 = call_tool("price_quote", ctx, {"case_id": "c3", "spec": fine})
+    flags = ctx.session.get(QuoteRow, out3.quote_id).flags_json
+    assert "over_budget" not in flags and "may_exceed_budget" not in flags

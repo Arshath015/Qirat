@@ -180,7 +180,7 @@ def render_preview(spec: Spec, *, settings: Settings, media_dir: Path, case_id: 
                              error=f"{e.__class__.__name__}: {e}"[:300])
     pool.shutdown(wait=False)
     ext = {"image/svg+xml": "svg", "image/png": "png", "image/jpeg": "jpg"}.get(mime, "bin")
-    out_dir = Path(media_dir) / "previews" / case_id
+    out_dir = Path(media_dir) / "previews" / uuid.uuid4().hex  # unguessable: previews derive from customer photos
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"preview.{ext}"
     path.write_bytes(data)

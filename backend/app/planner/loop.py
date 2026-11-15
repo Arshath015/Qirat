@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import time
 from datetime import timedelta
 
@@ -214,7 +215,7 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
     lang = language or detect_language(text)
     case_id = next_id(ctx.session, Case, "C", now)
     state = CaseState(case_id=case_id, language=lang, image_path=image_path)
-    case = Case(id=case_id, customer_id=customer_id, language=lang, status="open", created_at=now, updated_at=now,
+    case = Case(id=case_id, customer_id=customer_id, access_token=secrets.token_urlsafe(16), language=lang, status="open", created_at=now, updated_at=now,
                 state_json=state.model_dump(mode="json"),
                 photos_json=[{"path": image_path, "expires_at": (now + timedelta(
                     days=ctx.settings.retention_days)).isoformat()}] if image_path else None)

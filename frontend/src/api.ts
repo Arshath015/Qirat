@@ -1,0 +1,75 @@
+// Thin fetch wrapper. The jeweller token is a shared-secret placeholder for real staff auth.
+export type Json = Record<string, any>;
+
+const TOKEN_KEY = "qirat.jeweller.token";
+const NAME_KEY = "qirat.jeweller.name";
+
+export const jewellerAuth = {
+  get token() {
+    try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; }
+  },
+  get name() {
+    try { return localStorage.getItem(NAME_KEY) ?? ""; } catch { return ""; }
+  },
+  set(token: string, name: string) {
+    try { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(NAME_KEY, name); } catch { /* storage blocked */ }
+  },
+  clear() {
+    try { localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
+  },
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function request<T = Json>(path: string, init: RequestInit = {}, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) } });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { const body = await res.json(); detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail); } catch { /* not json */ }
+    throw new ApiError(res.status, detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+const jw = (): Record<string, string> => ({
+  Authorization: `Bearer ${jewellerAuth.token}`,
+  "X-Jeweller-Name": jewellerAuth.name || "jeweller",
+});
+
+export const customerApi = {
+  start(form: FormData) { return request("/api/cases", { method: "POST", body: form }); },
+  reply(caseId: string, token: string, form: FormData) {
+    return request(`/api/cases/${caseId}/reply`, { method: "POST", body: form }, { "X-Case-Token": token });
+  },
+  get(caseId: string, token: string) { return request(`/api/cases/${caseId}`, {}, { "X-Case-Token": token }); },
+};
+
+export const jewellerApi = {
+  queue() { return request("/api/jeweller/queue", {}, jw()); },
+  quote(id: string) { return request(`/api/jeweller/quotes/${id}`, {}, jw()); },
+  edit(id: string, body: Json) {
+    return request(`/api/jeweller/quotes/${id}/edit`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());
+  },
+  approve(id: string) { return request(`/api/jeweller/quotes/${id}/approve`, { method: "POST" }, jw()); },
+  reject(id: string, reason: string) {
+    return request(`/api/jeweller/quotes/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Content-Type": "application/json" } }, jw());
+  },
+  rates() { return request("/api/jeweller/rates", {}, jw()); },
+  addRate(karat: number, rate: string, note?: string) {
+    return request("/api/jeweller/rates", { method: "POST", body: JSON.stringify({ karat, rate_aed_per_g: rate, note }), headers: { "Content-Type": "application/json" } }, jw());
+  },
+  trace(caseId: string) { return request(`/api/jeweller/cases/${caseId}/trace`, {}, jw()); },
+};
+
+/** Amounts arrive as decimal strings from the API; format for display only, never compute with them. */
+export function aed(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "n/a";
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(value);
+}
+
+export function range(low: string, high: string): string {
+  return low === high || Number(low) === Number(high) ? aed(low) : `${aed(low)} to ${aed(high)}`;
+}
