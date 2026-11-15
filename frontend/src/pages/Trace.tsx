@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, Json, jewellerApi } from "../api";
+import Icon from "../components/Icon";
 
 export default function Trace() {
   const { caseId = "" } = useParams();
@@ -27,26 +28,28 @@ export default function Trace() {
 
   return (
     <div>
-      <p><Link to="/jeweller">← Queue</Link></p>
-      <h1>Trace {caseId}</h1>
-      <p className="muted" data-testid="totals">
-        {totals.steps} steps · {totals.ms} ms in tools · {totals.llm} chosen by the LLM · {totals.fallback} fell back to the default · {totals.errors} errors
-      </p>
+      <p style={{ marginBottom: 10 }}><Link to="/jeweller" className="btn ghost sm"><Icon name="back" /> Approvals</Link></p>
+      <div className="page-head">
+        <div>
+          <h1>Trace · {caseId}</h1>
+          <p data-testid="totals">{totals.steps} steps · {totals.ms} ms in tools · {totals.llm} chosen by the LLM · {totals.fallback} fell back to the default · {totals.errors} errors</p>
+        </div>
+      </div>
       <ol className="trace">
         {steps.map((s) => (
           <li key={s.step} className={s.error ? "failed" : ""}>
             <details>
               <summary>
                 <span className="n">{s.step}</span> <strong>{s.tool}</strong>
-                <span className={`chip by-${s.decided_by}`}>{s.decided_by}</span>
-                {s.confidence !== null && s.confidence !== undefined && <span className="chip">confidence {Math.round(s.confidence * 100)}%</span>}
-                {s.latency_ms !== null && <span className="muted"> {s.latency_ms} ms</span>}
-                {s.summary && <span className="muted"> · {s.summary}</span>}
+                <span className={`badge ${s.decided_by === "llm" ? "info" : s.decided_by === "fallback" ? "warn" : ""}`}>{s.decided_by}</span>
+                {s.confidence !== null && s.confidence !== undefined && <span className="badge gold">confidence {Math.round(s.confidence * 100)}%</span>}
+                {s.latency_ms !== null && <span className="muted small">{s.latency_ms} ms</span>}
+                {s.summary && <span className="muted small">· {s.summary}</span>}
               </summary>
-              {s.reason && <p className="muted">Why: {s.reason}</p>}
-              {s.error && <p className="error">{s.error}</p>}
-              <h4>Input</h4><pre>{JSON.stringify(s.input, null, 2)}</pre>
-              <h4>Output</h4><pre>{JSON.stringify(s.output, null, 2)}</pre>
+              {s.reason && <p className="muted small">Why: {s.reason}</p>}
+              {s.error && <p className="error small">{s.error}</p>}
+              <h3>Input</h3><pre>{JSON.stringify(s.input, null, 2)}</pre>
+              <h3>Output</h3><pre>{JSON.stringify(s.output, null, 2)}</pre>
             </details>
           </li>
         ))}

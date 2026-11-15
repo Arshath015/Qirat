@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from app.numcheck.format import format_amount, format_number
+from app.numcheck.format import format_amount, format_number  # noqa: F401  (format_amount re-exported)
 from app.pricing.types import Quote, QuoteKind
 from app.spec.schema import KARATS
 

@@ -1,11 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, aed, Json, jewellerApi, range } from "../api";
+import Icon from "../components/Icon";
+import { useToast } from "../components/Toast";
+
 const ThreeViewer = lazy(() => import("../components/ThreeViewer")); // keeps three.js out of the main bundle
 
 const CUSTOM = "__custom__";
 const KARATS = [24, 22, 21, 18, 14, 9];
 const COLOURS = ["yellow", "white", "rose"];
+
+const STATUS: Record<string, { label: string; tone: string }> = {
+  pending_approval: { label: "Awaiting approval", tone: "warn" }, approved: { label: "Approved", tone: "ok" }, sent: { label: "Sent to customer", tone: "ok" },
+  rejected: { label: "Rejected", tone: "bad" }, superseded: { label: "Superseded", tone: "" }, accepted: { label: "Accepted by customer", tone: "ok" }, draft: { label: "Draft", tone: "" },
+};
 
 function Confidence({ value }: { value: number }) {
   const pct = Math.round(value * 100);
@@ -18,6 +26,8 @@ function Confidence({ value }: { value: number }) {
   );
 }
 
+const flagTone = (f: string) => (f.startsWith("over_budget") || f.startsWith("unsupported") || f.startsWith("implausible") ? "bad" : "warn");
+
 export default function Approval() {
   const { quoteId = "" } = useParams();
   const [d, setD] = useState<Json | null>(null);
@@ -28,13 +38,13 @@ export default function Approval() {
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoNote, setPhotoNote] = useState("");
   const [edit, setEdit] = useState<Json>({ sku: "", weight: "", making: "", karat: "", colour: "", ringSize: "" });
+  const toast = useToast();
 
   const load = useCallback(async (id: string) => {
     try {
       const q = await jewellerApi.quote(id);
       setD(q);
-      setEdit({ sku: q.chosen_sku ?? CUSTOM, weight: q.confirmed_weight_g ?? "", making: q.making_override_aed ?? "",
-                karat: "", colour: "", ringSize: "" });
+      setEdit({ sku: q.chosen_sku ?? CUSTOM, weight: q.confirmed_weight_g ?? "", making: q.making_override_aed ?? "", karat: "", colour: "", ringSize: "" });
       setError("");
     } catch (e) { setError(e instanceof ApiError ? e.message : "Could not load the quote."); }
   }, []);
@@ -56,10 +66,12 @@ export default function Approval() {
 
   const pending = d.status === "pending_approval";
   const quote = d.quote as Json;
+  const st = STATUS[d.status] ?? { label: d.status, tone: "" };
+  const flags = d.flags as string[];
 
-  async function act(fn: () => Promise<Json>) {
+  async function act(fn: () => Promise<Json>, done: (r: Json) => string) {
     setBusy(true);
-    try { const r = await fn(); setD(r); setError(""); } catch (e) { setError(e instanceof ApiError ? e.message : "Action failed."); }
+    try { const r = await fn(); setD(r); setError(""); toast(done(r)); } catch (e) { setError(e instanceof ApiError ? e.message : "Action failed."); }
     setBusy(false);
   }
 
@@ -70,174 +82,201 @@ export default function Approval() {
     if (edit.karat) body.karat = Number(edit.karat);
     if (edit.colour) body.colour = edit.colour;
     if (edit.ringSize !== "") body.ring_size = edit.ringSize;
-    void act(async () => { const r = await jewellerApi.edit(d!.quote_id, body); window.history.replaceState(null, "", `/jeweller/quotes/${r.quote_id}`); return r; });
+    void act(async () => { const r = await jewellerApi.edit(d!.quote_id, body); window.history.replaceState(null, "", `/jeweller/quotes/${r.quote_id}`); return r; },
+      (r) => `Re-priced as ${r.quote_id} (version ${r.version})`);
   }
 
   return (
     <div>
-      <p><Link to="/jeweller">← Queue</Link></p>
-      <header className="row between">
-        <h1>Quote {d.quote_id} <small>v{d.version}</small></h1>
-        <span className={`pill ${d.status}`}>{d.status.replace("_", " ")}</span>
-      </header>
-      {error && <p role="alert" className="error">{error}</p>}
-      {d.needs_close_look && pending && (
-        <div className="banner warn" role="note">
-          <strong>Look closer before approving.</strong> Flags: {d.flags.join(", ")}
+      <p style={{ marginBottom: 10 }}><Link to="/jeweller" className="btn ghost sm"><Icon name="back" /> Approvals</Link></p>
+      <div className="page-head">
+        <div className="row" style={{ gap: 12 }}>
+          <h1>Quote {d.quote_id}</h1>
+          <span className="muted">v{d.version}</span>
+          <span className={`badge dot ${st.tone}`}>{st.label}</span>
+        </div>
+        <Link to={`/jeweller/cases/${d.case_id}/trace`} className="btn sm"><Icon name="activity" /> Trace</Link>
+      </div>
+
+      {error && <p role="alert" className="error" style={{ marginBottom: 12 }}>{error}</p>}
+      <div className="stack" style={{ marginBottom: 18 }}>
+        {d.needs_close_look && pending && (
+          <div className="notice warn" role="note">
+            <Icon name="alert" />
+            <div><strong>Look closer before approving.</strong>
+              <div style={{ marginTop: 6 }}>{flags.map((f) => <span key={f} className={`badge ${flagTone(f)}`} style={{ margin: "2px 5px 2px 0" }}>{f.replace(/[:_]/g, " ")}</span>)}</div>
+            </div>
+          </div>
+        )}
+        {!pending && (
+          <div className={`notice ${d.status === "rejected" ? "bad" : d.status === "superseded" ? "" : "ok"}`} role="status">
+            <Icon name={d.status === "rejected" ? "x" : "check"} />
+            <div>{d.status === "sent" || d.status === "accepted" ? `Approved by ${d.approved_by}. Quote sent to the customer${d.job_ticket_id ? `; job ticket ${d.job_ticket_id} opened` : ""}.`
+              : d.status === "rejected" ? `Rejected by ${d.approved_by}: ${d.rejected_reason || "no reason given"}.`
+              : d.status === "superseded" ? "Superseded by a newer version; open the latest version from the list below."
+              : `Status: ${d.status}.`}</div>
+          </div>
+        )}
+      </div>
+
+      <div className="approval-grid">
+        <div className="stack">
+          <section className="card">
+            <header><h2>Customer request</h2><span className="badge">{(d.language as string) === "ar" ? "Arabic" : "English"}</span></header>
+            <div className="body" style={{ display: "grid", gap: 14 }}>
+              <div className="thread">
+                {(d.conversation as Json[]).map((m, i) => (
+                  <div key={i} className={`t ${m.direction}`}><span className="who">{m.direction === "in" ? "Customer" : "Agent"}</span>{m.body}</div>
+                ))}
+              </div>
+              {photoUrl && <figure><img src={photoUrl} alt="Customer reference photo" className="preview-img" /><figcaption>Customer's reference photo (visible to you only).</figcaption></figure>}
+              {photoNote && <p className="muted small">{photoNote}</p>}
+              {d.photo?.available && (
+                <div className="notice" role="note">
+                  <Icon name="image" />
+                  <div>
+                    <strong>Read from the photo</strong>
+                    <ul className="read-list">{(d.photo.notes as string[]).map((n) => <li key={n}>{n}</li>)}</ul>
+                    {(d.photo.warnings as string[]).map((w) => <p key={w} className="muted small">⚠ {w}</p>)}
+                    <p className="muted small">Colour and stone count come from image analysis only. Karat, weight, size and stone type cannot be read from a photo.</p>
+                  </div>
+                </div>
+              )}
+              {d.photo && !d.photo.available && <p className="muted small">The photo could not be analysed: {(d.photo.warnings as string[]).join(" ")}</p>}
+            </div>
+          </section>
+
+          <section className="card flush">
+            <header><h2>Spec</h2><span className="muted small">confidence per field</span></header>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Field</th><th>Value</th><th>Confidence</th><th>Source</th></tr></thead>
+                <tbody>
+                  {(d.spec_rows as Json[]).map((r) => (
+                    <tr key={r.field} className={r.flagged ? "flagged" : ""}>
+                      <td>{r.field.replace(/_/g, " ")}</td>
+                      <td>{r.value ?? <em className="muted">missing</em>}</td>
+                      <td>{r.value ? <Confidence value={r.confidence} /> : "-"}</td>
+                      <td>{r.source ?? "-"}{r.flagged && <span className="flag" aria-label="needs a closer look" style={{ color: "var(--warn)" }}> ⚑</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="card">
+            <header><h2>Preview</h2></header>
+            <div className="body">
+              {d.preview.status === "ok" && d.preview.image_url ? (
+                <figure><img src={d.preview.image_url} alt="Illustration of the requested piece" className="preview-img" /><figcaption>{d.preview.label}</figcaption></figure>
+              ) : <p className="muted small">No preview ({d.preview.status ?? "not rendered"}{d.preview.error ? `: ${d.preview.error}` : ""}). The quote does not depend on it.</p>}
+              {d.preview.glb_url && (
+                <div style={{ marginTop: 12 }}>
+                  <button type="button" className="btn sm" onClick={() => setShow3d(!show3d)}><Icon name="cube" /> {show3d ? "Hide 3D model" : "Show 3D model"}</button>
+                  {show3d && <Suspense fallback={<p className="muted small">Loading 3D viewer…</p>}><ThreeViewer url={d.preview.glb_url} /></Suspense>}
+                  <p className="muted small" style={{ marginTop: 6 }}>{d.preview.glb_note}</p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <div className="stack">
+          <section className="card flush">
+            <header><h2>Price</h2><span className={`badge ${quote.kind === "exact" ? "ok" : "gold"}`}>{quote.kind === "exact" ? "Exact price" : "Estimate"}</span></header>
+            <div className="price-total">
+              <div><div className="muted small">{quote.kind === "exact" ? "Total including VAT" : "Estimated total including VAT"}</div><div className="amount"><small>AED</small>{range(quote.total_low, quote.total_high)}</div></div>
+            </div>
+            <div className="meta-line">
+              <span>Gold {aed(quote.gold_rate_aed_per_g)} AED/g <code className="chip">{quote.gold_rate_id}</code></span>
+              <span>Weight {quote.weight_low_g === quote.weight_high_g ? quote.weight_low_g : `${quote.weight_low_g}-${quote.weight_high_g}`} g</span>
+              {quote.kind !== "exact" && <span className="warn" style={{ color: "var(--warn)" }}>Weight is estimated: confirm it below</span>}
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Line</th><th className="num">AED</th><th>Source</th></tr></thead>
+                <tbody>
+                  {(quote.lines as Json[]).map((l, i) => (
+                    <tr key={i}>
+                      <td>{l.label}<div className="formula">{l.formula}</div></td>
+                      <td className="num">{range(l.low, l.high)}</td>
+                      <td>{(l.source_ids as string[]).map((s) => <code key={s} className="chip">{s}</code>)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {(quote.assumptions as string[]).length > 0 && <div className="body">{(quote.assumptions as string[]).map((a) => <p key={a} className="muted small">• {a}</p>)}</div>}
+          </section>
+
+          <section className="card flush">
+            <header><h2>Closest stock pieces</h2><span className="muted small">exact prices</span></header>
+            {(d.matches as Json[]).length === 0 && <div className="body"><p className="muted">No stock pieces.</p></div>}
+            {(d.matches as Json[]).map((m) => (
+              <div key={m.sku} className={`match${d.chosen_sku === m.sku ? " chosen" : ""}`}>
+                <div><strong>{m.name_en ?? m.sku}</strong> <code className="chip">{m.sku}</code></div>
+                <div className="price">{m.total ? `AED ${aed(m.total)}` : <em className="muted">{m.price_error ?? "not priced"}</em>}</div>
+                <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}</div>
+                {pending ? <button type="button" className="btn sm" style={{ justifySelf: "end" }} disabled={busy} onClick={() => setEdit({ ...edit, sku: m.sku })}>Use this piece</button> : <span />}
+              </div>
+            ))}
+          </section>
+
+          {pending && (
+            <details className="card fold">
+              <summary><span><Icon name="edit" /> Edit and re-price</span><span className="muted small">creates a new version</span></summary>
+              <div className="body" style={{ display: "grid", gap: 14 }}>
+                <p className="muted small">Editing re-prices with the pricing engine and supersedes this version, which then needs its own approval.</p>
+                <div className="field-grid">
+                  <label className="field">Piece
+                    <select value={edit.sku} onChange={(e) => setEdit({ ...edit, sku: e.target.value })}>
+                      <option value={CUSTOM}>Custom piece (estimate)</option>
+                      {(d.matches as Json[]).map((m) => <option key={m.sku} value={m.sku}>{m.sku} · {m.name_en}</option>)}
+                    </select>
+                  </label>
+                  <label className="field">Confirmed weight (g)
+                    <input inputMode="decimal" value={edit.weight} onChange={(e) => setEdit({ ...edit, weight: e.target.value })} placeholder="optional" />
+                  </label>
+                  <label className="field">Making charge (AED, flat)
+                    <input inputMode="decimal" value={edit.making} onChange={(e) => setEdit({ ...edit, making: e.target.value })} placeholder="use price book" />
+                  </label>
+                  <label className="field">Karat
+                    <select value={edit.karat} onChange={(e) => setEdit({ ...edit, karat: e.target.value })}><option value="">keep</option>{KARATS.map((k) => <option key={k} value={k}>{k}K</option>)}</select>
+                  </label>
+                  <label className="field">Colour
+                    <select value={edit.colour} onChange={(e) => setEdit({ ...edit, colour: e.target.value })}><option value="">keep</option>{COLOURS.map((c) => <option key={c}>{c}</option>)}</select>
+                  </label>
+                  <label className="field">Ring size
+                    <input inputMode="decimal" value={edit.ringSize} onChange={(e) => setEdit({ ...edit, ringSize: e.target.value })} placeholder="keep" />
+                  </label>
+                </div>
+                <div><button type="button" className="btn" disabled={busy} onClick={applyEdits}>Re-price</button></div>
+              </div>
+            </details>
+          )}
+
+          <section className="card">
+            <header><h2>Versions</h2></header>
+            <div className="body">
+              <ul className="versions">
+                {(d.versions as Json[]).map((v) => (
+                  <li key={v.id} className="row between"><span><Link to={`/jeweller/quotes/${v.id}`}>{v.id}</Link> · v{v.version} · {(STATUS[v.status]?.label ?? v.status)}</span><span className="muted">AED {range(v.total_low, v.total_high)}</span></li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {pending && (
+        <div className="decision-bar" role="region" aria-label="Decision">
+          <span className="muted small grow" style={{ minWidth: 200 }}>Nothing is sent to the customer until you approve.</span>
+          <input className="reason" aria-label="Reason for rejecting" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Reason for rejecting (optional)" style={{ maxWidth: 280 }} />
+          <button type="button" className="btn danger" disabled={busy} onClick={() => act(() => jewellerApi.reject(d.quote_id, rejectReason), () => "Quote rejected")}><Icon name="x" /> Reject</button>
+          <button type="button" className="btn success" disabled={busy} onClick={() => act(() => jewellerApi.approve(d.quote_id), () => "Approved: the quote was sent to the customer")}><Icon name="check" /> Approve and send</button>
         </div>
       )}
-      {!pending && <div className="banner" role="status">
-        {d.status === "sent" ? `Approved by ${d.approved_by}. Quote sent to the customer${d.job_ticket_id ? `; job ticket ${d.job_ticket_id} opened` : ""}.`
-          : d.status === "rejected" ? `Rejected by ${d.approved_by}: ${d.rejected_reason || "no reason given"}.`
-          : d.status === "superseded" ? "Superseded by a newer version; open the latest version from the list below."
-          : `Status: ${d.status}.`}
-      </div>}
-
-      <div className="grid">
-        <section className="card">
-          <h2>Spec</h2>
-          <table>
-            <thead><tr><th>Field</th><th>Value</th><th>Confidence</th><th>Source</th></tr></thead>
-            <tbody>
-              {(d.spec_rows as Json[]).map((r) => (
-                <tr key={r.field} className={r.flagged ? "flagged" : ""}>
-                  <td>{r.field.replace("_", " ")}</td>
-                  <td>{r.value ?? <em className="muted">missing</em>}</td>
-                  <td>{r.value ? <Confidence value={r.confidence} /> : "-"}</td>
-                  <td>{r.source ?? "-"}{r.flagged && <span className="flag" aria-label="needs a closer look"> ⚑</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {photoUrl && <figure><img src={photoUrl} alt="Customer reference photo" className="preview" /><figcaption>Customer's reference photo (visible to you only).</figcaption></figure>}
-          {d.photo?.available && (
-            <div className="banner" role="note">
-              <strong>Read from the photo</strong>
-              <ul>{(d.photo.notes as string[]).map((n) => <li key={n}>{n}</li>)}</ul>
-              {(d.photo.warnings as string[]).map((w) => <p key={w} className="muted">⚠ {w}</p>)}
-              <p className="muted">Colour and stone count come from image analysis only. Karat, weight, size and stone type cannot be read from a photo.</p>
-            </div>
-          )}
-          {d.photo && !d.photo.available && <p className="muted">The photo could not be analysed: {(d.photo.warnings as string[]).join(" ")}</p>}
-          {photoNote && <p className="muted">{photoNote}</p>}
-        </section>
-
-        <section className="card">
-          <h2>Price</h2>
-          <p className="muted">
-            {quote.kind === "exact" ? "Exact price" : "Estimate: weight is guessed from the request, confirm it below"} ·
-            gold rate {aed(quote.gold_rate_aed_per_g)} AED/g ({quote.gold_rate_id}) · weight {quote.weight_low_g === quote.weight_high_g ? quote.weight_low_g : `${quote.weight_low_g}-${quote.weight_high_g}`} g
-          </p>
-          <table className="lines">
-            <thead><tr><th>Line</th><th className="num">AED</th><th>Source</th></tr></thead>
-            <tbody>
-              {(quote.lines as Json[]).map((l, i) => (
-                <tr key={i}>
-                  <td>{l.label}<div className="formula">{l.formula}</div></td>
-                  <td className="num">{range(l.low, l.high)}</td>
-                  <td>{(l.source_ids as string[]).map((s) => <code key={s} className="chip">{s}</code>)}</td>
-                </tr>
-              ))}
-              <tr className="total"><td>Total (incl. VAT)</td><td className="num">{range(quote.total_low, quote.total_high)}</td><td /></tr>
-            </tbody>
-          </table>
-          {(quote.assumptions as string[]).map((a) => <p key={a} className="muted">• {a}</p>)}
-        </section>
-
-        <section className="card">
-          <h2>Closest stock pieces</h2>
-          {(d.matches as Json[]).length === 0 && <p className="muted">No stock pieces.</p>}
-          <ul className="matches">
-            {(d.matches as Json[]).map((m) => (
-              <li key={m.sku} className={d.chosen_sku === m.sku ? "chosen" : ""}>
-                <div><strong>{m.name_en ?? m.sku}</strong> <code className="chip">{m.sku}</code></div>
-                <div className="muted">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (below auto-select threshold)"}</div>
-                <div>{m.total ? `AED ${aed(m.total)} exact` : <em className="muted">{m.price_error ?? "not priced"}</em>}</div>
-                {pending && <button type="button" disabled={busy} onClick={() => setEdit({ ...edit, sku: m.sku })}>Use this piece</button>}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="card">
-          <h2>Preview</h2>
-          {d.preview.status === "ok" && d.preview.image_url ? (
-            <figure>
-              <img src={d.preview.image_url} alt="Illustration of the requested piece" className="preview" />
-              <figcaption>{d.preview.label}</figcaption>
-            </figure>
-          ) : <p className="muted">No preview ({d.preview.status ?? "not rendered"}{d.preview.error ? `: ${d.preview.error}` : ""}). The quote does not depend on it.</p>}
-          {d.preview.glb_url && (
-            <>
-              <button type="button" onClick={() => setShow3d(!show3d)}>{show3d ? "Hide 3D model" : "Show 3D model"}</button>
-              {show3d && <Suspense fallback={<p className="muted">Loading 3D viewer…</p>}><ThreeViewer url={d.preview.glb_url} /></Suspense>}
-              <p className="muted">{d.preview.glb_note}</p>
-            </>
-          )}
-        </section>
-
-        {pending && (
-          <section className="card wide">
-            <h2>Edit and re-price</h2>
-            <p className="muted">Editing creates a new version priced by the pricing engine and supersedes this one.</p>
-            <div className="form">
-              <label>Piece
-                <select value={edit.sku} onChange={(e) => setEdit({ ...edit, sku: e.target.value })}>
-                  <option value={CUSTOM}>Custom piece (estimate)</option>
-                  {(d.matches as Json[]).map((m) => <option key={m.sku} value={m.sku}>{m.sku} · {m.name_en}</option>)}
-                </select>
-              </label>
-              <label>Confirmed weight (g)
-                <input inputMode="decimal" value={edit.weight} onChange={(e) => setEdit({ ...edit, weight: e.target.value })} placeholder="optional" />
-              </label>
-              <label>Making charge (AED, flat)
-                <input inputMode="decimal" value={edit.making} onChange={(e) => setEdit({ ...edit, making: e.target.value })} placeholder="use price book" />
-              </label>
-              <label>Karat
-                <select value={edit.karat} onChange={(e) => setEdit({ ...edit, karat: e.target.value })}>
-                  <option value="">keep</option>{KARATS.map((k) => <option key={k} value={k}>{k}K</option>)}
-                </select>
-              </label>
-              <label>Colour
-                <select value={edit.colour} onChange={(e) => setEdit({ ...edit, colour: e.target.value })}>
-                  <option value="">keep</option>{COLOURS.map((c) => <option key={c}>{c}</option>)}
-                </select>
-              </label>
-              <label>Ring size
-                <input inputMode="decimal" value={edit.ringSize} onChange={(e) => setEdit({ ...edit, ringSize: e.target.value })} placeholder="keep" />
-              </label>
-            </div>
-            <button type="button" disabled={busy} onClick={applyEdits}>Re-price</button>
-          </section>
-        )}
-
-        {pending && (
-          <section className="card wide decision">
-            <h2>Decision</h2>
-            <p className="muted">Nothing is sent to the customer until you approve.</p>
-            <div className="row">
-              <button type="button" className="primary" disabled={busy} onClick={() => act(() => jewellerApi.approve(d.quote_id))}>
-                Approve and send
-              </button>
-              <input aria-label="Reason for rejecting" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Reason (optional)" />
-              <button type="button" className="danger" disabled={busy} onClick={() => act(() => jewellerApi.reject(d.quote_id, rejectReason))}>Reject</button>
-            </div>
-          </section>
-        )}
-
-        <section className="card wide">
-          <h2>Versions and conversation</h2>
-          <ul className="versions">
-            {(d.versions as Json[]).map((v) => (
-              <li key={v.id}><Link to={`/jeweller/quotes/${v.id}`}>{v.id}</Link> v{v.version} · {v.status.replace("_", " ")} · AED {range(v.total_low, v.total_high)}</li>
-            ))}
-          </ul>
-          <ol className="convo">
-            {(d.conversation as Json[]).map((m, i) => <li key={i} className={m.direction} dir="auto"><span>{m.direction === "in" ? "Customer" : "Agent"}:</span> {m.body}</li>)}
-          </ol>
-          <p><Link to={`/jeweller/cases/${d.case_id}/trace`}>View trace of every step</Link></p>
-        </section>
-      </div>
     </div>
   );
 }

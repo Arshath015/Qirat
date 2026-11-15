@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Chat from "./Chat";
 
@@ -24,7 +25,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
 it("starts a fresh request instead of showing 'Unknown case.' when the saved case no longer exists", async () => {
-  render(<Chat />);
+  render(<MemoryRouter><Chat /></MemoryRouter>);
   fireEvent.change(screen.getByLabelText("Your message"), { target: { value: "18K rose gold ring" } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   await waitFor(() => expect(JSON.parse(localStorage.getItem("qirat.case")!).id).toBe("C-2026-0009"));
@@ -35,7 +36,7 @@ it("starts a fresh request instead of showing 'Unknown case.' when the saved cas
 });
 
 it("quietly forgets a stale saved case when loading the page", async () => {
-  render(<Chat />);
+  render(<MemoryRouter><Chat /></MemoryRouter>);
   await waitFor(() => expect(localStorage.getItem("qirat.case")).toBeNull());
   expect(screen.queryByText("Unknown case.")).toBeNull();
 });

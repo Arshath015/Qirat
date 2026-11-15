@@ -25,6 +25,20 @@ from .views import quote_detail, trace
 router = APIRouter()
 
 
+def _summary(spec: dict | None) -> str:
+    """'18K rose gold ring' from a stored spec snapshot, for the queue list."""
+    g = lambda k: ((spec or {}).get(k) or {}).get("value")  # noqa: E731
+    bits = [f"{g('karat')}K" if g("karat") else None, g("colour"), "gold" if g("metal") in (None, "gold") else g("metal"),
+            g("piece_type")]
+    return " ".join(str(b) for b in bits if b) or "Custom piece"
+
+
+def _first_message(ctx, case_id: str) -> str:
+    from app.db.models import Inbox
+    m = ctx.session.query(Inbox).filter_by(case_id=case_id).order_by(Inbox.id).first()
+    return (m.body[:140] + ("…" if len(m.body) > 140 else "")) if m else ""
+
+
 @router.get("/queue")
 def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
     pending = ctx.session.query(QuoteRow).filter_by(status="pending_approval").order_by(QuoteRow.created_at).all()
@@ -35,7 +49,9 @@ def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
                       for r in due],
         "pending": [{"quote_id": q.id, "case_id": q.case_id, "version": q.version, "kind": q.kind,
                      "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"],
-                     "flags": q.flags_json or [], "created_at": q.created_at.isoformat()} for q in pending],
+                     "flags": q.flags_json or [], "created_at": q.created_at.isoformat(),
+                     "summary": _summary(q.spec_json), "request": _first_message(ctx, q.case_id),
+                     "has_photo": bool(((q.spec_json or {}).get("reference_images")))} for q in pending],
         "needs_attention": [{"case_id": c.id, "escalation": (c.state_json or {}).get("escalation"),
                              "price_failure": (c.state_json or {}).get("price_failure")} for c in attention],
     }

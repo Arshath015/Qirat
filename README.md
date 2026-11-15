@@ -28,7 +28,17 @@ cd ..\frontend ; npm install ; npm run dev           # http://localhost:5173  (c
 Jeweller sign-in uses `QIRAT_JEWELLER_TOKEN` (default `dev-token`: **change it**). Config is in `backend/app/config.py`
 (env prefix `QIRAT_`): LLM provider (`fake` or `groq` + `QIRAT_GROQ_API_KEY`), `QIRAT_RETENTION_DAYS`,
 `QIRAT_REPRICE_THRESHOLD_PCT`, preview provider (`offline_demo` or `comfyui`), `QIRAT_PLANNER_USE_LLM`, and more.
-With no LLM configured everything still works from the deterministic rules.
+With no LLM configured everything still works from the deterministic rules and templates.
+
+## The LLM (Groq)
+
+Put `GROQ_API_KEY_1`, `GROQ_API_KEY_2`, ... in `backend/.env` (gitignored) and set `QIRAT_LLM_PROVIDER=groq`. Keys are tried in
+priority order and fail over automatically (a rate-limited key is parked for exactly as long as Groq says). Models:
+`openai/gpt-oss-120b` for language, `openai/gpt-oss-20b` as fallback, `qwen/qwen3.8-27b` for photos. The model **understands**
+every message (including "make the centre stone a bit smaller, budget around AED 5,000") and **words** every reply, but it
+never writes a number: it rewrites a draft around placeholders, its text is validated (no digits or number words of its own,
+no dropped or added questions, required placeholders present), and anything that fails falls back to the template.
+`python -m eval.live_chat` plays a conversation against the real model.
 
 Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m app.maintenance`, or
 `POST /api/jeweller/maintenance/run`, or `QIRAT_MAINTENANCE_INTERVAL_SECONDS`.
@@ -36,8 +46,8 @@ Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m
 ## Tests and eval
 
 ```powershell
-cd backend ; python -m pytest -q                      # 181 tests
-cd frontend ; npm test ; npm run build                # 12 component tests, typecheck, production build
+cd backend ; python -m pytest -q                      # 229 tests
+cd frontend ; npm test ; npm run build                # 17 component tests, typecheck, production build
 cd backend ; python -m eval.run_eval                  # 50 sample requests: time to quote and number mismatches
 cd backend ; python -m eval.run_eval --adversarial-llm  # a planner LLM that tries to skip approval and slip numbers in
 ```

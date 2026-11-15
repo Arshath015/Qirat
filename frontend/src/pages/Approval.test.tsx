@@ -48,7 +48,7 @@ describe("Approval screen", () => {
     fetchMock.mockImplementation(() => json(base));
     mount();
     expect(await screen.findByText(/Look closer before approving/)).toBeTruthy();
-    expect(screen.getByText("gr_000004")).toBeTruthy();
+    expect(screen.getAllByText("gr_000004").length).toBeGreaterThan(0);  // in the price header and the line sources
     expect(screen.getByText("config:vat_rate")).toBeTruthy();
     expect(screen.getByText(/Illustration only/)).toBeTruthy();
     expect(screen.getByText("missing")).toBeTruthy();

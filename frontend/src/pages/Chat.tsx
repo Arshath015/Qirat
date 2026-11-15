@@ -1,13 +1,62 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, customerApi, Json } from "../api";
+import { DragEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, customerApi, Json, range } from "../api";
+import { Brand } from "../components/Console";
+import Icon from "../components/Icon";
 import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
 
 const KEY = "qirat.case";
 
-const KEY_NOTE = "Your earlier request is no longer available here, so we started a new one.";
+const COPY = {
+  en: {
+    placeholder: "Describe the piece you have in mind…", send: "Send", note: "Your earlier request is no longer available here, so we started a new one.",
+    title: "Design your piece", sub: "Describe it, or send a photo and tell us what to change. We price it at today's gold rate, and a jeweller checks every quote before you receive it.",
+    consent: "I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.",
+    consentNeeded: "Please tick the box to let the shop keep your photo.",
+    waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", online: "Online",
+    privacy: "Photos are private and deleted after the retention period", checked: "Every quote is checked by a jeweller", live: "Priced at today's gold rate",
+    drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", download: "Download PDF", again: "Start a new request",
+    quote: "Your quote", updated: "Updated quote", estimate: "Estimated total", total: "Total incl. VAT", aed: "AED", hint: "Enter to send · Shift+Enter for a new line",
+    examples: ["Like this photo, but with a smaller centre stone. Budget around AED 5,000", "An 18K rose gold solitaire ring with a 0.5 carat diamond", "A 22K yellow gold bangle, 20 cm"],
+  },
+  ar: {
+    placeholder: "صف القطعة التي تريدها…", send: "إرسال", note: "لم يعد طلبك السابق متاحاً هنا، لذلك بدأنا طلباً جديداً.",
+    title: "صمّم قطعتك", sub: "صف القطعة أو أرسل صورة وأخبرنا بما تريد تغييره. نسعّرها بسعر الذهب اليوم ويراجع الصائغ كل عرض قبل أن يصلك.",
+    consent: "أوافق على أن يحتفظ المحل بصورتي لإعداد هذا العرض وأن يحذفها بعد فترة الاحتفاظ.",
+    consentNeeded: "يرجى تحديد المربع للسماح للمحل بالاحتفاظ بصورتك.",
+    waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", online: "متصل",
+    privacy: "الصور خاصة وتُحذف بعد فترة الاحتفاظ", checked: "الصائغ يراجع كل عرض", live: "التسعير بسعر الذهب اليوم",
+    drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", download: "تنزيل PDF", again: "بدء طلب جديد",
+    quote: "عرض السعر", updated: "عرض محدّث", estimate: "الإجمالي التقديري", total: "الإجمالي شاملاً الضريبة", aed: "درهم", hint: "Enter للإرسال",
+    examples: ["مثل هذه الصورة لكن بحجر مركزي أصغر. ميزانيتي نحو ٥٠٠٠ درهم", "خاتم سوليتير ذهب وردي عيار ١٨ بألماسة ٠٫٥ قيراط", "إسورة ذهب أصفر عيار ٢٢ بطول ٢٠ سم"],
+  },
+};
+type Copy = typeof COPY["en"];
 
 function saved(): { id: string; token: string } | null {
   try { const v = localStorage.getItem(KEY); return v ? JSON.parse(v) : null; } catch { return null; }
+}
+
+function clock(ts: string): string {
+  const d = new Date(ts.endsWith("Z") ? ts : `${ts}Z`);  // the server stores naive UTC
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; canAccept: boolean; accepted: boolean; onAccept: () => void }) {
+  const q = m.quote as Json;
+  return (
+    <div className="quote-card">
+      <div className="qc-head"><span>{m.kind === "reprice" ? t.updated : t.quote} · {q.ref}</span>{accepted && <span className="badge ok">{t.accepted}</span>}</div>
+      <div className="qc-total">
+        <div className="qc-label">{q.kind === "exact" ? t.total : t.estimate}</div>
+        <div className="qc-amount"><small>{t.aed}</small>{range(q.total_low, q.total_high)}</div>
+      </div>
+      <p className="qc-text">{m.body}</p>
+      <div className="qc-actions">
+        {m.pdf_url && <a className="btn sm" href={m.pdf_url} target="_blank" rel="noreferrer"><Icon name="download" /> {t.download}</a>}
+        {canAccept && <button type="button" className="btn sm primary" onClick={onAccept}><Icon name="check" /> {t.accept}</button>}
+      </div>
+    </div>
+  );
 }
 
 export default function Chat() {
@@ -16,12 +65,17 @@ export default function Chat() {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
-  const [lang, setLang] = useState("");
+  const [lang, setLang] = useState<"en" | "ar">("en");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [fileKey, setFileKey] = useState(0);
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+
+  const uiLang: "en" | "ar" = view?.language === "ar" ? "ar" : view?.language === "en" ? "en" : lang;
+  const t = COPY[uiLang];
+  const messages = (view?.messages ?? []) as Json[];
+  const lastQuoteIdx = useMemo(() => { for (let i = messages.length - 1; i >= 0; i--) if (messages[i].quote) return i; return -1; }, [messages]);
 
   useEffect(() => {
     if (!session) return;
@@ -30,11 +84,11 @@ export default function Chat() {
       if (live && e instanceof ApiError && e.status === 404) forget();  // the saved case no longer exists on the server
     });
     void load();
-    const t = setInterval(load, 5000); // pick up the quote once the jeweller approves
-    return () => { live = false; clearInterval(t); };
+    const timer = setInterval(load, 5000);  // pick up the quote once the jeweller approves
+    return () => { live = false; clearInterval(timer); };
   }, [session]);
 
-  useEffect(() => { end.current?.scrollIntoView?.({ behavior: "smooth" }); }, [view?.messages?.length]);
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: "smooth", block: "end" }); }, [messages.length, busy]);
 
   function forget() {
     try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
@@ -42,19 +96,19 @@ export default function Chat() {
     setView(null);
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!text.trim() && !file) return;
+  async function send(override?: string) {
+    const body = (override ?? text).trim();
+    if (!body && !file) return;
+    if (file && !consent) { setError(t.consentNeeded); return; }
     setBusy(true);
     setError("");
     setNotice("");
     const form = new FormData();
-    form.set("text", text);
-    if (!session && lang) form.set("language", lang);
+    form.set("text", body);
     if (file) { form.set("image", file); form.set("consent", String(consent)); }
     try {
       const begin = async () => {
-        if (lang) form.set("language", lang);
+        form.set("language", lang);
         const v = await customerApi.start(form);
         const s = { id: v.case_id as string, token: v.access_token as string };
         try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked */ }
@@ -70,15 +124,26 @@ export default function Chat() {
           if (!(err instanceof ApiError && err.status === 404)) throw err;
           forget();  // the saved case is gone (for example the shop reset its data): start a fresh one with this message
           await begin();
-          setNotice(KEY_NOTE);
+          setNotice(t.note);
         }
       }
       setText("");
       setFile(null);
-      setFileKey((k) => k + 1);
       setConsent(false);
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not send."); }
+    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not send. Please try again."); }
     setBusy(false);
+  }
+
+  const submit = (e: FormEvent) => { e.preventDefault(); void send(); };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } };
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    setOver(false);
+    const f = e.dataTransfer?.files?.[0];
+    if (!f) return;
+    const problem = validatePhoto(f);
+    if (problem) setError(problem); else { setError(""); setFile(f); }
   }
 
   async function accept() {
@@ -87,65 +152,104 @@ export default function Chat() {
     catch (err) { setError(err instanceof ApiError ? err.message : "Could not accept the quote."); }
   }
 
-  function newRequest() {
-    try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
-    setSession(null); setView(null);
-  }
-
-  const messages = (view?.messages ?? []) as Json[];
-  const rtl = view?.language === "ar";
+  const quick = ((view?.quick_replies ?? []) as Json[]).filter(() => view?.waiting === "customer");
+  const finished = !!view?.finished;
 
   return (
-    <div className="chat" dir={rtl ? "rtl" : "ltr"}>
-      <h1>Custom jewellery order</h1>
-      {messages.length === 0 && <p className="muted">Describe the piece you want, or send a photo. English or Arabic. أرسل وصفاً أو صورة.</p>}
-      <div className="log" aria-live="polite">
-        {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.direction}`}>
-            {m.body}
-            {m.pdf_url && <div><a href={m.pdf_url} target="_blank" rel="noreferrer">Download quote (PDF)</a></div>}
+    <div className="chat-page" dir={uiLang === "ar" ? "rtl" : "ltr"}>
+      <div className="chat-shell">
+        <div
+          className={`card chat-card dropzone${over ? " over" : ""}`}
+          data-hint={t.drop}
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+          onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
+          onDrop={onDrop}
+        >
+          <div className="chat-head">
+            <Brand />
+            <div className="row">
+              <span className="status">{t.online}</span>
+              {!session && (
+                <div className="lang-toggle" role="group" aria-label="Language">
+                  <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
+                  <button type="button" aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>عربي</button>
+                </div>
+              )}
+            </div>
           </div>
-        ))}
-        {view?.quote_status === "sent" && (
-          <p><button type="button" className="primary" onClick={accept}>Accept this quote</button></p>
-        )}
-        {error && <p role="alert" className="error">{error}</p>}
-        {view?.waiting === "jeweller" && <p className="muted">Waiting for our jeweller to check your quote…</p>}
-        <div ref={end} />
+
+          <div className="chat-log" aria-live="polite">
+            {messages.length === 0 && (
+              <div className="welcome">
+                <h1>{t.title}</h1>
+                <p>{t.sub}</p>
+                <div className="examples">
+                  {t.examples.map((ex) => (
+                    <button key={ex} type="button" className="example" onClick={() => setText(ex)}><Icon name="sparkle" /> <span>{ex}</span></button>
+                  ))}
+                </div>
+                <div className="assure">
+                  <span><Icon name="shield" /> {t.privacy}</span><span><Icon name="check" /> {t.checked}</span><span><Icon name="coin" /> {t.live}</span>
+                </div>
+              </div>
+            )}
+            {messages.map((m, i) => (
+              <div key={i} className={`msg ${m.direction}`}>
+                {m.direction === "out" && <span className="avatar" aria-hidden="true">Q</span>}
+                {m.quote ? (
+                  <QuoteCard m={m} t={t} canAccept={i === lastQuoteIdx && view?.quote_status === "sent"} accepted={view?.quote_status === "accepted" && i === lastQuoteIdx} onAccept={accept} />
+                ) : (
+                  <div className="bubble">{m.body}{m.has_image && <div className="muted small" style={{ marginTop: 4 }}><Icon name="image" /> photo</div>}</div>
+                )}
+                <span className="time">{clock(m.ts)}</span>
+              </div>
+            ))}
+            {view?.waiting === "jeweller" && !finished && <p className="muted small" style={{ textAlign: "center" }}><Icon name="clock" /> {t.waiting}</p>}
+            {busy && <div className="msg out"><span className="avatar" aria-hidden="true">Q</span><div className="bubble typing" aria-label="Typing"><span /><span /><span /></div></div>}
+            <div ref={end} />
+          </div>
+
+          {finished ? (
+            <div className="composer"><button type="button" className="btn" onClick={forget}>{t.again}</button></div>
+          ) : (
+            <>
+              {quick.length > 0 && (
+                <div className="chips" role="group" aria-label="Quick replies">
+                  {quick.map((q, i) => (
+                    <button key={`${q.field}-${i}`} type="button" disabled={busy} className={`chip-btn${q.value === "yes" || q.value === "نعم" ? " primary" : ""}`} onClick={() => void send(q.value as string)}>{q.label}</button>
+                  ))}
+                </div>
+              )}
+              <form className="composer" onSubmit={submit}>
+                {file && <PhotoDrop file={file} onChange={setFile} onError={setError} disabled={busy} />}
+                {file && (
+                  <label className="consent">
+                    <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                    <span>{t.consent}</span>
+                  </label>
+                )}
+                <div className="composer-box">
+                  {!file && <PhotoDrop file={file} onChange={setFile} onError={setError} disabled={busy} />}
+                  <textarea
+                    value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={1} aria-label="Your message" placeholder={t.placeholder}
+                    onPaste={(e) => {
+                      const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
+                      if (!f) return;
+                      e.preventDefault();
+                      const problem = validatePhoto(f);
+                      if (problem) setError(problem); else { setError(""); setFile(f); }
+                    }}
+                  />
+                  <button type="submit" className="btn primary icon-only" aria-label={t.send} disabled={busy || (!text.trim() && !file) || (!!file && !consent)}><Icon name="send" /></button>
+                </div>
+                {notice && <p role="status" className="muted small" style={{ marginTop: 8 }}>{notice}</p>}
+                {error && <p role="alert" className="error small" style={{ marginTop: 8 }}>{error}</p>}
+                <div className="hint-row"><span>{t.hint}</span><span>JPEG · PNG · WebP · 8 MB</span></div>
+              </form>
+            </>
+          )}
+        </div>
       </div>
-      {view?.quote_status === "accepted" && <p role="status">Thank you, your quote is accepted. Our jeweller will be in touch.</p>}
-      {view?.finished ? (
-        <p><button type="button" onClick={newRequest}>Start a new request</button></p>
-      ) : (
-        <form className="composer" onSubmit={submit}>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Your message"
-            onPaste={(e) => {
-              const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
-              if (!f) return;
-              e.preventDefault();
-              const problem = validatePhoto(f);
-              if (problem) setError(problem); else { setError(""); setFile(f); }
-            }}
-            placeholder="e.g. Like this, in 18K rose gold, under AED 6,000" />
-          {!session && (
-            <label className="check">Language / اللغة
-              <select value={lang} onChange={(e) => setLang(e.target.value)}>
-                <option value="">Auto-detect</option><option value="en">English</option><option value="ar">العربية</option>
-              </select>
-            </label>
-          )}
-          <PhotoDrop key={fileKey} file={file} onChange={setFile} onError={setError} />
-          {file && (
-            <label className="check">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.
-            </label>
-          )}
-          {notice && <p role="status" className="muted">{notice}</p>}
-          {error && <p role="alert" className="error">{error}</p>}
-          <button type="submit" className="primary" disabled={busy || (!!file && !consent)}>Send</button>
-        </form>
-      )}
     </div>
   );
 }

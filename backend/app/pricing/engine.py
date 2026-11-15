@@ -96,18 +96,23 @@ class _Book:
         return sorted(pool, key=lambda r: r.id)[0]
 
 
+def _n(d: Decimal) -> str:
+    """A Decimal without trailing zeros, for human-readable formulas: 15.0000 -> 15, 30.50 -> 30.5."""
+    return format(d.normalize(), "f")
+
+
 def _making_amount(rule: PriceBookRow, weight: Decimal, metal_value: Decimal) -> tuple[Decimal, str]:
     if rule.making_type is MakingType.PER_GRAM:
-        raw, formula = weight * rule.making_value, f"{weight}g x {rule.making_value} AED/g"
+        raw, formula = weight * rule.making_value, f"{_n(weight)}g x {_n(rule.making_value)} AED/g"
     elif rule.making_type is MakingType.PERCENT:
-        raw, formula = metal_value * rule.making_value / 100, f"{rule.making_value}% of metal {metal_value}"
+        raw, formula = metal_value * rule.making_value / 100, f"{_n(rule.making_value)}% of metal {metal_value}"
     elif rule.making_type is MakingType.FLAT:
-        raw, formula = rule.making_value, f"flat {rule.making_value} AED"
+        raw, formula = rule.making_value, f"flat {_n(rule.making_value)} AED"
     else:  # pragma: no cover - guarded by schema
         raise MissingPriceBookRowError(f"Making rule {rule.id} has no making_type.")
     amount = money(raw)
     if rule.making_min_aed is not None and amount < rule.making_min_aed:
-        amount, formula = money(rule.making_min_aed), f"{formula}, floor {rule.making_min_aed} AED"
+        amount, formula = money(rule.making_min_aed), f"{formula}, floor {_n(rule.making_min_aed)} AED"
     return amount, formula
 
 

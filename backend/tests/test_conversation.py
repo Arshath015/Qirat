@@ -254,3 +254,26 @@ def test_every_template_pair_still_has_matching_placeholders_and_no_digits():
         assert f("en") == f("ar"), name
         assert not T.template_has_digits(T.TEMPLATES["en"][name]) and not T.template_has_digits(T.TEMPLATES["ar"][name])
     assert is_affirmative("yes") and not is_affirmative("no thanks")
+
+
+def test_the_wording_may_acknowledge_the_budget_with_its_currency_through_a_placeholder(ctx, db):
+    seen = {}
+
+    def fn(system, user):
+        if '"draft"' in user:
+            seen["prompt"] = json.loads(user)
+            return json.dumps({"text": "Happy to keep it within {budget_text}. " + seen["prompt"]["draft"]})
+        return "{}"
+    ctx.llm = FakeLLM(fn)
+    start_case(ctx, "gold ring, centre stone smaller, budget around AED 5,000")
+    body = db.query(Outbox).filter_by(kind="question").first().body
+    assert body.startswith("Happy to keep it within AED 5,000.")
+    assert "budget_text" in seen["prompt"]["optional"]
+
+
+def test_the_jeweller_sees_the_requested_stone_change_in_the_spec(ctx, db):
+    from app.api.views import quote_detail
+    from app.db.models import QuoteRow
+    st = start_case(ctx, "18K rose gold ring size 12 with a 0.5 carat diamond, centre stone a bit smaller")
+    rows = {r["field"]: r for r in quote_detail(ctx, db.get(QuoteRow, st.quote_id))["spec_rows"]}
+    assert rows["centre_stone_change"]["value"] == "smaller"

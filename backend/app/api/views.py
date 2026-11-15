@@ -24,10 +24,21 @@ def media_url(ctx: ToolContext, path: str | None) -> str | None:
 
 def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     msgs = [{"direction": "in", "kind": "message", "body": m.body, "ts": m.ts.isoformat(),
-             "has_image": bool(m.image_path), "pdf_url": None} for m in
+             "has_image": bool(m.image_path), "pdf_url": None, "quote": None} for m in
             ctx.session.query(Inbox).filter_by(case_id=case_id)]
+    quotes = {q.id: q for q in ctx.session.query(QuoteRow).filter_by(case_id=case_id)}
+
+    def card(m):
+        q = quotes.get(m.quote_id) if m.quote_id and m.kind in ("quote", "reprice") else None
+        if q is None:
+            return None
+        j = q.quote_json
+        return {"ref": q.id, "kind": j["kind"], "currency": j.get("currency", "AED"), "total_low": j["total_low"],
+                "total_high": j["total_high"], "karat": j["karat"], "status": q.status, "version": q.version}
+
     msgs += [{"direction": "out", "kind": m.kind, "body": m.body, "ts": m.sent_at.isoformat(), "has_image": False,
-              "pdf_url": media_url(ctx, m.pdf_path)} for m in ctx.session.query(Outbox).filter_by(case_id=case_id)]
+              "pdf_url": media_url(ctx, m.pdf_path), "quote": card(m)}
+             for m in ctx.session.query(Outbox).filter_by(case_id=case_id)]
     return sorted(msgs, key=lambda m: m["ts"])
 
 
@@ -52,7 +63,8 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
             return f"{v.number} ({v.kind})"
         return str(v)
     rows = []
-    for name in ("piece_type", "metal", "karat", "colour", "stones", "size", "engraving", "budget_aed", "style_notes"):
+    for name in ("piece_type", "metal", "karat", "colour", "stones", "centre_stone_change", "size", "engraving", "budget_aed",
+                 "style_notes"):
         a = getattr(spec, name)
         rows.append({"field": name, "value": show(name, a), "confidence": a.confidence,
                      "source": a.source.value if a.source else None,

@@ -179,7 +179,13 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
         parts.insert(0, ("photo_read", {"colour": inp.photo_colour}))
     questions = [Question(field=f, text=T.render(n, inp.language, **v))
                  for f, (n, v) in zip(chosen, parts[1:] if inp.photo_colour else parts)]
-    extra = {"budget": inp.spec.budget_aed.value} if inp.spec.budget_aed.present else None
+    extra = None
+    if inp.spec.budget_aed.present:  # the customer's own figure with its currency, as a ready-made phrase
+        b = inp.spec.budget_aed.value
+        extra = {"budget_text": f"{T.format_amount(b, inp.language, places=0 if b == b.to_integral() else 2)}"
+                                + (" درهم" if inp.language == "ar" else "")}
+        if inp.language != "ar":
+            extra["budget_text"] = "AED " + extra["budget_text"]
     composed = speak_many(ctx, parts, inp.language, purpose="ask the customer these questions in one friendly message",
                           facts=_facts(inp.spec, chosen), customer_said=inp.customer_said, extra_slots=extra)
     if inp.case_id:

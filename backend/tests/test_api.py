@@ -267,3 +267,14 @@ def test_photo_can_be_sent_in_a_reply_with_consent_and_the_jeweller_can_view_it(
     assert len(ref) == 1
     name = ref[0].replace("\\", "/").split("/")[-1]
     assert client.get(f"/api/jeweller/uploads/{name}", headers=JW).status_code == 200
+
+
+def test_sent_quote_reaches_the_chat_as_a_structured_card_and_the_queue_describes_requests(client):
+    case = start(client, "18K rose gold ring size 12 with a 0.5 carat diamond")
+    q = client.get("/api/jeweller/queue", headers=JW).json()["pending"][0]
+    assert q["summary"] == "18K rose gold ring" and q["request"].startswith("18K rose gold ring") and not q["has_photo"]
+    client.post(f"/api/jeweller/quotes/{q['quote_id']}/approve", headers=JW)
+    msgs = client.get(f"/api/cases/{case['case_id']}", headers={"X-Case-Token": case["access_token"]}).json()["messages"]
+    card = next(m["quote"] for m in msgs if m["kind"] == "quote")
+    assert card["ref"] == q["quote_id"] and card["kind"] == "exact" and card["total_low"] == "7164.94"
+    assert all(m["quote"] is None for m in msgs if m["kind"] != "quote")
