@@ -69,12 +69,13 @@ export default function Chat() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [outgoing, setOutgoing] = useState<Json | null>(null);  // the message just sent, shown at once while the reply is on its way
   const [over, setOver] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
   const uiLang: "en" | "ar" = view?.language === "ar" ? "ar" : view?.language === "en" ? "en" : lang;
   const t = COPY[uiLang];
-  const messages = (view?.messages ?? []) as Json[];
+  const messages = [...((view?.messages ?? []) as Json[]), ...(outgoing ? [outgoing] : [])];
   const lastQuoteIdx = useMemo(() => { for (let i = messages.length - 1; i >= 0; i--) if (messages[i].quote) return i; return -1; }, [messages]);
 
   useEffect(() => {
@@ -100,9 +101,15 @@ export default function Chat() {
     const body = (override ?? text).trim();
     if (!body && !file) return;
     if (file && !consent) { setError(t.consentNeeded); return; }
+    const sent = { text: body, file, consent, typed: override === undefined };
     setBusy(true);
     setError("");
     setNotice("");
+    // optimistic: the message appears in the thread and the box clears immediately; the server's copy replaces it on success
+    setOutgoing({ direction: "in", kind: "message", body, has_image: !!file, ts: new Date().toISOString().replace("Z", ""), sending: true });
+    if (sent.typed) setText("");
+    setFile(null);
+    setConsent(false);
     const form = new FormData();
     form.set("text", body);
     if (file) { form.set("image", file); form.set("consent", String(consent)); }
@@ -127,10 +134,14 @@ export default function Chat() {
           setNotice(t.note);
         }
       }
-      setText("");
-      setFile(null);
-      setConsent(false);
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not send. Please try again."); }
+    } catch (err) {
+      // nothing was sent: put back what they wrote (and the photo) so it is not lost
+      if (sent.typed) setText(sent.text);
+      setFile(sent.file);
+      setConsent(sent.consent);
+      setError(err instanceof ApiError ? err.message : "Could not send. Please try again.");
+    }
+    setOutgoing(null);
     setBusy(false);
   }
 
@@ -195,14 +206,14 @@ export default function Chat() {
               </div>
             )}
             {messages.map((m, i) => (
-              <div key={i} className={`msg ${m.direction}`}>
+              <div key={i} className={`msg ${m.direction}${m.sending ? " sending" : ""}`} aria-busy={m.sending ? true : undefined}>
                 {m.direction === "out" && <span className="avatar" aria-hidden="true">Q</span>}
                 {m.quote ? (
                   <QuoteCard m={m} t={t} canAccept={i === lastQuoteIdx && view?.quote_status === "sent"} accepted={view?.quote_status === "accepted" && i === lastQuoteIdx} onAccept={accept} />
                 ) : (
                   <div className="bubble">{m.body}{m.has_image && <div className="muted small" style={{ marginTop: 4 }}><Icon name="image" /> photo</div>}</div>
                 )}
-                <span className="time">{clock(m.ts)}</span>
+                <span className="time">{m.sending ? "" : clock(m.ts)}</span>
               </div>
             ))}
             {view?.waiting === "jeweller" && !finished && <p className="muted small" style={{ textAlign: "center" }}><Icon name="clock" /> {t.waiting}</p>}

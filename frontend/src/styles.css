@@ -279,3 +279,4 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .toast.ok .icon { color: #7ee2a8; } .toast.bad .icon { color: #ffb0a8; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+.msg.sending .bubble { opacity: 0.7; }
