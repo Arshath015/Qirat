@@ -62,7 +62,7 @@ def _earliest(text: str, mapping: dict[str, list[str]]) -> str | None:
 
 
 def extract_karat(t: str) -> int | None:
-    for pat in (r"\b(\d{1,2})\s*(?:k|kt|karat|carat)\b", r"\bkarat\s*(\d{1,2})\b", r"عيار\s*(\d{1,2})"):
+    for pat in (r"\b(\d{1,2})\s*(?:k|kt|karat|carat)\b", r"\bkarat\s*(\d{1,2})\b", r"عيار\s*(\d{1,2})", r"(\d{1,2})\s*قيراط\s*ذهب"):
         for m in re.finditer(pat, t):
             n = int(m.group(1))
             if n in KARATS:

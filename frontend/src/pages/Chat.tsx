@@ -13,6 +13,7 @@ export default function Chat() {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [consent, setConsent] = useState(false);
+  const [lang, setLang] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -35,6 +36,7 @@ export default function Chat() {
     setError("");
     const form = new FormData();
     form.set("text", text);
+    if (!session && lang) form.set("language", lang);
     if (file) { form.set("image", file); form.set("consent", String(consent)); }
     try {
       if (!session) {
@@ -93,6 +95,11 @@ export default function Chat() {
             placeholder="e.g. Like this, in 18K rose gold, under AED 6,000" />
           {!session && (
             <>
+              <label className="check">Language / اللغة
+                <select value={lang} onChange={(e) => setLang(e.target.value)}>
+                  <option value="">Auto-detect</option><option value="en">English</option><option value="ar">العربية</option>
+                </select>
+              </label>
               <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Reference photo" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               {file && (
                 <label className="check">

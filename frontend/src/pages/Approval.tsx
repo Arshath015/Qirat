@@ -212,7 +212,7 @@ export default function Approval() {
             ))}
           </ul>
           <ol className="convo">
-            {(d.conversation as Json[]).map((m, i) => <li key={i} className={m.direction}><span>{m.direction === "in" ? "Customer" : "Agent"}:</span> {m.body}</li>)}
+            {(d.conversation as Json[]).map((m, i) => <li key={i} className={m.direction} dir="auto"><span>{m.direction === "in" ? "Customer" : "Agent"}:</span> {m.body}</li>)}
           </ol>
           <p><Link to={`/jeweller/cases/${d.case_id}/trace`}>View trace of every step</Link></p>
         </section>
