@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from app.approval.edit import QuoteEdits, edit_quote
 from app.approval.service import ApprovalError, approve, reject
-from app.db.models import Case, Outbox, QuoteRow
+from app.db.models import Case, QuoteRow, Reminder
 from app.planner.loop import resume
 from app.pricing.repo import append_gold_rate
 from app.pricing.types import KARATS
@@ -29,7 +29,10 @@ router = APIRouter()
 def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
     pending = ctx.session.query(QuoteRow).filter_by(status="pending_approval").order_by(QuoteRow.created_at).all()
     attention = ctx.session.query(Case).filter(Case.status == "needs_attention").all()
+    due = ctx.session.query(Reminder).filter_by(status="due").all()
     return {
+        "reminders": [{"reminder_id": r.id, "quote_id": r.quote_id, "case_id": r.case_id, "draft": r.draft_body}
+                      for r in due],
         "pending": [{"quote_id": q.id, "case_id": q.case_id, "version": q.version, "kind": q.kind,
                      "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"],
                      "flags": q.flags_json or [], "created_at": q.created_at.isoformat()} for q in pending],
@@ -132,3 +135,28 @@ def upload(name: str, ctx=CtxDep, who: Jeweller = JewellerDep):
     if root not in target.parents or not target.is_file():
         raise HTTPException(404, "Not found.")
     return FileResponse(target)
+
+
+@router.post("/reminders/{reminder_id}/send")
+def send_reminder_route(reminder_id: int, ctx=CtxDep, who: Jeweller = JewellerDep):
+    from app.watcher.reprice import send_reminder
+    try:
+        return {"sent": send_reminder(ctx, reminder_id, who.name)}
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+
+
+@router.post("/reminders/{reminder_id}/dismiss")
+def dismiss_reminder(reminder_id: int, ctx=CtxDep, who: Jeweller = JewellerDep):
+    r = ctx.session.get(Reminder, reminder_id)
+    if r is None or r.status != "due":
+        raise HTTPException(409, "That reminder is not waiting to be sent.")
+    r.status = "dismissed"
+    return {"dismissed": reminder_id}
+
+
+@router.post("/maintenance/run")
+def run_now(ctx=CtxDep, who: Jeweller = JewellerDep):
+    """Re-price watched quotes, draft due reminders and purge expired personal data now."""
+    from app.maintenance import run_maintenance
+    return run_maintenance(ctx)

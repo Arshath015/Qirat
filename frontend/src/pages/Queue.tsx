@@ -21,6 +21,12 @@ export default function Queue() {
   if (!data) return <p className="muted">Loading…</p>;
   const pending = data.pending as Json[];
   const attention = data.needs_attention as Json[];
+  const reminders = (data.reminders ?? []) as Json[];
+
+  async function remind(id: number, send: boolean) {
+    try { await (send ? jewellerApi.sendReminder(id) : jewellerApi.dismissReminder(id)); await load(); }
+    catch (e) { setError(e instanceof ApiError ? e.message : "Could not update the reminder."); }
+  }
 
   return (
     <div>
@@ -35,6 +41,22 @@ export default function Queue() {
           </li>
         ))}
       </ul>
+      {reminders.length > 0 && (
+        <>
+          <h2>Follow-ups to send</h2>
+          <ul className="queue">
+            {reminders.map((r) => (
+              <li key={r.reminder_id}>
+                <span><strong>{r.quote_id}</strong>: {r.draft}</span>
+                <span className="row">
+                  <button type="button" onClick={() => remind(r.reminder_id, true)}>Send</button>
+                  <button type="button" onClick={() => remind(r.reminder_id, false)}>Dismiss</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {attention.length > 0 && (
         <>
           <h2>Needs attention</h2>

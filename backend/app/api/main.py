@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from pathlib import Path
 from typing import Callable
 
@@ -15,9 +17,36 @@ from app.tools.core import utcnow
 from . import customer, jeweller
 
 
+async def _maintenance_loop(app: FastAPI, interval: int) -> None:
+    from app.maintenance import run_maintenance
+    from app.tools.core import ToolContext
+
+    def once():
+        st = app.state
+        with st.sessions.begin() as session:
+            run_maintenance(ToolContext(session=session, settings=st.settings, llm=st.llm, now=st.clock,
+                                        media_dir=st.media_dir, pdf_renderer=st.pdf_renderer))
+
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(once)
+        except Exception:  # a failed pass must not kill the loop; it is retried next interval
+            pass
+
+
 def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, llm=None) -> FastAPI:
     settings = settings or get_settings()
-    app = FastAPI(title="Qirat custom-order agent", version="0.1.0")
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = None
+        if settings.maintenance_interval_seconds > 0:
+            task = asyncio.create_task(_maintenance_loop(app, settings.maintenance_interval_seconds))
+        yield
+        if task:
+            task.cancel()
+
+    app = FastAPI(title="Qirat custom-order agent", version="0.1.0", lifespan=lifespan)
     engine = make_engine(settings.database_url)
     Base.metadata.create_all(engine)
     st = app.state

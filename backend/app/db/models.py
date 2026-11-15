@@ -156,7 +156,8 @@ class Reminder(Base):
     quote_id: Mapped[str | None] = mapped_column(String(32))
     kind: Mapped[str] = mapped_column(String(16), default="follow_up")
     due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
-    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | sent | cancelled
+    draft_body: Mapped[str | None] = mapped_column(Text)  # follow-up text, drafted for the jeweller to send
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | due | sent | dismissed | cancelled
     done_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 

@@ -44,6 +44,7 @@ export const customerApi = {
     return request(`/api/cases/${caseId}/reply`, { method: "POST", body: form }, { "X-Case-Token": token });
   },
   get(caseId: string, token: string) { return request(`/api/cases/${caseId}`, {}, { "X-Case-Token": token }); },
+  accept(caseId: string, token: string) { return request(`/api/cases/${caseId}/accept`, { method: "POST" }, { "X-Case-Token": token }); },
 };
 
 export const jewellerApi = {
@@ -56,6 +57,8 @@ export const jewellerApi = {
   reject(id: string, reason: string) {
     return request(`/api/jeweller/quotes/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Content-Type": "application/json" } }, jw());
   },
+  sendReminder(id: number) { return request(`/api/jeweller/reminders/${id}/send`, { method: "POST" }, jw()); },
+  dismissReminder(id: number) { return request(`/api/jeweller/reminders/${id}/dismiss`, { method: "POST" }, jw()); },
   rates() { return request("/api/jeweller/rates", {}, jw()); },
   addRate(karat: number, rate: string, note?: string) {
     return request("/api/jeweller/rates", { method: "POST", body: JSON.stringify({ karat, rate_aed_per_g: rate, note }), headers: { "Content-Type": "application/json" } }, jw());

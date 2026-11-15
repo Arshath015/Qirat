@@ -52,6 +52,12 @@ export default function Chat() {
     setBusy(false);
   }
 
+  async function accept() {
+    if (!session) return;
+    try { setView(await customerApi.accept(session.id, session.token)); setError(""); }
+    catch (err) { setError(err instanceof ApiError ? err.message : "Could not accept the quote."); }
+  }
+
   function newRequest() {
     try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
     setSession(null); setView(null);
@@ -71,9 +77,14 @@ export default function Chat() {
             {m.pdf_url && <div><a href={m.pdf_url} target="_blank" rel="noreferrer">Download quote (PDF)</a></div>}
           </div>
         ))}
+        {view?.quote_status === "sent" && (
+          <p><button type="button" className="primary" onClick={accept}>Accept this quote</button></p>
+        )}
+        {error && <p role="alert" className="error">{error}</p>}
         {view?.waiting === "jeweller" && <p className="muted">Waiting for our jeweller to check your quote…</p>}
         <div ref={end} />
       </div>
+      {view?.quote_status === "accepted" && <p role="status">Thank you, your quote is accepted. Our jeweller will be in touch.</p>}
       {view?.finished ? (
         <p><button type="button" onClick={newRequest}>Start a new request</button></p>
       ) : (

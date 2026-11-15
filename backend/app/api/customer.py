@@ -82,6 +82,18 @@ def get_case(case_id: str, x_case_token: str | None = Header(default=None), ctx=
     return case_view(ctx, _authorised(ctx, case_id, x_case_token))
 
 
+@router.post("/cases/{case_id}/accept")
+def accept(case_id: str, x_case_token: str | None = Header(default=None), ctx=CtxDep):
+    """The customer accepts the quote they were sent; the shop stops re-pricing and chasing."""
+    from app.watcher.reprice import accept_quote
+    _authorised(ctx, case_id, x_case_token)
+    try:
+        accept_quote(ctx, case_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return case_view(ctx, ctx.session.get(Case, case_id))
+
+
 @router.get("/media/{path:path}")
 def media(path: str, ctx=CtxDep):
     root = ctx.media_dir.resolve()

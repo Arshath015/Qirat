@@ -24,6 +24,7 @@ class CaseState(BaseModel):
     top_sku: str | None = None
     top_reliable: bool = False
     quote_id: str | None = None
+    previous_quote_id: str | None = None  # set while a gold-rate re-price update awaits approval
     quote_status: str | None = None
     price_failure: str | None = None
     preview_done: bool = False
@@ -44,5 +45,5 @@ class CaseState(BaseModel):
 
     def reset_for_new_quote(self) -> None:
         """A superseded quote needs a fresh approval round (jeweller edit, re-price)."""
-        self.preview_done = self.approval_requested = self.sent = self.ticketed = False
+        self.preview_done = self.approval_requested = self.sent = self.ticketed = self.watching = False
         self.waiting, self.finished, self.outcome = None, False, None

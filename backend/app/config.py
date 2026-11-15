@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     # Jeweller API: shared-secret placeholder for real auth. CHANGE IN ANY NON-DEV DEPLOYMENT.
     jeweller_token: str = "dev-token"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Quote PDF / shop identity.
+    shop_name: str = "Qirat Jewellers"
+    pdf_font_path: str | None = None  # a TTF with Arabic glyphs; auto-detected if unset
+    quote_valid_days: int = 3
+    # Background maintenance (reminders, rate watches, retention purge). 0 = off; run it from cron/CLI instead.
+    maintenance_interval_seconds: int = 0
     # Matching.
     match_auto_select_threshold: float = 0.72
     match_top_n: int = 3

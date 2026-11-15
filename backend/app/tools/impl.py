@@ -433,10 +433,15 @@ def create_job_ticket(ctx: ToolContext, inp: TicketIn) -> TicketOut:
     row = ctx.session.get(QuoteRow, inp.quote_id)
     if row is None or row.status not in ("approved", "sent"):
         raise ApprovalError(f"Quote {inp.quote_id} must be approved before a job ticket is opened.")
-    existing = ctx.session.query(JobTicket).filter(JobTicket.quote_id == row.id).first()
-    if existing:
-        return TicketOut(ticket_id=existing.id, quote_id=row.id, status=existing.status)
     quote = Quote.model_validate(row.quote_json)
+    existing = ctx.session.query(JobTicket).filter(JobTicket.case_id == row.case_id).first()
+    if existing:  # one workshop job per case: a re-priced quote updates it instead of opening a second
+        if existing.quote_id != row.id:
+            existing.quote_id, existing.spec_json = row.id, row.spec_json or existing.spec_json
+            existing.target_weight_g = quote.weight_low_g if quote.kind is QuoteKind.EXACT else None
+            existing.notes = ((existing.notes or "") + f" Re-priced: now {row.id}.").strip()
+            ctx.session.flush()
+        return TicketOut(ticket_id=existing.id, quote_id=row.id, status=existing.status)
     spec = row.spec_json or {}
     tid = next_id(ctx.session, JobTicket, "JT", ctx.now())
     ctx.session.add(JobTicket(

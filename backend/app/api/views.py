@@ -34,7 +34,7 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
     return {"case_id": case.id, "status": case.status, "language": case.language, "waiting": st.get("waiting"),
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
-            "outcome": st.get("outcome"), "messages": conversation(ctx, case.id)}
+            "outcome": st.get("outcome"), "quote_status": st.get("quote_status"), "messages": conversation(ctx, case.id)}
 
 
 def spec_rows(spec: Spec, flag_below: float) -> list[dict]:

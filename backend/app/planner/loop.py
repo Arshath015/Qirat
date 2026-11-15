@@ -129,7 +129,7 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
         post(ctx, state, "awaiting_approval")
     elif name == "send_quote":
         if out.status == "sent":
-            state.sent, state.quote_status = True, "sent"
+            state.sent, state.quote_status, state.previous_quote_id = True, "sent", None
         elif out.status == "blocked":
             state.escalation = "number_check_blocked"
     elif name == "create_job_ticket":

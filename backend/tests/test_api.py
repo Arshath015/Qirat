@@ -177,3 +177,63 @@ def test_trace_endpoint_lists_steps_for_jeweller_only(client):
     t = client.get(f"/api/jeweller/cases/{case['case_id']}/trace", headers=JW).json()
     assert [s["tool"] for s in t["steps"]][:3] == ["extract_spec", "ask_customer", "wait_customer"]
     assert client.get(f"/api/cases/{case['case_id']}/trace").status_code in (404, 405)
+
+
+def sent_via_http(client, text="18K rose gold ring size 12"):
+    case = start(client, text)
+    qid = pending_quote(client)
+    client.post(f"/api/jeweller/quotes/{qid}/approve", headers=JW)
+    return case, qid
+
+
+def test_pdf_is_attached_to_the_sent_quote_and_downloadable(client):
+    case, _ = sent_via_http(client)
+    msgs = client.get(f"/api/cases/{case['case_id']}", headers={"X-Case-Token": case["access_token"]}).json()["messages"]
+    url = next(m["pdf_url"] for m in msgs if m["kind"] == "quote")
+    assert url.startswith("/api/media/quotes/")
+    r = client.get(url)
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+
+
+def test_rate_entry_reprices_and_drafts_an_update_that_needs_approval(client):
+    case, qid = sent_via_http(client)
+    hdr = {"X-Case-Token": case["access_token"]}
+    r = client.post("/api/jeweller/rates", headers=JW, json={"karat": 18, "rate_aed_per_g": "390.00"}).json()
+    assert len(r["repriced"]) == 1
+    new_id = r["repriced"][0]["new_quote_id"]
+    msgs = client.get(f"/api/cases/{case['case_id']}", headers=hdr).json()["messages"]
+    assert all(m["kind"] != "reprice" for m in msgs)  # still a draft
+    detail = client.get(f"/api/jeweller/quotes/{new_id}", headers=JW).json()
+    assert detail["status"] == "pending_approval" and any(f.startswith("repriced") for f in detail["flags"])
+    assert client.get(f"/api/jeweller/quotes/{qid}", headers=JW).json()["status"] == "superseded"
+    client.post(f"/api/jeweller/quotes/{new_id}/approve", headers=JW)
+    msgs = client.get(f"/api/cases/{case['case_id']}", headers=hdr).json()["messages"]
+    assert any(m["kind"] == "reprice" for m in msgs)
+
+
+def test_customer_accept_stops_repricing(client):
+    case, _ = sent_via_http(client)
+    hdr = {"X-Case-Token": case["access_token"]}
+    assert client.post(f"/api/cases/{case['case_id']}/accept").status_code == 404  # needs the case token
+    assert client.post(f"/api/cases/{case['case_id']}/accept", headers=hdr).status_code == 200
+    assert client.post(f"/api/cases/{case['case_id']}/accept", headers=hdr).status_code == 409
+    r = client.post("/api/jeweller/rates", headers=JW, json={"karat": 18, "rate_aed_per_g": "500.00"}).json()
+    assert r["repriced"] == []
+
+
+def test_maintenance_endpoint_and_reminder_flow(client):
+    case, qid = sent_via_http(client)
+    out = client.post("/api/jeweller/maintenance/run", headers=JW).json()
+    assert out["repriced"] == [] and out["reminders_due"] == []
+    assert client.post("/api/jeweller/maintenance/run").status_code == 401
+    # make the reminder due by moving the app clock past it
+    client.app.state.clock = lambda: datetime(2026, 11, 20, 12, 0)
+    due = client.post("/api/jeweller/maintenance/run", headers=JW).json()["reminders_due"]
+    assert len(due) == 1
+    q = client.get("/api/jeweller/queue", headers=JW).json()
+    assert len(q["reminders"]) == 1 and qid in q["reminders"][0]["draft"]
+    rid = q["reminders"][0]["reminder_id"]
+    assert client.post(f"/api/jeweller/reminders/{rid}/send", headers=JW).status_code == 200
+    assert client.post(f"/api/jeweller/reminders/{rid}/send", headers=JW).status_code == 409
+    msgs = client.get(f"/api/cases/{case['case_id']}", headers={"X-Case-Token": case["access_token"]}).json()["messages"]
+    assert any(m["kind"] == "reminder" for m in msgs)

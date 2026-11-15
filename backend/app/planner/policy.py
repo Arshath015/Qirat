@@ -118,7 +118,7 @@ def build_args(tool: str, state: CaseState) -> dict:
     if tool in ("request_approval", "create_job_ticket", "watch_rate"):
         return {"quote_id": state.quote_id}
     if tool == "send_quote":
-        return {"quote_id": state.quote_id, "language": state.language}
+        return {"quote_id": state.quote_id, "language": state.language, "previous_quote_id": state.previous_quote_id}
     raise KeyError(tool)
 
 
