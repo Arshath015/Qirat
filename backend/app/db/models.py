@@ -172,3 +172,33 @@ class RateWatch(Base):
     threshold_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2))
     status: Mapped[str] = mapped_column(String(12), default="active")  # active | triggered | cancelled
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Inbox(Base):
+    """Inbound customer messages (the outbound side is `outbox`)."""
+
+    __tablename__ = "inbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    image_path: Mapped[str | None] = mapped_column(String(300))
+    language: Mapped[str] = mapped_column(String(4), default="en")
+    ts: Mapped[datetime] = mapped_column(DateTime)
+
+
+class AuditLog(Base):
+    """One row per planner step: which tool, who chose it, input, output, confidence."""
+
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    step_no: Mapped[int] = mapped_column(Integer)
+    ts: Mapped[datetime] = mapped_column(DateTime)
+    tool: Mapped[str] = mapped_column(String(32), index=True)  # a tool, or wait_customer / wait_jeweller / finish
+    decided_by: Mapped[str] = mapped_column(String(12))  # llm | policy | fallback
+    reason: Mapped[str | None] = mapped_column(Text)
+    input_json: Mapped[dict | list | None] = mapped_column(JSON)
+    output_json: Mapped[dict | list | None] = mapped_column(JSON)
+    confidence: Mapped[float | None] = mapped_column()
+    latency_ms: Mapped[float | None] = mapped_column()
+    error: Mapped[str | None] = mapped_column(Text)

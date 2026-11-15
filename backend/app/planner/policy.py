@@ -1,0 +1,140 @@
+"""What the planner may do next, and the default order.
+
+Code decides what is *legal* from the current state (so the LLM cannot skip approval, price before the
+questions are answered, or send an unapproved quote). The LLM chooses among the legal moves; code
+builds the tool arguments. When there is no LLM, or it errors or picks an illegal move, the first legal
+move in PRIORITY order is taken.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from .state import CaseState
+
+MAX_ASKS_PER_FIELD = 2
+OPTIONAL_FIELDS = {"budget_aed"}
+
+# Default order when several moves are legal.
+PRIORITY = ["ask_customer", "get_gold_rate", "match_inventory", "price_quote", "render_preview",
+            "request_approval", "send_quote", "create_job_ticket", "watch_rate"]
+
+WAIT_CUSTOMER, WAIT_JEWELLER, FINISH = "wait_customer", "wait_jeweller", "finish"
+
+
+def asked_exclusions(state: CaseState) -> list[str]:
+    out = [f for f, n in state.ask_attempts.items() if n >= MAX_ASKS_PER_FIELD]
+    out += [f for f in OPTIONAL_FIELDS if state.ask_attempts.get(f, 0) >= 1]
+    return out
+
+
+def outstanding_questions(state: CaseState, ask_below: float) -> list[str]:
+    if state.spec is None:
+        return []
+    excl = set(asked_exclusions(state))
+    return [f for f in state.spec.needs_question(ask_below) if f not in excl]
+
+
+def exhausted_required(state: CaseState, ask_below: float) -> list[str]:
+    """Required fields still missing after the customer was asked the maximum number of times."""
+    if state.spec is None:
+        return []
+    return [f for f in state.spec.needs_question(ask_below) if state.ask_attempts.get(f, 0) >= MAX_ASKS_PER_FIELD]
+
+
+def legal_actions(state: CaseState, ask_below: float) -> list[str]:
+    """Legal next moves, in default priority order."""
+    if state.finished:
+        return []
+    if state.pending_fields:
+        return [WAIT_CUSTOMER]
+    if state.spec is None:
+        return []  # needs input from outside: extract_spec is run by the entry point, not chosen
+    if state.escalation:
+        return [WAIT_JEWELLER]
+
+    qs = outstanding_questions(state, ask_below)
+    if qs:
+        return ["ask_customer"]
+    if exhausted_required(state, ask_below):
+        return [WAIT_JEWELLER]  # cannot proceed without a human: escalated by the loop
+
+    status = state.quote_status
+    legal: list[str] = []
+    pre_quote = state.quote_id is None or status == "superseded"
+    if pre_quote:
+        if not state.rate_checked:
+            legal.append("get_gold_rate")
+        if not state.match_done:
+            legal.append("match_inventory")
+        if state.rate_checked and state.match_done and not state.price_failure:
+            legal.append("price_quote")
+        if state.price_failure:
+            legal.append(WAIT_JEWELLER)
+    elif status == "draft":
+        if not state.preview_done:
+            legal.append("render_preview")
+        if state.preview_done and not state.approval_requested:
+            legal.append("request_approval")
+        if state.approval_requested:
+            legal.append(WAIT_JEWELLER)
+    elif status == "pending_approval":
+        if not state.preview_done:
+            legal.append("render_preview")  # a late preview is harmless
+        legal.append(WAIT_JEWELLER)
+    elif status == "rejected":
+        legal.append(FINISH)
+    elif status == "approved":
+        legal.append("send_quote")
+    elif status == "sent":
+        if not state.ticketed:
+            legal.append("create_job_ticket")
+        if not state.watching:
+            legal.append("watch_rate")
+        if state.ticketed and state.watching:
+            legal.append(FINISH)
+    if not legal:
+        legal.append(FINISH)
+    order = {n: i for i, n in enumerate([*PRIORITY, WAIT_CUSTOMER, WAIT_JEWELLER, FINISH])}
+    return sorted(set(legal), key=lambda n: order.get(n, 99))
+
+
+def build_args(tool: str, state: CaseState) -> dict:
+    """Tool arguments are always built by code from state, never by the LLM."""
+    spec = state.spec
+    if tool == "ask_customer":
+        return {"spec": spec, "language": state.language, "case_id": state.case_id,
+                "already_asked": asked_exclusions(state)}
+    if tool == "get_gold_rate":
+        return {"karat": spec.karat.value if spec and spec.karat.present else None}
+    if tool == "match_inventory":
+        return {"spec": spec}
+    if tool == "price_quote":
+        sku = state.chosen_sku or (state.top_sku if state.top_reliable else None)
+        return {"case_id": state.case_id, "spec": spec, "sku": sku,
+                "confirmed_weight_g": Decimal(state.confirmed_weight_g) if state.confirmed_weight_g else None,
+                "making_override_aed": Decimal(state.making_override_aed) if state.making_override_aed else None}
+    if tool == "render_preview":
+        return {"case_id": state.case_id, "spec": spec, "quote_id": state.quote_id}
+    if tool in ("request_approval", "create_job_ticket", "watch_rate"):
+        return {"quote_id": state.quote_id}
+    if tool == "send_quote":
+        return {"quote_id": state.quote_id, "language": state.language}
+    raise KeyError(tool)
+
+
+def state_summary(state: CaseState, legal: list[str], ask_below: float) -> dict:
+    """What the LLM sees. Deliberately free of any amount or numeric id: it cannot echo what it never saw."""
+    return {
+        "have_spec": state.spec is not None,
+        "missing_or_unsure_fields": outstanding_questions(state, ask_below),
+        "rate_checked": state.rate_checked,
+        "stock_matched": state.match_done,
+        "reliable_stock_match": state.top_reliable,
+        "quote_status": state.quote_status,
+        "preview_attempted": state.preview_done,
+        "approval_requested": state.approval_requested,
+        "quote_sent": state.sent,
+        "job_ticket_open": state.ticketed,
+        "rate_watch_on": state.watching,
+        "legal_next_moves": legal,
+    }

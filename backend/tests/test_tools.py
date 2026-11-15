@@ -37,12 +37,14 @@ def test_demo_scenario_asks_exactly_one_question_ring_size(ctx):
     assert ctx.session.query(Outbox).filter_by(kind="question").count() == 1
 
 
-def test_ask_customer_does_not_repeat_and_asks_budget_last(ctx):
-    spec = spec_from(ctx, "18K rose gold ring size 12")
-    out = call_tool("ask_customer", ctx, {"spec": spec, "already_asked": []})
-    assert [q.field for q in out.questions] == ["budget_aed"]
-    out2 = call_tool("ask_customer", ctx, {"spec": spec, "already_asked": ["budget_aed"]})
-    assert out2.done and out2.questions == []
+def test_budget_is_asked_only_alongside_a_required_question_and_once(ctx):
+    done = spec_from(ctx, "18K rose gold ring size 12")
+    assert call_tool("ask_customer", ctx, {"spec": done}).done  # nothing required: budget not asked alone
+    spec = spec_from(ctx, "gold ring")  # karat missing
+    out = call_tool("ask_customer", ctx, {"spec": spec, "max_questions": 4})
+    assert [q.field for q in out.questions] == ["karat", "size", "colour", "budget_aed"]
+    out2 = call_tool("ask_customer", ctx, {"spec": spec, "already_asked": ["budget_aed"], "max_questions": 4})
+    assert "budget_aed" not in [q.field for q in out2.questions]
 
 
 def test_ask_customer_arabic_and_karat_options_pass_number_check(ctx):

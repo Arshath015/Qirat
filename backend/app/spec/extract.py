@@ -158,6 +158,8 @@ def merge(old: Spec | None, new: Spec) -> Spec:
     for name in ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed"):
         n: Attr = getattr(new, name)
         o: Attr = getattr(out, name)
+        if name == "style_notes" and o.present:
+            continue  # a short reply must not overwrite the original brief
         if n.present and (not o.present or n.confidence >= o.confidence):
             setattr(out, name, n)
     out.reference_images = list(dict.fromkeys([*out.reference_images, *new.reference_images]))

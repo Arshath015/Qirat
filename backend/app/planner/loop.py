@@ -1,0 +1,264 @@
+"""The planner loop.
+
+    state -> legal moves (code) -> choice (LLM among legal moves, else default order) -> args (code)
+          -> tool -> apply result to state -> audit row -> repeat, until it must wait or is done.
+
+The LLM never writes a number and never builds tool arguments. It sees a state summary with no amounts,
+returns only a tool name, and anything illegal or malformed falls back to the default order. Customer
+text comes from templates (numbers injected by code) and passes the number check before it is sent.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import timedelta
+
+from pydantic import BaseModel
+
+from app.db.models import AuditLog, Case, Inbox, Outbox, QuoteRow
+from app.llm.base import LLMProvider, LLMProviderError
+from app.messages import templates as T
+from app.tools.core import REGISTRY, ToolContext, next_id
+
+from . import policy
+from .policy import FINISH, WAIT_CUSTOMER, WAIT_JEWELLER
+from .state import CaseState
+
+PLANNER_SYSTEM = (
+    "You plan the next step of a jewellery custom-order agent. You are given the case state and a list of "
+    "legal next moves. Choose exactly one of the legal moves. Reply with ONLY JSON: "
+    '{"tool": "<one of legal_next_moves>", "reason": "<short reason, no numbers>"}. '
+    "Never include prices, weights or any other numbers."
+)
+
+_ARABIC = re.compile(r"[؀-ۿ]")
+
+
+def detect_language(text: str, default: str = "en") -> str:
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return default
+    return "ar" if sum(1 for c in letters if _ARABIC.match(c)) / len(letters) > 0.4 else "en"
+
+
+# ------------------------------------------------------------------ persistence helpers
+def load_state(ctx: ToolContext, case_id: str) -> tuple[Case, CaseState]:
+    case = ctx.session.get(Case, case_id)
+    if case is None:
+        raise KeyError(f"Unknown case {case_id}")
+    return case, CaseState.model_validate(case.state_json)
+
+
+def save_state(ctx: ToolContext, case: Case, state: CaseState) -> None:
+    case.state_json = state.model_dump(mode="json")
+    case.spec_json = state.spec.model_dump(mode="json") if state.spec else None
+    case.language = state.language
+    case.updated_at = ctx.now()
+    case.status = ("done" if state.finished and state.outcome == "completed" else
+                   "rejected" if state.outcome == "rejected" else
+                   "needs_attention" if state.escalation else
+                   "waiting_customer" if state.waiting == "customer" else
+                   "waiting_jeweller" if state.waiting == "jeweller" else "open")
+    ctx.session.flush()
+
+
+def audit(ctx: ToolContext, state: CaseState, tool: str, decided_by: str, reason: str | None, inp, out,
+          confidence: float | None, latency_ms: float, error: str | None = None) -> None:
+    state.steps += 1
+    ctx.session.add(AuditLog(case_id=state.case_id, step_no=state.steps, ts=ctx.now(), tool=tool,
+                             decided_by=decided_by, reason=reason, input_json=inp, output_json=out,
+                             confidence=confidence, latency_ms=round(latency_ms, 1), error=error))
+    ctx.session.flush()
+
+
+def post(ctx: ToolContext, state: CaseState, template: str, kind: str = "status") -> None:
+    """A fixed, digit-free customer message (e.g. 'awaiting approval')."""
+    ctx.session.add(Outbox(case_id=state.case_id, channel="chat", kind=kind, language=state.language,
+                           body=T.render(template, state.language), sent_at=ctx.now()))
+
+
+# ------------------------------------------------------------------ tool execution
+def run_tool(ctx: ToolContext, state: CaseState, name: str, args: dict, decided_by: str, reason: str | None):
+    """Validate, run, audit. Returns the output model, or None when the tool raised (state is escalated)."""
+    t = REGISTRY[name]
+    inp = t.input_model.model_validate(args)
+    inp_json = inp.model_dump(mode="json")
+    start = time.perf_counter()
+    try:
+        out = t.fn(ctx, inp)
+    except Exception as e:  # a tool failure escalates to a human; it must not crash the case
+        audit(ctx, state, name, decided_by, reason, inp_json, None, None, (time.perf_counter() - start) * 1000,
+              error=f"{e.__class__.__name__}: {e}"[:500])
+        state.escalation = f"tool_error:{name}"
+        return None
+    out_json = out.model_dump(mode="json")
+    audit(ctx, state, name, decided_by, reason, inp_json, out_json, getattr(out, "confidence", None),
+          (time.perf_counter() - start) * 1000)
+    return out
+
+
+def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) -> None:
+    if name == "extract_spec":
+        state.spec = out.spec
+    elif name == "ask_customer":
+        for q in out.questions:
+            state.ask_attempts[q.field] = state.ask_attempts.get(q.field, 0) + 1
+        state.pending_fields = [q.field for q in out.questions]
+    elif name == "get_gold_rate":
+        state.rate_checked = True
+        wanted = state.spec.karat.value if state.spec and state.spec.karat.present else None
+        ok = [r for r in out.rates if (wanted is None or r.karat == wanted) and not r.stale]
+        if not ok:
+            state.price_failure = "No current gold rate for this karat; the jeweller must enter today's rate."
+    elif name == "match_inventory":
+        state.match_done = True
+        state.top_sku = out.candidates[0].sku if out.candidates else None
+        state.top_reliable = out.match.reliable_match_found
+    elif name == "price_quote":
+        if out.status == "ok":
+            state.quote_id, state.quote_status, state.price_failure = out.quote_id, "draft", None
+            state.preview_done = state.approval_requested = False
+        else:
+            state.price_failure = out.error or "Could not price this request."
+    elif name == "render_preview":
+        state.preview_done = True  # whatever the status: a preview never blocks the quote
+    elif name == "request_approval":
+        state.approval_requested, state.quote_status = True, "pending_approval"
+        post(ctx, state, "awaiting_approval")
+    elif name == "send_quote":
+        if out.status == "sent":
+            state.sent, state.quote_status = True, "sent"
+        elif out.status == "blocked":
+            state.escalation = "number_check_blocked"
+    elif name == "create_job_ticket":
+        state.ticketed = True
+    elif name == "watch_rate":
+        state.watching = True
+
+
+def refresh_quote_status(ctx: ToolContext, state: CaseState) -> None:
+    if state.quote_id:
+        row = ctx.session.get(QuoteRow, state.quote_id)
+        if row is not None:
+            state.quote_status = row.status
+            state.sent = state.sent or row.status == "sent"
+
+
+# ------------------------------------------------------------------ choosing
+def choose(ctx: ToolContext, state: CaseState, legal: list[str]) -> tuple[str, str, str | None]:
+    default = legal[0]
+    if len(legal) == 1 or not ctx.settings.planner_use_llm or ctx.llm is None:
+        return default, "policy", None
+    summary = policy.state_summary(state, legal, ctx.settings.ask_below_confidence)
+    try:
+        raw = ctx.llm.generate_json(PLANNER_SYSTEM, json.dumps(summary))
+        data = json.loads(raw)
+        tool, reason = data["tool"], str(data.get("reason", ""))[:200]
+    except (LLMProviderError, json.JSONDecodeError, KeyError, TypeError) as e:
+        return default, "fallback", f"planner LLM unusable ({e.__class__.__name__})"
+    if tool not in legal:
+        return default, "fallback", f"planner LLM chose illegal move {tool!r}; legal were {legal}"
+    return tool, "llm", reason
+
+
+# ------------------------------------------------------------------ the loop
+def advance(ctx: ToolContext, case_id: str) -> CaseState:
+    """Run until the case must wait for a person, is finished, or hits the step limit."""
+    case, state = load_state(ctx, case_id)
+    state.waiting = None
+    ask_below = ctx.settings.ask_below_confidence
+    while not state.finished and state.steps < ctx.settings.planner_max_steps:
+        refresh_quote_status(ctx, state)
+        if state.escalation:
+            _wait(ctx, state, WAIT_JEWELLER, "policy", f"escalated: {state.escalation}")
+            break
+        legal = policy.legal_actions(state, ask_below)
+        if not legal:
+            state.escalation = "no_legal_move"
+            continue
+        if legal == [WAIT_JEWELLER] and policy.exhausted_required(state, ask_below):
+            state.escalation = "customer_did_not_answer:" + ",".join(policy.exhausted_required(state, ask_below))
+            continue
+        choice, by, reason = choose(ctx, state, legal)
+        if choice in (WAIT_CUSTOMER, WAIT_JEWELLER):
+            _wait(ctx, state, choice, by, reason)
+            break
+        if choice == FINISH:
+            state.finished = True
+            state.outcome = "rejected" if state.quote_status == "rejected" else "completed"
+            audit(ctx, state, FINISH, by, reason, None, {"outcome": state.outcome}, None, 0)
+            break
+        out = run_tool(ctx, state, choice, policy.build_args(choice, state), by, reason)
+        if out is None:
+            continue  # escalation was set; next iteration waits for the jeweller
+        apply_result(ctx, state, choice, out)
+    else:
+        if not state.finished:
+            state.escalation = state.escalation or "step_limit"
+            state.waiting = "jeweller"
+    save_state(ctx, case, state)
+    return state
+
+
+def _wait(ctx: ToolContext, state: CaseState, which: str, by: str, reason: str | None) -> None:
+    state.waiting = "customer" if which == WAIT_CUSTOMER else "jeweller"
+    audit(ctx, state, which, by, reason, None, {"waiting_for": state.waiting, "escalation": state.escalation},
+          None, 0)
+
+
+# ------------------------------------------------------------------ entry points
+def start_case(ctx: ToolContext, text: str, *, language: str | None = None, image_path: str | None = None,
+               customer_id: str | None = None) -> CaseState:
+    now = ctx.now()
+    lang = language or detect_language(text)
+    case_id = next_id(ctx.session, Case, "C", now)
+    state = CaseState(case_id=case_id, language=lang, image_path=image_path)
+    case = Case(id=case_id, customer_id=customer_id, language=lang, status="open", created_at=now, updated_at=now,
+                state_json=state.model_dump(mode="json"),
+                photos_json=[{"path": image_path, "expires_at": (now + timedelta(
+                    days=ctx.settings.retention_days)).isoformat()}] if image_path else None)
+    ctx.session.add(case)
+    ctx.session.add(Inbox(case_id=case_id, body=text, image_path=image_path, language=lang, ts=now))
+    ctx.session.flush()
+    out = run_tool(ctx, state, "extract_spec",
+                   {"text": text, "language": lang, "image_path": image_path}, "policy", "intake")
+    if out is not None:
+        apply_result(ctx, state, "extract_spec", out)
+    save_state(ctx, case, state)
+    return advance(ctx, case_id)
+
+
+def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str | None = None) -> CaseState:
+    case, state = load_state(ctx, case_id)
+    ctx.session.add(Inbox(case_id=case_id, body=text, image_path=image_path, language=state.language, ts=ctx.now()))
+    if detect_language(text, state.language) == "ar":
+        state.language = "ar"
+    required = [f for f in state.pending_fields if f not in policy.OPTIONAL_FIELDS]
+    base = {"text": text, "language": state.language, "existing_spec": state.spec, "image_path": image_path}
+    out = None
+    if len(required) == 1:
+        out = run_tool(ctx, state, "extract_spec", {**base, "answering_field": required[0]}, "policy",
+                       f"answer to {required[0]}")
+        if out is not None and any("could not parse" in e for e in out.events):
+            out = None  # not a direct answer: try reading it as a free-form reply
+    if out is None and not state.escalation:
+        out = run_tool(ctx, state, "extract_spec", base, "policy", "customer reply")
+    if out is not None:
+        apply_result(ctx, state, "extract_spec", out)
+    state.pending_fields = []
+    save_state(ctx, case, state)
+    return advance(ctx, case_id)
+
+
+def resume(ctx: ToolContext, case_id: str) -> CaseState:
+    """Continue after a jeweller action (approve/reject/edit) or a data fix (gold rate entered)."""
+    case, state = load_state(ctx, case_id)
+    if state.escalation and state.escalation.startswith(("tool_error", "no_legal", "step_limit")):
+        pass  # stays escalated until a person clears it
+    else:
+        state.escalation = None
+    if state.price_failure:  # the jeweller may have fixed the rate or the price book
+        state.price_failure, state.rate_checked = None, False
+    save_state(ctx, case, state)
+    return advance(ctx, case_id)

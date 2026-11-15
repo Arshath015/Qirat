@@ -102,9 +102,9 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     needed = [f for f in inp.spec.needs_question(ctx.settings.ask_below_confidence) if f not in inp.already_asked]
     order = {f: i for i, f in enumerate(_ASK_ORDER)}
     needed.sort(key=lambda f: order.get(f, 99))
-    if not needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked and inp.spec.piece_type.present:
-        # Budget is optional: only asked once the required fields are settled and never repeated.
-        needed = ["budget_aed"]
+    # Budget is optional: only asked together with a required question, never on its own, never repeated.
+    if needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked:
+        needed.append("budget_aed")
     chosen = needed[: inp.max_questions]
     qs = []
     for f in chosen:

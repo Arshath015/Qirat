@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     comfyui_steps: int = 28
     comfyui_cfg_scale: float = 7.0
     comfyui_poll_interval_seconds: float = 1.5
+    # Planner: let the LLM choose among the legal next moves (off = deterministic default order).
+    planner_use_llm: bool = False
+    planner_max_steps: int = 40
     # Matching.
     match_auto_select_threshold: float = 0.72
     match_top_n: int = 3

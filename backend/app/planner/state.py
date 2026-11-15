@@ -1,0 +1,48 @@
+"""Working state of one case. Persisted as JSON on the case row so a case can pause (waiting for the
+customer or the jeweller) and resume in a later request."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.spec.schema import Spec
+
+
+class CaseState(BaseModel):
+    case_id: str
+    language: str = "en"
+    image_path: str | None = None
+    spec: Spec | None = None
+    # conversation bookkeeping
+    pending_fields: list[str] = Field(default_factory=list)  # asked, awaiting the customer's reply
+    ask_attempts: dict[str, int] = Field(default_factory=dict)
+    # progress flags
+    rate_checked: bool = False
+    rate_stale: bool = False
+    match_done: bool = False
+    top_sku: str | None = None
+    top_reliable: bool = False
+    quote_id: str | None = None
+    quote_status: str | None = None
+    price_failure: str | None = None
+    preview_done: bool = False
+    approval_requested: bool = False
+    sent: bool = False
+    ticketed: bool = False
+    watching: bool = False
+    # control
+    waiting: Literal["customer", "jeweller"] | None = None
+    escalation: str | None = None  # why a human has to step in
+    finished: bool = False
+    outcome: str | None = None  # completed | rejected | escalated
+    steps: int = 0
+    # the stock piece / weight / making the jeweller chose (kept across re-pricing)
+    chosen_sku: str | None = None
+    confirmed_weight_g: str | None = None
+    making_override_aed: str | None = None
+
+    def reset_for_new_quote(self) -> None:
+        """A superseded quote needs a fresh approval round (jeweller edit, re-price)."""
+        self.preview_done = self.approval_requested = self.sent = self.ticketed = False
+        self.waiting, self.finished, self.outcome = None, False, None
