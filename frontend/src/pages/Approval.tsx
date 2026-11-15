@@ -100,6 +100,12 @@ export default function Approval() {
       (r) => `Re-priced as ${r.quote_id} (version ${r.version})`);
   }
 
+  /** Switch the quote to one stock piece's exact price (or back to the custom estimate). Re-prices at once: a new version, which needs its own approval. */
+  function priceAs(sku: string, label: string) {
+    void act(async () => { const r = await jewellerApi.edit(d!.quote_id, { sku }); window.history.replaceState(null, "", `/jeweller/quotes/${r.quote_id}`); return r; },
+      (r) => `${label}: new version ${r.quote_id} needs your approval`);
+  }
+
   return (
     <div>
       <p style={{ marginBottom: 10 }}><Link to="/jeweller" className="btn ghost sm"><Icon name="back" /> Approvals</Link></p>
@@ -227,6 +233,10 @@ export default function Approval() {
 
           <section className="card flush">
             <header><h2>Closest stock pieces</h2><span className="muted small">exact prices</span></header>
+            <p className="muted small" style={{ margin: 0, padding: "10px 18px 0" }}>
+              "Use this piece" switches the quote to that stock item's exact price instead of the custom estimate. It creates a new version that needs your approval.
+              {pending && d.chosen_sku ? <> <button type="button" className="btn ghost sm" disabled={busy} onClick={() => priceAs("__custom__", "Back to the custom estimate")}>Use the custom estimate instead</button></> : null}
+            </p>
             {matches.length === 0 && <div className="body"><p className="muted">No stock pieces.</p></div>}
             {compare && (photoUrl || compare.image_url) && (
               <div className="compare" data-testid="photo-compare">
@@ -251,7 +261,13 @@ export default function Approval() {
                 <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}
                   {(m.reasons as string[] | undefined)?.length ? <div style={{ color: "var(--warn)" }}>Differs: {(m.reasons as string[]).join("; ")}</div> : null}
                 </div>
-                {pending ? <button type="button" className="btn sm" style={{ justifySelf: "end" }} disabled={busy} onClick={() => setEdit({ ...edit, sku: m.sku })}>Use this piece</button> : <span />}
+                {pending ? (
+                  d.chosen_sku === m.sku
+                    ? <span className="badge ok" style={{ justifySelf: "end" }}>In use</span>
+                    : <button type="button" className="btn sm" style={{ justifySelf: "end" }} disabled={busy || !m.total}
+                        title={m.total ? `Price the quote as ${m.sku}: AED ${aed(m.total)}` : "This piece cannot be priced"}
+                        onClick={() => priceAs(m.sku as string, `Switched to ${m.sku}`)}>Use this piece</button>
+                ) : <span />}
               </div>
             ))}
           </section>

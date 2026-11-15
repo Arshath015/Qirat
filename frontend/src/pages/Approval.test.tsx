@@ -132,3 +132,49 @@ describe("stock photos next to the customer's photo", () => {
     expect(compare.textContent).toContain("match 70%");
   });
 });
+
+describe("Use this piece", () => {
+  const stock = {
+    ...base,
+    matches: [
+      { sku: "SKU-1001", name_en: "Rose gold solitaire ring", match_score: 0.8, reliable: true, total: "6130.69", price_error: null, image_url: null },
+      { sku: "SKU-1005", name_en: "Rose gold halo ring", match_score: 0.7, reliable: false, total: "3482.85", price_error: null, image_url: null },
+      { sku: "SKU-9999", name_en: "Unpriceable piece", match_score: 0.4, reliable: false, total: null, price_error: "no stone rate", image_url: null },
+    ],
+  };
+  const switched = { ...stock, quote_id: "Q-2026-0003", version: 2, kind: "exact", chosen_sku: "SKU-1005", supersedes: "Q-2026-0002" };
+
+  it("explains what it does and re-prices to that piece's exact price when clicked", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).endsWith("/edit") && init?.method === "POST" ? json(switched) : json(stock));
+    mount();
+    expect(await screen.findByText(/switches the quote to that stock item's exact price instead of the custom estimate/)).toBeTruthy();
+    const buttons = screen.getAllByRole("button", { name: "Use this piece" }) as HTMLButtonElement[];
+    expect(buttons.length).toBe(3);
+    expect(buttons[2].disabled).toBe(true);  // a piece that cannot be priced cannot be chosen
+    fireEvent.click(buttons[1]);
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/edit"))).toBe(true));
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/edit"))!;
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ sku: "SKU-1005" });  // only the piece changes
+    expect(await screen.findByText("Quote Q-2026-0003")).toBeTruthy();  // the screen now shows the new version
+    expect(screen.getByText("In use")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Use the custom estimate instead/ })).toBeTruthy();
+  });
+
+  it("can go back to the custom estimate and offers nothing once the quote is decided", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).endsWith("/edit") && init?.method === "POST" ? json(stock) : json(switched));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Use the custom estimate instead/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/edit"))).toBe(true));
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/edit"))!;
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ sku: "__custom__" });
+  });
+
+  it("shows no Use this piece buttons on a quote that is no longer awaiting approval", async () => {
+    fetchMock.mockImplementation(() => json({ ...stock, status: "sent" }));
+    mount();
+    await screen.findByText("Rose gold halo ring");
+    expect(screen.queryByRole("button", { name: "Use this piece" })).toBeNull();
+  });
+});
