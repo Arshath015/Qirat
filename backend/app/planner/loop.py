@@ -112,6 +112,7 @@ def run_tool(ctx: ToolContext, state: CaseState, name: str, args: dict, decided_
 def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) -> None:
     if name == "extract_spec":
         state.spec = out.spec
+        state.spec.language = state.language  # the spec carries the case's language, never a stale default
     elif name == "ask_customer":
         for q in out.questions:
             state.ask_attempts[q.field] = state.ask_attempts.get(q.field, 0) + 1
@@ -229,7 +230,8 @@ def _wait(ctx: ToolContext, state: CaseState, which: str, by: str, reason: str |
 def start_case(ctx: ToolContext, text: str, *, language: str | None = None, image_path: str | None = None,
                customer_id: str | None = None) -> CaseState:
     now = ctx.now()
-    lang = language or detect_language(text)
+    # the words the customer wrote beat the UI toggle (the page sends its default 'en' with an Arabic message)
+    lang = detect_language(text, language or "en")
     case_id = next_id(ctx.session, Case, "C", now)
     state = CaseState(case_id=case_id, language=lang, image_path=image_path, last_customer_text=text)
     case = Case(id=case_id, customer_id=customer_id, access_token=secrets.token_urlsafe(16), language=lang, status="open", created_at=now, updated_at=now,
