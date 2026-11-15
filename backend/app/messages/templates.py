@@ -49,6 +49,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
                           "{karat}K gold. The previous estimate was AED {old_low} to AED {old_high}."),
         "follow_up": "Hello, just checking whether you have any questions about your quote {ref}. We are happy to help.",
         "preview_note": "The image is an illustration only, not the final piece.",
+        "photo_read": "Thank you for the photo. The metal looks {colour} gold to us. Please tell us if that is not right.",
     },
     "ar": {
         "greeting": "أهلاً بك! أخبرنا عن القطعة التي تريدها. يمكنك إرسال صورة أو وصف أو كليهما.",
@@ -76,6 +77,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
                           "لعيار {karat}. كان التقدير السابق من {old_low} إلى {old_high} درهم."),
         "follow_up": "مرحباً، نود الاطمئنان إن كانت لديك أي أسئلة حول عرض السعر {ref}. يسعدنا مساعدتك.",
         "preview_note": "الصورة للتوضيح فقط وليست القطعة النهائية.",
+        "photo_read": "شكراً على الصورة. يبدو لنا أن لون الذهب {colour}. يرجى إخبارنا إن لم يكن ذلك صحيحاً.",
     },
 }
 

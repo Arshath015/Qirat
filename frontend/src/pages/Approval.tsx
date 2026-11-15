@@ -25,6 +25,8 @@ export default function Approval() {
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [show3d, setShow3d] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [photoNote, setPhotoNote] = useState("");
   const [edit, setEdit] = useState<Json>({ sku: "", weight: "", making: "", karat: "", colour: "", ringSize: "" });
 
   const load = useCallback(async (id: string) => {
@@ -39,12 +41,21 @@ export default function Approval() {
 
   useEffect(() => { void load(quoteId); }, [quoteId, load]);
 
+  const photoPath = d?.spec?.reference_images?.[0] as string | undefined;
+  useEffect(() => {
+    setPhotoUrl(""); setPhotoNote("");
+    if (!photoPath) return;
+    let url = "";
+    jewellerApi.photo(photoPath).then((u) => { url = u; setPhotoUrl(u); })
+      .catch((e) => setPhotoNote(e instanceof ApiError ? e.message : "Could not load the photo."));
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [photoPath]);
+
   if (error && !d) return <p role="alert" className="error">{error}</p>;
   if (!d) return <p className="muted">Loading…</p>;
 
   const pending = d.status === "pending_approval";
   const quote = d.quote as Json;
-  const photo = d.spec.reference_images?.[0] as string | undefined;
 
   async function act(fn: () => Promise<Json>) {
     setBusy(true);
@@ -98,7 +109,17 @@ export default function Approval() {
               ))}
             </tbody>
           </table>
-          {photo && <p className="muted">Reference photo on file (jeweller view only).</p>}
+          {photoUrl && <figure><img src={photoUrl} alt="Customer reference photo" className="preview" /><figcaption>Customer's reference photo (visible to you only).</figcaption></figure>}
+          {d.photo?.available && (
+            <div className="banner" role="note">
+              <strong>Read from the photo</strong>
+              <ul>{(d.photo.notes as string[]).map((n) => <li key={n}>{n}</li>)}</ul>
+              {(d.photo.warnings as string[]).map((w) => <p key={w} className="muted">⚠ {w}</p>)}
+              <p className="muted">Colour and stone count come from image analysis only. Karat, weight, size and stone type cannot be read from a photo.</p>
+            </div>
+          )}
+          {d.photo && !d.photo.available && <p className="muted">The photo could not be analysed: {(d.photo.warnings as string[]).join(" ")}</p>}
+          {photoNote && <p className="muted">{photoNote}</p>}
         </section>
 
         <section className="card">

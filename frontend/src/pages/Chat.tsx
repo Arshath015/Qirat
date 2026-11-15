@@ -16,6 +16,7 @@ export default function Chat() {
   const [lang, setLang] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fileKey, setFileKey] = useState(0);
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -50,6 +51,8 @@ export default function Chat() {
       }
       setText("");
       setFile(null);
+      setFileKey((k) => k + 1);
+      setConsent(false);
     } catch (err) { setError(err instanceof ApiError ? err.message : "Could not send."); }
     setBusy(false);
   }
@@ -94,20 +97,18 @@ export default function Chat() {
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Your message"
             placeholder="e.g. Like this, in 18K rose gold, under AED 6,000" />
           {!session && (
-            <>
-              <label className="check">Language / اللغة
-                <select value={lang} onChange={(e) => setLang(e.target.value)}>
-                  <option value="">Auto-detect</option><option value="en">English</option><option value="ar">العربية</option>
-                </select>
-              </label>
-              <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Reference photo" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              {file && (
-                <label className="check">
-                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-                  I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.
-                </label>
-              )}
-            </>
+            <label className="check">Language / اللغة
+              <select value={lang} onChange={(e) => setLang(e.target.value)}>
+                <option value="">Auto-detect</option><option value="en">English</option><option value="ar">العربية</option>
+              </select>
+            </label>
+          )}
+          <input key={fileKey} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Reference photo" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          {file && (
+            <label className="check">
+              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.
+            </label>
           )}
           {error && <p role="alert" className="error">{error}</p>}
           <button type="submit" className="primary" disabled={busy || (!!file && !consent)}>Send</button>

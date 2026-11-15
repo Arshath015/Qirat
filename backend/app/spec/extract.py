@@ -17,6 +17,7 @@ from app.config import Settings
 from app.llm.base import LLMProvider, LLMProviderError
 
 from . import rules
+from .photo import analyze_photo
 from .schema import CONF_ANSWER, CONF_INFERRED, CONF_PHOTO, CONF_STATED, KARATS, Attr, Source, Spec, StoneSpec
 
 
@@ -163,6 +164,7 @@ def merge(old: Spec | None, new: Spec) -> Spec:
         if n.present and (not o.present or n.confidence >= o.confidence):
             setattr(out, name, n)
     out.reference_images = list(dict.fromkeys([*out.reference_images, *new.reference_images]))
+    out.photo = new.photo or out.photo
     out.version = old.version + 1
     return out
 
@@ -199,6 +201,10 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     spec.language = language
     spec.reference_images = list(reference_images or [])
     method = Method.RULES_ONLY
+    if image is not None:  # read what the photo shows with classical CV; the customer's words always win
+        spec.photo = analyze_photo(image)
+        if spec.photo.metal_colour and not spec.colour.present:
+            _set(spec.colour, spec.photo.metal_colour, spec.photo.colour_confidence, Source.PHOTO)
 
     gaps = any(not getattr(spec, n).present for n in ("piece_type", "karat", "colour")) or image is not None
     if llm is not None and gaps:

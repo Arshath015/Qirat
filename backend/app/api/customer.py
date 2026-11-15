@@ -69,9 +69,13 @@ async def create_case(text: str = Form(""), language: str | None = Form(None), c
 
 
 @router.post("/cases/{case_id}/reply")
-async def reply(case_id: str, text: str = Form(""), image: UploadFile | None = File(None),
-                x_case_token: str | None = Header(default=None), ctx=CtxDep):
+async def reply(case_id: str, text: str = Form(""), consent: bool = Form(False),
+                image: UploadFile | None = File(None), x_case_token: str | None = Header(default=None), ctx=CtxDep):
     _authorised(ctx, case_id, x_case_token)
+    if image is not None and image.filename and not consent:
+        raise HTTPException(400, "Consent is required to store a photo.")
+    if not text.strip() and not (image is not None and image.filename):
+        raise HTTPException(400, "Send a message, a photo, or both.")
     image_path = await _save_image(ctx, image)
     customer_reply(ctx, case_id, text, image_path=image_path)
     return case_view(ctx, ctx.session.get(Case, case_id))

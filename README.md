@@ -36,7 +36,7 @@ Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m
 ## Tests and eval
 
 ```powershell
-cd backend ; python -m pytest -q                      # 166 tests
+cd backend ; python -m pytest -q                      # 181 tests
 cd frontend ; npm test ; npm run build                # component tests, typecheck, production build
 cd backend ; python -m eval.run_eval                  # 50 sample requests: time to quote and number mismatches
 cd backend ; python -m eval.run_eval --adversarial-llm  # a planner LLM that tries to skip approval and slip numbers in
@@ -47,6 +47,13 @@ missing information, injection attempts, implausible values, unsupported metals)
 0 number mismatches across ~1,260 numbers in outbound messages and PDFs, median machine time to quote ~40 ms** (excludes
 human reply and approval time; offline preview, no LLM). The adversarial run gives the same outcomes and the same zero,
 with ~97 illegal LLM moves caught and logged. These are runs on a synthetic catalogue, not field measurements.
+
+## Photos
+
+Attach a photo on any message (with consent). Without any API key the app reads the **metal colour** and the **number of
+visible small stones** with OpenCV, tells the customer what it saw so they can correct it, and shows the photo and the
+reading to the jeweller. Karat, weight, size and stone type cannot be read from a photo, so they are asked. With a Groq key
+(`QIRAT_LLM_PROVIDER=groq`) a vision model also reads the piece type and style. Try `samples/ring_rose_gold_3_stones.png`.
 
 ## Layout
 

@@ -63,6 +63,13 @@ export const jewellerApi = {
   addRate(karat: number, rate: string, note?: string) {
     return request("/api/jeweller/rates", { method: "POST", body: JSON.stringify({ karat, rate_aed_per_g: rate, note }), headers: { "Content-Type": "application/json" } }, jw());
   },
+  /** The customer's photo, fetched with the jeweller token (an <img> tag cannot send it) and returned as an object URL. */
+  async photo(path: string): Promise<string> {
+    const name = path.split(/[\/]/).pop() ?? "";
+    const res = await fetch(`/api/jeweller/uploads/${encodeURIComponent(name)}`, { headers: jw() });
+    if (!res.ok) throw new ApiError(res.status, "Photo not available (it may have been removed after the retention period).");
+    return URL.createObjectURL(await res.blob());
+  },
   trace(caseId: string) { return request(`/api/jeweller/cases/${caseId}/trace`, {}, jw()); },
 };
 

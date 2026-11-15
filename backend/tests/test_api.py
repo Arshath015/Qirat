@@ -250,3 +250,20 @@ def test_trace_steps_have_summary_confidence_and_inputs_outputs(client):
     assert by["extract_spec"]["confidence"] is not None and by["extract_spec"]["input"]["text"]
     assert by["send_quote"]["output"]["status"] == "sent" and by["send_quote"]["summary"] == "sent"
     assert all(s["decided_by"] in ("policy", "llm", "fallback") and s["latency_ms"] is not None for s in steps)
+
+
+def test_photo_can_be_sent_in_a_reply_with_consent_and_the_jeweller_can_view_it(client):
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 50
+    case = start(client, "18K rose gold ring")
+    hdr = {"X-Case-Token": case["access_token"]}
+    r = client.post(f"/api/cases/{case['case_id']}/reply", data={"text": "like this"}, headers=hdr,
+                    files={"image": ("a.png", png, "image/png")})
+    assert r.status_code == 400 and "Consent" in r.json()["detail"]
+    r = client.post(f"/api/cases/{case['case_id']}/reply", data={"text": "size 12", "consent": "true"}, headers=hdr,
+                    files={"image": ("a.png", png, "image/png")})
+    assert r.status_code == 200
+    qid = pending_quote(client)
+    ref = client.get(f"/api/jeweller/quotes/{qid}", headers=JW).json()["spec"]["reference_images"]
+    assert len(ref) == 1
+    name = ref[0].replace("\\", "/").split("/")[-1]
+    assert client.get(f"/api/jeweller/uploads/{name}", headers=JW).status_code == 200

@@ -73,10 +73,17 @@ def audit(ctx: ToolContext, state: CaseState, tool: str, decided_by: str, reason
     ctx.session.flush()
 
 
-def post(ctx: ToolContext, state: CaseState, template: str, kind: str = "status") -> None:
-    """A fixed, digit-free customer message (e.g. 'awaiting approval')."""
+def post(ctx: ToolContext, state: CaseState, template: str, kind: str = "status", **slots) -> None:
+    """A fixed, digit-free customer message (e.g. 'awaiting approval'); slots are non-numeric words."""
     ctx.session.add(Outbox(case_id=state.case_id, channel="chat", kind=kind, language=state.language,
-                           body=T.render(template, state.language), sent_at=ctx.now()))
+                           body=T.render(template, state.language, **slots), sent_at=ctx.now()))
+
+
+def acknowledge_photo(ctx: ToolContext, state: CaseState) -> None:
+    """Tell the customer what was read from their photo, so they can correct it."""
+    ph = state.spec.photo if state.spec else None
+    if ph and ph.available and ph.metal_colour and state.spec.colour.source and state.spec.colour.source.value == "photo":
+        post(ctx, state, "photo_read", colour=T.COLOURS[state.language].get(ph.metal_colour, ph.metal_colour))
 
 
 # ------------------------------------------------------------------ tool execution
@@ -226,6 +233,8 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
                    {"text": text, "language": lang, "image_path": image_path}, "policy", "intake")
     if out is not None:
         apply_result(ctx, state, "extract_spec", out)
+        if image_path:
+            acknowledge_photo(ctx, state)
     save_state(ctx, case, state)
     return advance(ctx, case_id)
 
@@ -247,6 +256,14 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         out = run_tool(ctx, state, "extract_spec", base, "policy", "customer reply")
     if out is not None:
         apply_result(ctx, state, "extract_spec", out)
+    if image_path and state.spec is not None:  # a photo sent mid-conversation: attach it and start its retention clock
+        if image_path not in state.spec.reference_images:
+            state.spec.reference_images.append(image_path)
+        state.image_path = state.image_path or image_path
+        acknowledge_photo(ctx, state)
+        case.photos_json = [*(case.photos_json or []), {
+            "path": image_path,
+            "expires_at": (ctx.now() + timedelta(days=ctx.settings.retention_days)).isoformat()}]
     state.pending_fields = []
     save_state(ctx, case, state)
     return advance(ctx, case_id)

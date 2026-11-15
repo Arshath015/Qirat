@@ -28,6 +28,17 @@ CONF_PHOTO = 0.6  # read from the photo
 KARAT_ASK_BELOW = 0.75  # karat drives the price: never accept a guess, ask unless it was stated or confirmed
 
 
+class PhotoReading(BaseModel):
+    """What classical CV could read from the customer's photo (see app.spec.photo)."""
+
+    available: bool = False
+    metal_colour: str | None = None
+    colour_confidence: float = 0.0
+    visible_stones: int | None = None
+    warnings: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 class Source(str, Enum):
     PHOTO = "photo"
     TEXT = "text"
@@ -79,6 +90,7 @@ class Spec(BaseModel):
     engraving: Attr[str] = Field(default_factory=Attr)
     budget_aed: Attr[Decimal] = Field(default_factory=Attr)  # customer-supplied, not agent-generated
     reference_images: list[str] = Field(default_factory=list)
+    photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
     overall_confidence: float = 0.0
 
@@ -96,6 +108,11 @@ class Spec(BaseModel):
             elif a.confidence < flag_below:
                 flags.append(f"low_confidence:{name}")
         flags += self._implausible()
+        if self.photo and self.photo.available:
+            if self.photo.visible_stones and not self.stones.present:
+                flags.append("photo:stones_visible")  # the photo shows stones the customer did not mention
+            if self.photo.warnings:
+                flags.append("photo:low_quality")
         self.flags = flags
         # Weakest present core field; 0 if the piece type or karat is still unknown.
         present = [getattr(self, n).confidence for n in ("piece_type", "karat", "colour", "stones", "size")

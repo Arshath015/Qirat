@@ -1,0 +1,141 @@
+"""Offline photo reading with classical OpenCV (no model, no API key, no cost).
+
+What it can honestly read from one product photo:
+  * the metal colour (yellow / white / rose gold) from the colour of the metal pixels,
+  * how many small stones are visible (Hough circles + contours, ported from SpecVision AI's cv_pipeline).
+What it cannot read, and does not pretend to: karat, weight, size, stone type or quality, or what is hidden.
+Colour depends on lighting and white balance, so it is reported at photo confidence (0.6), below the level the
+jeweller screen treats as settled, and it never overrides what the customer wrote.
+When a vision LLM is configured it adds to this (piece type, style); see app.spec.extract.
+"""
+from __future__ import annotations
+
+from .schema import PhotoReading
+
+MIN_SIDE_PX = 120
+WORK_PX = 480
+MIN_RADIUS_RATIO, MAX_RADIUS_RATIO = 0.016, 0.07  # stone radius as a fraction of the short side (SpecVision)
+DUPLICATE_RATIO = 0.5
+MAX_PLAUSIBLE_STONES = 24  # above this it is almost always reflections or engraving
+
+
+def _unavailable(why: str) -> PhotoReading:
+    return PhotoReading(available=False, warnings=[why])
+
+
+def analyze_photo(image_bytes: bytes | None) -> PhotoReading:
+    """Never raises: any problem becomes an honest 'not available' reading."""
+    if not image_bytes:
+        return _unavailable("No photo.")
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return _unavailable("Photo analysis needs opencv-python-headless and numpy, which are not installed.")
+    try:
+        return _analyze(image_bytes, cv2, np)
+    except Exception as e:  # a corrupt photo must never break the quote
+        return _unavailable(f"The photo could not be analysed ({e.__class__.__name__}).")
+
+
+def _analyze(data: bytes, cv2, np) -> PhotoReading:
+    img = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return _unavailable("The file could not be read as an image.")
+    h, w = img.shape[:2]
+    if min(h, w) < MIN_SIDE_PX:
+        return _unavailable(f"The photo is too small ({w}x{h}); send one at least {MIN_SIDE_PX}px on the short side.")
+    scale = WORK_PX / max(h, w)
+    if scale < 1:
+        img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+
+    warnings: list[str] = []
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    mean_v = float(gray.mean())
+    if mean_v < 45:
+        warnings.append("The photo is very dark.")
+    elif mean_v > 235:
+        warnings.append("The photo is overexposed.")
+    if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < 40:
+        warnings.append("The photo looks blurry.")
+
+    colour, colour_conf, colour_note = _metal_colour(img, cv2, np, warnings)
+    stones, stone_note = _stones(img, gray, cv2, np, warnings)
+
+    notes = [n for n in (colour_note, stone_note) if n]
+    return PhotoReading(available=True, metal_colour=colour, colour_confidence=colour_conf,
+                        visible_stones=stones, warnings=warnings, notes=notes)
+
+
+def _metal_colour(img, cv2, np, warnings: list[str]):
+    """Classify the foreground pixels as yellow / rose / white metal and return the clear majority, else None."""
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    h, w = lab.shape[:2]
+    b = max(2, int(min(h, w) * 0.05))
+    border = np.concatenate([lab[:b].reshape(-1, 3), lab[-b:].reshape(-1, 3),
+                             lab[:, :b].reshape(-1, 3), lab[:, -b:].reshape(-1, 3)])
+    bg = np.median(border, axis=0)
+    fg = np.linalg.norm(lab - bg, axis=2) > 22
+    fg = cv2.morphologyEx(fg.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
+    share = float(fg.mean())
+    if share < 0.015 or share > 0.9:
+        warnings.append("Could not separate the piece from the background to read its colour.")
+        return None, 0.0, None
+
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hue, sat, val = (hsv[..., i].astype(np.int32) for i in range(3))
+    metal = fg & (val >= 70) & (val <= 240)  # drop shadows and blown-out highlights
+    if int(metal.sum()) < 200:
+        warnings.append("Not enough clear metal in the photo to read its colour.")
+        return None, 0.0, None
+    yellow = metal & (hue >= 13) & (hue <= 35) & (sat >= 60)
+    rose = metal & ((hue <= 12) | (hue >= 165)) & (sat >= 35) & (sat <= 170)
+    white = metal & (sat < 35)
+    counts = {"yellow": int(yellow.sum()), "rose": int(rose.sum()), "white": int(white.sum())}
+    classified = sum(counts.values())
+    if classified < 0.4 * int(metal.sum()):
+        warnings.append("The colours in the photo do not look like gold or white metal.")
+        return None, 0.0, None
+    best = max(counts, key=counts.get)
+    frac = counts[best] / classified
+    if frac < 0.6:
+        warnings.append("The metal colour in the photo is mixed or unclear.")
+        return None, 0.0, None
+    from .schema import CONF_PHOTO
+    names = {"yellow": "yellow gold", "rose": "rose gold", "white": "white gold or silver-coloured metal"}
+    return best, CONF_PHOTO, f"The metal looks like {names[best]} (lighting can change this; please confirm)."
+
+
+def _stones(img, gray, cv2, np, warnings: list[str]):
+    """Count small round or near-round stones: Hough circles plus contours, duplicates suppressed."""
+    short = min(gray.shape[:2])
+    min_r, max_r = max(3, int(short * MIN_RADIUS_RATIO)), max(5, int(short * MAX_RADIUS_RATIO))
+    found: list[tuple[float, float, float]] = []
+    circles = cv2.HoughCircles(cv2.medianBlur(gray, 5), cv2.HOUGH_GRADIENT, dp=1.2, minDist=max(min_r, 4),
+                               param1=80, param2=22, minRadius=min_r, maxRadius=max_r)
+    if circles is not None:
+        found += [(float(x), float(y), float(r)) for x, y, r in circles[0]]
+    enhanced = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(gray)
+    thresh = cv2.adaptiveThreshold(cv2.GaussianBlur(enhanced, (5, 5), 0), 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                   cv2.THRESH_BINARY_INV, 15, 3)
+    k = np.ones((3, 3), np.uint8)
+    cleaned = cv2.morphologyEx(cv2.morphologyEx(thresh, cv2.MORPH_OPEN, k, iterations=2), cv2.MORPH_CLOSE, k)
+    contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    lo, hi = np.pi * min_r**2, np.pi * max_r**2
+    for cnt in contours:
+        area, per = cv2.contourArea(cnt), cv2.arcLength(cnt, True)
+        if area < lo or area > hi or per == 0 or 4 * np.pi * area / per**2 < 0.55:
+            continue
+        (x, y), r = cv2.minEnclosingCircle(cnt)
+        found.append((float(x), float(y), float(r)))
+    kept: list[tuple[float, float, float]] = []
+    for x, y, r in found:
+        if not any(((x - kx) ** 2 + (y - ky) ** 2) ** 0.5 <= (r + kr) / 2 * (1 + DUPLICATE_RATIO) for kx, ky, kr in kept):
+            kept.append((x, y, r))
+    n = len(kept)
+    if n == 0:
+        return 0, "No small stones were detected in the photo."
+    if n > MAX_PLAUSIBLE_STONES:
+        warnings.append("Too many detections to be reliable stones (likely reflections or engraving).")
+        return None, None
+    return n, f"About {n} small stone{'s' if n != 1 else ''} visible (hidden or very small ones are not counted)."

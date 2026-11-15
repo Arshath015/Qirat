@@ -227,3 +227,18 @@ def test_plain_request_is_not_auto_quoted_as_a_stock_piece_with_a_stone_nobody_a
     # the same request that names the stone is a reliable, exact stock match
     st2 = start_case(ctx, "18K rose gold ring size 12 with a 0.5 carat diamond")
     assert st2.top_reliable and db.get(QuoteRow, st2.quote_id).kind == "exact"
+
+
+def test_photo_sent_in_a_reply_is_attached_and_scheduled_for_deletion(ctx, db, tmp_path):
+    from datetime import timedelta
+    from app.privacy.retention import purge_expired
+    st = start_case(ctx, "gold ring 18K rose")  # asks for size
+    photo = tmp_path / "later.png"
+    photo.write_bytes(b"x")
+    now = ctx.now()
+    st = customer_reply(ctx, st.case_id, "size 12", image_path=str(photo))
+    assert str(photo) in st.spec.reference_images
+    assert [p["path"] for p in db.get(Case, st.case_id).photos_json] == [str(photo)]
+    ctx.now = lambda: now + timedelta(days=31)
+    purge_expired(ctx)
+    assert not photo.exists()
