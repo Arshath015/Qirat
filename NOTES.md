@@ -99,3 +99,21 @@ Judgement calls made while building, so they can be reviewed in one place.
 - Jeweller console: sidebar with a live approval count, dashboard KPIs (waiting, needs attention, follow-ups, today's 18K rate), request/flag/age table, approval screen with the conversation, photo and what was read from it, spec with confidence bars, price header with source chips, stock matches, preview and 3D, collapsible edit-and-re-price, and a sticky decision bar. Toasts confirm actions. Light and dark themes follow the OS; layouts collapse for small screens.
 - Verified in a real browser against the live backend (welcome, drop a photo, conversation with chips, dashboard, approval screen, approve, quote card). Not yet reviewed on a phone or in Safari/Firefox.
 - A browser run found that the vision model reads a crude synthetic drawing as "earrings with a pearl"; real jewellery photos should read better, but I have not tested any. Whatever the model reads is flagged low-confidence for the jeweller, and the customer can correct it.
+
+## Known polish items (from test run 2, deliberately not fixed yet)
+
+- **F1-2 stray "AED 5,000" tail:** a question sometimes ends with the budget figure after the question mark (looks like a leftover
+  `budget_text` slot appended outside the template).
+- **F-UI-1 duplicate chip rows:** after several questions the chip area can show "Yes / No" twice, and the side-stone carat chips
+  appear in the same area as Yes/No.
+- **F1-1 "smaller" suggests a bigger carat:** "a bit smaller than the photo" is answered with a budget-fitted size (e.g. 1.25 ct)
+  because the photo's stone size is unknown. It should say so, or ask, instead of proposing a number that can be larger.
+  The "Yes, that size" chip also stands alone next to a message that offers a choice.
+- **F1-3 three stone counts:** the photo read ("about 10"), the spec (`diamond x12 side`) and the matched SKU ("about 13 stones")
+  can legitimately describe different things. Each should be labelled for what it is on screen (photo estimate / request /
+  stock piece), not shown as if they should agree.
+- **F2-3 budget wording:** after "nothing specific in mind for price" the budget question says "I see you have a budget in mind".
+- **F-UI-2:** piece type / metal / colour show "65% text" and a flag although the photo is clear (the source label also says "text"
+  for a colour that came from the photo).
+- **F3-2 / Needs attention card:** no flags/confidence column, no photo, no link to a case page, no contact detail.
+- Ring size 14 is accepted with no sanity check (nothing flagged).
