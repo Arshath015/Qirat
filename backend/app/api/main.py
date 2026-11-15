@@ -14,7 +14,7 @@ from app.db.base import Base, make_engine, make_session_factory
 from app.llm.factory import get_llm
 from app.tools.core import utcnow
 
-from . import customer, jeweller
+from . import catalog, customer, jeweller
 
 
 async def _maintenance_loop(app: FastAPI, interval: int) -> None:
@@ -62,6 +62,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, ll
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(customer.router, prefix="/api")
+    app.include_router(catalog.router, prefix="/api")
     app.include_router(jeweller.router, prefix="/api/jeweller")
 
     @app.get("/api/health")

@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from app.approval.service import ack_required
+from app.api.catalog import catalog_url
 from app.messages.quick import quick_replies
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, QuoteRow
 from app.pricing.types import Quote
@@ -120,7 +121,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
         "spec_rows": spec_rows(spec, ctx.settings.flag_below_confidence),
         "photo": ({**spec.photo.model_dump(mode="json"), "conflict": spec.photo_conflict()} if spec.photo else None),
         "quote": quote.model_dump(mode="json"),
-        "matches": [m.model_dump(mode="json") for m in matches.candidates],
+        "matches": [{**m.model_dump(mode="json"), "image_url": catalog_url(m.image_path)} for m in matches.candidates],
         "chosen_sku": st.get("chosen_sku") or (st.get("top_sku") if st.get("top_reliable") else None),
         "confirmed_weight_g": st.get("confirmed_weight_g"), "making_override_aed": st.get("making_override_aed"),
         "preview": {"status": prev.get("status"), "label": prev.get("label"),

@@ -43,6 +43,7 @@ export default function Approval() {
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [acked, setAcked] = useState<string[]>([]);
+  const [compareSku, setCompareSku] = useState<string | null>(null);
   const [show3d, setShow3d] = useState(false);
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoNote, setPhotoNote] = useState("");
@@ -74,6 +75,8 @@ export default function Approval() {
   if (!d) return <p className="muted">Loading…</p>;
 
   const pending = d.status === "pending_approval";
+  const matches = (d.matches ?? []) as Json[];
+  const compare = matches.find((m) => m.sku === compareSku) ?? matches.find((m) => m.sku === d.chosen_sku) ?? matches[0];
   const ackRequired = ((d.ack_required ?? []) as string[]);
   const allAcked = ackRequired.every((f) => acked.includes(f));
   const quote = d.quote as Json;
@@ -224,9 +227,25 @@ export default function Approval() {
 
           <section className="card flush">
             <header><h2>Closest stock pieces</h2><span className="muted small">exact prices</span></header>
-            {(d.matches as Json[]).length === 0 && <div className="body"><p className="muted">No stock pieces.</p></div>}
-            {(d.matches as Json[]).map((m) => (
+            {matches.length === 0 && <div className="body"><p className="muted">No stock pieces.</p></div>}
+            {compare && (photoUrl || compare.image_url) && (
+              <div className="compare" data-testid="photo-compare">
+                <figure>
+                  {photoUrl ? <img src={photoUrl} alt="Customer's photo" /> : <div className="compare-empty muted small">No customer photo</div>}
+                  <figcaption>Customer's photo</figcaption>
+                </figure>
+                <figure>
+                  {compare.image_url ? <img src={compare.image_url as string} alt={`Stock piece ${compare.sku}`} /> : <div className="compare-empty muted small">No photo for this piece</div>}
+                  <figcaption>{(compare.name_en as string) ?? compare.sku} · {compare.sku as string} · match {Math.round((compare.match_score as number) * 100)}%</figcaption>
+                </figure>
+              </div>
+            )}
+            {matches.map((m) => (
               <div key={m.sku} className={`match${d.chosen_sku === m.sku ? " chosen" : ""}`}>
+                {m.image_url
+                  ? <img className="match-thumb" src={m.image_url as string} alt={`${m.name_en ?? m.sku}`} title="Compare with the customer's photo" tabIndex={0}
+                      aria-pressed={compare?.sku === m.sku} onClick={() => setCompareSku(m.sku as string)} onKeyDown={(e) => { if (e.key === "Enter") setCompareSku(m.sku as string); }} />
+                  : <div className="match-thumb empty" aria-hidden="true" />}
                 <div><strong>{m.name_en ?? m.sku}</strong> <code className="chip">{m.sku}</code></div>
                 <div className="price">{m.total ? `AED ${aed(m.total)}` : <em className="muted">{m.price_error ?? "not priced"}</em>}</div>
                 <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}

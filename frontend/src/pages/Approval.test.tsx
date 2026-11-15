@@ -102,3 +102,33 @@ describe("acknowledging unconfirmed price-driving details (F2-4)", () => {
     expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ acknowledged: ["low_confidence:karat"] });
   });
 });
+
+describe("stock photos next to the customer's photo", () => {
+  const withPhotos = {
+    ...base,
+    spec: { reference_images: ["var/media/uploads/abc.jpg"] },
+    matches: [
+      { sku: "SKU-1001", name_en: "Rose gold solitaire ring", match_score: 0.8, reliable: true, total: "6130.69", price_error: null, image_url: "/api/catalog/SKU-1001.jpg" },
+      { sku: "SKU-1005", name_en: "Rose gold halo ring", match_score: 0.7, reliable: false, total: "4100.00", price_error: null, image_url: "/api/catalog/SKU-1005.jpg" },
+      { sku: "SKU-9999", name_en: "Piece without a photo", match_score: 0.4, reliable: false, total: null, price_error: "not priced", image_url: null },
+    ],
+  };
+  beforeEach(() => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:customer-photo", revokeObjectURL: () => {} }));
+    fetchMock.mockImplementation((url: string) => String(url).includes("/uploads/")
+      ? Promise.resolve(new Response("img", { status: 200 })) : json(withPhotos));
+  });
+
+  it("shows the customer's photo beside the best match, a thumbnail per piece, and lets the jeweller compare another", async () => {
+    mount();
+    const compare = await screen.findByTestId("photo-compare");
+    await waitFor(() => expect(compare.querySelector("img[alt=\"Customer's photo\"]")).toBeTruthy());
+    expect((compare.querySelector("img[alt=\"Customer's photo\"]") as HTMLImageElement).src).toContain("blob:customer-photo");
+    expect((compare.querySelector("img[alt^=\"Stock piece\"]") as HTMLImageElement).alt).toBe("Stock piece SKU-1001");  // the top candidate by default
+    expect(compare.textContent).toContain("match 80%");
+    expect(document.querySelectorAll("img.match-thumb").length).toBe(2);  // the third piece has no photo: a blank slot, not a broken image
+    fireEvent.click(screen.getByAltText("Rose gold halo ring"));
+    await waitFor(() => expect((compare.querySelector("img[alt^=\"Stock piece\"]") as HTMLImageElement).alt).toBe("Stock piece SKU-1005"));
+    expect(compare.textContent).toContain("match 70%");
+  });
+});

@@ -7,6 +7,7 @@ import pytest
 
 from app.seed import price_book_rows
 from app.pricing.types import RowType
+from tests.test_api import client  # noqa: F401  (client is a fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
 STOCK = [r for r in price_book_rows() if r.row_type is RowType.STOCK_PIECE]
@@ -89,3 +90,27 @@ def test_the_specs_are_what_a_gulf_jeweller_would_stock():
         for s in r.stones:  # stone counts and sizes are plausible for the setting
             assert s.count >= 1 and (s.carat_each is None or s.carat_each > 0)
     assert sum(1 for r in STOCK if r.karat == 24) >= 1 and sum(1 for r in STOCK if r.karat == 21) >= 1
+
+
+def test_the_catalog_photo_endpoint_serves_only_catalog_files(client):
+    r = client.get("/api/catalog/SKU-1001.jpg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:3] == b"\xff\xd8\xff"
+    for bad in ("SKU-9999.jpg", "..%5Cdev.db", "SKU-1001.png", "raw%2FSKU-1001.jpg", "SOURCES.md", "x.jpg"):
+        assert client.get(f"/api/catalog/{bad}").status_code == 404, bad
+
+
+def test_catalog_url_only_for_files_that_exist():
+    from app.api.catalog import catalog_url
+    assert catalog_url("data/fixtures/catalog/SKU-1001.jpg") == "/api/catalog/SKU-1001.jpg"
+    assert catalog_url("data\fixtures\catalog\SKU-1001.jpg") == "/api/catalog/SKU-1001.jpg"  # a Windows-style stored path
+    assert catalog_url(None) is None and catalog_url("data/fixtures/catalog/SKU-0000.jpg") is None
+
+
+def test_the_quote_detail_gives_each_match_its_photo_url(client, monkeypatch):
+    import app.api.views as views
+    from tests.test_api import JW, pending_quote, start
+    monkeypatch.setattr(views, "catalog_url", lambda p: f"/api/catalog/{(p or 'none')}")
+    start(client, "18K rose gold ring size 12")
+    qid = pending_quote(client)
+    d = client.get(f"/api/jeweller/quotes/{qid}", headers=JW).json()
+    assert d["matches"] and all("image_url" in m for m in d["matches"])
