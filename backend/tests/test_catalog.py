@@ -49,7 +49,7 @@ def test_the_photos_are_unique_files():
 
 def test_the_catalog_covers_the_axes_the_matcher_is_tested_on():
     assert {r.piece_type for r in STOCK} >= {"ring", "necklace", "bracelet", "bangle", "earrings", "pendant"}
-    assert {r.karat for r in STOCK} >= {14, 18, 21, 22, 24}
+    assert {r.karat for r in STOCK} >= {18, 21, 22, 24}
     assert {r.colour for r in STOCK} == {"yellow", "rose", "white"}
     refs = {s.stone_rate_id for r in STOCK for s in r.stones}
     assert {"pb_st_dia", "pb_st_ruby", "pb_st_emerald", "pb_st_sapphire"} <= refs
@@ -74,3 +74,18 @@ def test_the_seed_writes_all_50_with_their_image_paths():
         seed(s, datetime(2026, 1, 1))
         rows = s.query(PriceBook).filter(PriceBook.row_type == "stock_piece").all()
         assert len(rows) == 50 and all(r.image_path and r.image_path.startswith("data/fixtures/catalog/") for r in rows)
+
+
+def test_the_specs_are_what_a_gulf_jeweller_would_stock():
+    """Karat/stone/colour combinations a real Dubai shop would not carry are not in the sample stock."""
+    for r in STOCK:
+        assert r.karat in (18, 21, 22, 24), f"{r.sku}: {r.karat}K is not a Gulf retail karat (no 14K or 9K stock)"
+        if r.karat == 24:  # pure gold is too soft to hold stones: coins, bars, plain pendants and bangles only
+            assert not r.stones, f"{r.sku}: a 24K piece must not be stone-set"
+        if r.colour in ("white", "rose"):  # white and rose gold are alloys made in 18K, not 21K/22K/24K
+            assert r.karat == 18, f"{r.sku}: {r.colour} gold at {r.karat}K"
+        if r.stones and r.piece_type in ("ring", "earrings"):
+            assert r.karat in (18, 22), f"{r.sku}: stone-set {r.piece_type} in {r.karat}K"
+        for s in r.stones:  # stone counts and sizes are plausible for the setting
+            assert s.count >= 1 and (s.carat_each is None or s.carat_each > 0)
+    assert sum(1 for r in STOCK if r.karat == 24) >= 1 and sum(1 for r in STOCK if r.karat == 21) >= 1

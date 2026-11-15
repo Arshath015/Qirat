@@ -16,7 +16,7 @@ CATALOG = [
     ("SKU-1003", 15351791, "ring", 18, "yellow", "6.100", R, [(RB, 1, "0.80")], "Yellow gold ruby ring", "خاتم ياقوت ذهب أصفر", {"setting": "halo"}),
     ("SKU-1004", 38781489, "ring", 21, "yellow", "7.400", R, [], "21K yellow gold band", "خاتم ذهب أصفر عيار ٢١", {}),
     ("SKU-1005", 2849742, "ring", 18, "rose", "4.200", R, [(D, 1, "0.25")], "Rose gold halo ring", "خاتم هالة ذهب وردي", {"setting": "halo"}),
-    ("SKU-1006", 32806535, "ring", 14, "white", "3.900", R, [(SP, 1, "0.60")], "White gold sapphire ring", "خاتم ياقوت أزرق ذهب أبيض", {"setting": "bezel"}),
+    ("SKU-1006", 32806535, "ring", 18, "white", "3.900", R, [(SP, 1, "0.60")], "White gold sapphire ring", "خاتم ياقوت أزرق ذهب أبيض", {"setting": "bezel"}),
     ("SKU-1007", 19132380, "ring", 18, "rose", "7.800", R, [(SP, 1, "1.20"), (D, 24, "0.01")], "Rose gold pink sapphire halo cocktail ring", "خاتم كوكتيل ياقوت وردي ذهب وردي", {"setting": "halo"}),
     ("SKU-1008", 33222151, "ring", 18, "rose", "7.500", R, [(D, 16, "0.01")], "Rose gold diamond stacking ring set", "طقم خواتم متراصة ألماس ذهب وردي", {"setting": "pave", "style": "stackable"}),
     ("SKU-1009", 8306529, "ring", 18, "rose", "6.900", R, [(D, 24, "0.02")], "Rose gold diamond flower cocktail ring", "خاتم كوكتيل زهرة ألماس ذهب وردي", {"setting": "pave", "style": "floral"}),
