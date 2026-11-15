@@ -58,7 +58,7 @@ def save_state(ctx: ToolContext, case: Case, state: CaseState) -> None:
     case.updated_at = ctx.now()
     case.status = ("done" if state.finished and state.outcome == "completed" else
                    "rejected" if state.outcome == "rejected" else
-                   "needs_attention" if state.escalation else
+                   "needs_attention" if (state.escalation or state.price_failure) else
                    "waiting_customer" if state.waiting == "customer" else
                    "waiting_jeweller" if state.waiting == "jeweller" else "open")
     ctx.session.flush()

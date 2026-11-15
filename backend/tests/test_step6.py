@@ -22,7 +22,7 @@ from app.privacy.retention import purge_expired, redact_phones
 from app.tools import call_tool
 from app.watcher.reprice import accept_quote, check_rate_watches, process_reminders, send_reminder
 
-TEXT = "18K rose gold ring size 12"
+TEXT = "18K rose gold ring with a 0.5 carat diamond size 12"
 
 
 def sent_case(ctx, text=TEXT):

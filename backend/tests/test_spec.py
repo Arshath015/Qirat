@@ -116,3 +116,25 @@ def test_parse_answer_variants():
     assert parse_answer("colour", "white gold") == "white"
     assert parse_answer("size", "12", "ring").number == D("12")
     assert parse_answer("size", "18 cm", "bracelet").kind == "length_cm"
+
+
+def test_implausible_values_are_flagged_not_silently_priced():
+    sp = extract("18K gold ring with a 50 carat diamond size 12", llm=None, settings=S).spec
+    assert "implausible:stone_carat" in sp.flags
+    assert "implausible:size" in extract("18K gold ring size 400", llm=None, settings=S).spec.flags
+    assert "implausible:size" not in extract("18K gold ring size 12", llm=None, settings=S).spec.flags
+
+
+def test_platinum_does_not_need_a_karat_and_is_flagged_unsupported():
+    sp = extract("platinum ring size 12", llm=None, settings=S).spec
+    assert "unsupported_metal:platinum" in sp.flags and sp.needs_question() == []
+
+
+def test_an_inferred_karat_is_confirmed_with_the_customer_not_accepted():
+    llm = FakeLLM([json.dumps({"piece_type": "ring", "karat": 24, "colour": "yellow", "metal": "gold"})])
+    sp = extract("something nice", llm=llm, settings=S).spec
+    assert sp.karat.value == 24 and sp.karat.confidence == 0.65
+    assert "karat" in sp.needs_question()  # price-driving: must be confirmed
+    assert "colour" not in sp.needs_question()  # other inferred fields are only flagged
+    confirmed = extract("22K", llm=None, settings=S, existing=sp, answering_field="karat").spec
+    assert confirmed.karat.value == 22 and "karat" not in confirmed.needs_question()

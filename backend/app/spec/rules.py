@@ -84,7 +84,7 @@ def extract_stones(t: str) -> list[StoneSpec]:
     carat: Decimal | None = None
     for m in re.finditer(r"(\d+(?:\.\d+)?)\s*-?\s*(?:carat|cts?|قيراط)\b(\s*gold|\s*ذهب)?", t):
         val = _num(m.group(1))
-        if val is None or m.group(2):  # "18 carat gold" is a karat, not a stone weight
+        if val is None or (m.group(2) and val == val.to_integral() and int(val) in KARATS):  # "18 carat gold" is a karat
             continue
         if val == val.to_integral() and int(val) in KARATS and val >= 9 and not re.search(r"stone|diamond|الماس", t[m.end():m.end() + 12]):
             continue

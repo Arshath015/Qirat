@@ -1,0 +1,69 @@
+# Qirat: custom jewellery order agent (Dubai)
+
+An agent that runs a jewellery shop's custom-order desk. A customer sends a photo and/or a description (English or
+Arabic) and the agent reads the spec, asks only what is missing, matches stock, prices it at today's gold rate,
+renders a labelled illustration, and sends the request to the jeweller. **After the jeweller approves**, it sends the
+quote PDF, opens the workshop job, and re-prices if gold moves. Full plan: [`docs/project-brief.md`](docs/project-brief.md),
+build plan and schemas: [`PLAN.md`](PLAN.md), assumptions and decisions: [`NOTES.md`](NOTES.md).
+
+The LLM plans; plain code makes and checks every number.
+
+* The LLM never writes a number and never builds tool arguments. It only picks among the *legal* next moves, and sees a
+  state summary with no amounts. Customer text comes from digit-free templates; code injects the numbers.
+* The pricing engine (`app/pricing`) is pure Python on `Decimal`. Every line carries the id of its source row.
+* The number check (`app/numcheck`) compares every number in an outgoing message **and PDF** with the pricing output and
+  blocks and logs on a mismatch.
+* `send_quote` refuses anything the jeweller has not approved. Nothing reaches the customer otherwise.
+
+## Run it
+
+```powershell
+python -m venv .venv ; .venv\Scripts\pip install -e "backend[dev,pdf]"      # or: pip install -r in pyproject
+cd backend
+python -m app.seed                                   # sample price book and gold rates (NOT real prices)
+uvicorn app.api.main:create_app --factory --port 8000
+cd ..\frontend ; npm install ; npm run dev           # http://localhost:5173  (customer chat)  /jeweller (approvals)
+```
+
+Jeweller sign-in uses `QIRAT_JEWELLER_TOKEN` (default `dev-token`: **change it**). Config is in `backend/app/config.py`
+(env prefix `QIRAT_`): LLM provider (`fake` or `groq` + `QIRAT_GROQ_API_KEY`), `QIRAT_RETENTION_DAYS`,
+`QIRAT_REPRICE_THRESHOLD_PCT`, preview provider (`offline_demo` or `comfyui`), `QIRAT_PLANNER_USE_LLM`, and more.
+With no LLM configured everything still works from the deterministic rules.
+
+Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m app.maintenance`, or
+`POST /api/jeweller/maintenance/run`, or `QIRAT_MAINTENANCE_INTERVAL_SECONDS`.
+
+## Tests and eval
+
+```powershell
+cd backend ; python -m pytest -q                      # 166 tests
+cd frontend ; npm test ; npm run build                # component tests, typecheck, production build
+cd backend ; python -m eval.run_eval                  # 50 sample requests: time to quote and number mismatches
+cd backend ; python -m eval.run_eval --adversarial-llm  # a planner LLM that tries to skip approval and slip numbers in
+```
+
+Latest results are in `backend/eval/results/latest.md` and `adversarial.md`. On the sample set (English, Arabic, mixed,
+missing information, injection attempts, implausible values, unsupported metals): **50/50 outcomes as expected,
+0 number mismatches across ~1,260 numbers in outbound messages and PDFs, median machine time to quote ~40 ms** (excludes
+human reply and approval time; offline preview, no LLM). The adversarial run gives the same outcomes and the same zero,
+with ~97 illegal LLM moves caught and logged. These are runs on a synthetic catalogue, not field measurements.
+
+## Layout
+
+```
+backend/app/pricing    pricing engine, price_book / gold_rate_log (append-only)
+backend/app/numcheck   number extraction + guard + log
+backend/app/spec       spec schema (per-field confidence), EN/AR rules, LLM gap-filling
+backend/app/inventory  stock matching (ported from SpecVision AI)
+backend/app/tools      the ten typed tools    backend/app/planner  legal moves, loop, audit log
+backend/app/approval   approve / reject / edit + re-price      backend/app/watcher  rate watch, reminders, accept
+backend/app/docs       quote PDF               backend/app/privacy  retention purge
+backend/app/api        FastAPI (customer chat, jeweller)       frontend/  React: chat, approval screen, trace view
+```
+
+## Before you launch (open items from the brief, not done by code)
+
+The sample data is illustrative; replace the price book and enter real gold rates. Confirm a licensed or shop-entered
+gold-rate source, the image model licence, the competition's originality and IP terms, and review the Arabic copy
+with a native-speaking jeweller. Replace the shared-secret jeweller token with real staff authentication, add rate
+limiting, and move from `create_all` to migrations. See `NOTES.md` for the full list of known limits.

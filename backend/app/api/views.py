@@ -75,7 +75,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
         "quote_id": row.id, "case_id": row.case_id, "version": row.version, "status": row.status,
         "supersedes": row.supersedes, "kind": row.kind, "language": case.language if case else "en",
         "flags": flags,
-        "needs_close_look": any(f.startswith(("low_confidence", "missing", "side_stones", "preview", "over_budget", "may_exceed")) for f in flags),
+        "needs_close_look": any(f.startswith(("low_confidence", "missing", "side_stones", "preview", "over_budget", "may_exceed", "implausible", "unsupported")) for f in flags),
         "spec": spec.model_dump(mode="json"),
         "spec_rows": spec_rows(spec, ctx.settings.flag_below_confidence),
         "quote": quote.model_dump(mode="json"),

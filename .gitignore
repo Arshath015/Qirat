@@ -7,3 +7,5 @@ __pycache__/
 node_modules/
 dist/
 backend/var/
+
+backend/eval/results/*.json

@@ -62,7 +62,7 @@ def test_language_detection():
 
 def test_arabic_conversation_end_to_end(ctx, db):
     ctx.pdf_renderer = render_quote_pdf
-    st = start_case(ctx, "أريد خاتم ذهب عيار ١٨ لون وردي، ميزانيتي ٦٠٠٠ درهم")
+    st = start_case(ctx, "أريد خاتم ذهب عيار ١٨ لون وردي بألماس ٠٫٥ قيراط، ميزانيتي ٦٠٠٠ درهم")
     assert st.language == "ar" and st.pending_fields == ["size"]
     q1 = db.query(Outbox).filter_by(kind="question").one().body
     assert q1 == T.TEMPLATES["ar"]["ask_size_ring"]

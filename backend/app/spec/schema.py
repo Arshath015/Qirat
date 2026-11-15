@@ -16,11 +16,16 @@ PIECE_TYPES = ("ring", "necklace", "bracelet", "earrings", "pendant", "bangle", 
 METALS = ("gold", "platinum", "silver")
 COLOURS = ("yellow", "white", "rose")
 KARATS = (24, 22, 21, 18, 14, 9)
+CARAT_PLAUSIBLE_MAX = 15  # a single stone above this is almost certainly a typo
+STONE_COUNT_PLAUSIBLE_MAX = 200
+RING_SIZE_RANGE = (3, 70)  # US 3-16, UK, EU 44-70 all appear in the UAE
+LENGTH_CM_RANGE = (8, 120)
 
 CONF_STATED = 0.9  # literally in the customer's words
 CONF_ANSWER = 1.0  # the customer answered a direct question
 CONF_INFERRED = 0.65  # LLM inferred from context
 CONF_PHOTO = 0.6  # read from the photo
+KARAT_ASK_BELOW = 0.75  # karat drives the price: never accept a guess, ask unless it was stated or confirmed
 
 
 class Source(str, Enum):
@@ -90,6 +95,7 @@ class Spec(BaseModel):
                 flags.append(f"missing:{name}")
             elif a.confidence < flag_below:
                 flags.append(f"low_confidence:{name}")
+        flags += self._implausible()
         self.flags = flags
         # Weakest present core field; 0 if the piece type or karat is still unknown.
         present = [getattr(self, n).confidence for n in ("piece_type", "karat", "colour", "stones", "size")
@@ -98,14 +104,34 @@ class Spec(BaseModel):
         self.overall_confidence = round(min(present), 2) if present and core_known else 0.0
         return self
 
+    def _implausible(self) -> list[str]:
+        """Deterministic sanity checks (ported idea from SpecVision's plausibility rules). Flags only: a human decides."""
+        out: list[str] = []
+        for st in self.stones.value or []:
+            if st.carat_each is not None and (st.carat_each <= 0 or st.carat_each > CARAT_PLAUSIBLE_MAX):
+                out.append("implausible:stone_carat")
+            if st.count > STONE_COUNT_PLAUSIBLE_MAX:
+                out.append("implausible:stone_count")
+        if self.size.present:
+            n, kind = self.size.value.number, self.size.value.kind
+            lo, hi = RING_SIZE_RANGE if kind == "ring_size_ae" else LENGTH_CM_RANGE
+            if not (lo <= n <= hi):
+                out.append("implausible:size")
+        if self.metal.present and self.metal.value != "gold":
+            out.append(f"unsupported_metal:{self.metal.value}")  # automatic pricing covers gold only
+        return sorted(set(out))
+
     def needs_question(self, ask_below: float = 0.6) -> list[str]:
         """Required fields that are absent or below the ask threshold."""
         out = []
         for name in ("piece_type", "karat", "size", "colour"):
             a: Attr = getattr(self, name)
+            if name in ("karat", "colour") and self.metal.present and self.metal.value != "gold":
+                continue  # karat and gold colour do not apply to platinum or silver
             if name == "size" and self.piece_type.value not in ("ring", "bracelet", "bangle", "necklace"):
                 continue
-            if not a.present or a.confidence < ask_below:
+            floor = max(ask_below, KARAT_ASK_BELOW) if name == "karat" else ask_below
+            if not a.present or a.confidence < floor:
                 out.append(name)
         # A stone without a carat weight cannot be priced per carat (pearls are priced per piece).
         if self.stones.present and any(x.carat_each is None and x.type != "pearl" for x in self.stones.value

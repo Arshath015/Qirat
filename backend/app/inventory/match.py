@@ -95,10 +95,13 @@ def match(spec: Spec, price_book: Sequence[PriceBookRow], *, on: date, threshold
         sc, st = _cat(spec.piece_type.value, p.piece_type)
         parts.append(("piece_type", str(spec.piece_type.value), str(p.piece_type), sc, st))
 
-        if want_stone is None and spec.stones.present is False:
-            sc, st = NEUTRAL, "missing_data"
+        if want_stone is None:
+            if s_type is None:
+                sc, st = 1.0, "exact_match"  # neither the request nor the stock piece has a stone
+            else:
+                sc, st = 0.3, "partial_match"  # the stock piece has a stone the customer did not ask for
         else:
-            sc, st = _cat(want_stone.type if want_stone else None, s_type)
+            sc, st = _cat(want_stone.type, s_type)
         parts.append(("stone_type", str(want_stone.type if want_stone else None), str(s_type), sc, st))
 
         # A different karat is a partial match (the jeweller can make it in the wanted karat).
@@ -113,7 +116,10 @@ def match(spec: Spec, price_book: Sequence[PriceBookRow], *, on: date, threshold
         sc, st = _cat(spec.colour.value, p.colour)
         parts.append(("colour", str(spec.colour.value), str(p.colour), sc, st))
 
-        sc, st = _carat(want_stone.carat_each if want_stone else None, s_carat)
+        if want_stone is None and s_type is None:
+            sc, st = 1.0, "exact_match"
+        else:
+            sc, st = _carat(want_stone.carat_each if want_stone else None, s_carat)
         parts.append(("stone_carat", str(want_stone.carat_each if want_stone else None), str(s_carat), sc, st))
 
         setting = p.attrs.get("setting")
@@ -124,9 +130,13 @@ def match(spec: Spec, price_book: Sequence[PriceBookRow], *, on: date, threshold
         parts.append(("setting", style[:30] or "None", str(setting), sc, st))
 
         total = sum(WEIGHTS[a] * sc for a, _w, _h, sc, _st in parts)
+        # A stock piece is only auto-quoted at an exact price when the things that define the piece all match:
+        # piece type, karat, colour, stone type and stone weight. Missing information is never enough to claim "the same piece".
+        status = {a: st for a, _w, _h, _sc, st in parts}
+        defining = all(status[a] == "exact_match" for a in ("piece_type", "karat", "colour", "stone_type", "stone_carat"))
         scored.append(Candidate(
             sku=p.sku or p.id, price_book_id=p.id, name_en=p.name_en, name_ar=p.name_ar, image_path=p.image_path,
-            match_score=round(total, 4), reliable=total >= threshold,
+            match_score=round(total, 4), reliable=total >= threshold and defining,
             explanations=[AttributeScore(attribute=a, wanted=w, stock=h, weight=WEIGHTS[a], score=round(sc, 3),
                                          status=st) for a, w, h, sc, st in parts]))
 

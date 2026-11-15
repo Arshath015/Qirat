@@ -14,7 +14,7 @@ from app.planner.state import CaseState
 from app.pricing.types import Quote
 from app.spec.schema import Spec
 
-DEMO = "Like this ring, in 18K rose gold, under AED 6,000"
+DEMO = "Like this ring, in 18K rose gold with a 0.5 carat diamond, under AED 6,000"
 
 
 def tools_run(db, case_id):
@@ -196,3 +196,34 @@ def test_policy_legal_moves():
 def test_detect_language():
     assert detect_language("خاتم ذهب") == "ar" and detect_language("gold ring") == "en"
     assert detect_language("14", "ar") == "ar"
+
+
+def test_platinum_request_is_escalated_to_the_jeweller_not_priced_as_gold(ctx, db):
+    st = start_case(ctx, "platinum ring size 12")
+    assert st.quote_id is None and st.waiting == "jeweller" and "platinum" in (st.price_failure or "")
+    assert db.get(Case, st.case_id).status == "needs_attention"
+    assert db.query(QuoteRow).count() == 0
+
+
+def test_implausible_carat_reaches_the_jeweller_flagged(ctx, db):
+    st = start_case(ctx, "18K rose gold ring size 12 with a 50 carat diamond")
+    row = db.get(QuoteRow, st.quote_id)
+    assert "implausible:stone_carat" in row.flags_json
+    from app.tools import call_tool
+    assert call_tool("request_approval", ctx, {"quote_id": st.quote_id}).needs_close_look
+
+
+def test_price_failure_cases_show_up_in_the_needs_attention_status(ctx, db):
+    from datetime import datetime
+    ctx.now = lambda: datetime(2026, 12, 30, 9, 0)  # stale rates
+    st = start_case(ctx, "18K rose gold ring size 12")
+    assert db.get(Case, st.case_id).status == "needs_attention"
+
+
+def test_plain_request_is_not_auto_quoted_as_a_stock_piece_with_a_stone_nobody_asked_for(ctx, db):
+    st = start_case(ctx, "18K rose gold ring size 12")  # no stone mentioned
+    assert st.top_sku == "SKU-001" and not st.top_reliable  # still shown as the closest piece
+    assert db.get(QuoteRow, st.quote_id).kind == "range"  # but the quote is a custom estimate
+    # the same request that names the stone is a reliable, exact stock match
+    st2 = start_case(ctx, "18K rose gold ring size 12 with a 0.5 carat diamond")
+    assert st2.top_reliable and db.get(QuoteRow, st2.quote_id).kind == "exact"

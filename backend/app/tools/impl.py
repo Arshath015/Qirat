@@ -269,6 +269,9 @@ def price_request_to_quote(ctx: ToolContext, req: PriceRequest) -> tuple[Quote, 
 
 @tool("price_quote", "Compute the price with the pricing engine (exact for stock, a range for custom).", PriceQuoteIn)
 def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
+    if inp.spec.metal.present and inp.spec.metal.value != "gold":
+        return PriceQuoteOut(status="refused", error=f"Only gold pieces are priced automatically; "
+                             f"{inp.spec.metal.value} needs the jeweller to price it.")
     req = spec_to_request(inp.spec, inp.sku, inp.confirmed_weight_g, inp.making_override_aed)
     try:
         quote, notes = price_request_to_quote(ctx, req)
@@ -360,7 +363,7 @@ def request_approval(ctx: ToolContext, inp: ApprovalIn) -> ApprovalOut:
     row.flags_json = flags
     ctx.session.flush()
     return ApprovalOut(quote_id=row.id, status=row.status, flags=flags,
-                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones", "over_budget", "may_exceed")) for f in flags))
+                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones", "over_budget", "may_exceed", "implausible", "unsupported")) for f in flags))
 
 
 # ---------------------------------------------------------------- send_quote
