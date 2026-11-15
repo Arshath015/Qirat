@@ -16,10 +16,13 @@ from pydantic import BaseModel
 from app.pricing.types import PriceBookRow, RowType
 from app.spec.schema import Spec
 
-WEIGHTS = {"piece_type": 0.25, "stone_type": 0.20, "karat": 0.15, "colour": 0.15, "stone_carat": 0.15,
+# Metal colour is the first thing a customer sees: a white-gold band is a different piece from a rose-gold one, so it weighs
+# more than a stone detail, and a clear colour contradiction also costs a flat share of the total (COLOUR_MISMATCH_FACTOR).
+WEIGHTS = {"piece_type": 0.20, "stone_type": 0.15, "karat": 0.15, "colour": 0.25, "stone_carat": 0.15,
            "setting": 0.10}
 assert abs(sum(WEIGHTS.values()) - 1.0) < 1e-9
 NEUTRAL = 0.5  # missing data neither helps nor hurts much
+COLOUR_MISMATCH_FACTOR = 0.8  # the whole score is multiplied by this when both colours are known and differ
 CARAT_PARTIAL_REL = 0.25
 CARAT_CONTRADICTION_REL = 0.6
 
@@ -162,6 +165,8 @@ def match(spec: Spec, price_book: Sequence[PriceBookRow], *, on: date, threshold
         parts.append(("setting", style[:30] or "None", str(setting), sc, st))
 
         total = sum(WEIGHTS[a] * sc for a, _w, _h, sc, _st in parts)
+        if {a: st for a, _w, _h, _sc, st in parts}["colour"] == "contradiction":
+            total *= COLOUR_MISMATCH_FACTOR
         # A stock piece is only auto-quoted at an exact price when the things that define the piece all match:
         # piece type, karat, colour, stone type and stone weight. Missing information is never enough to claim "the same piece".
         status = {a: st for a, _w, _h, _sc, st in parts}
