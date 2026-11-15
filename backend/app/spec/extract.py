@@ -251,6 +251,24 @@ def add_photo_side_stones(spec: Spec) -> None:
         _set(spec.stones, stones, 0.4, Source.PHOTO)
 
 
+def record_stone_count_change(spec: Spec) -> None:
+    """The customer asked for N side stones and the photo shows a different number: that is a modification request, not a
+    reading of the photo. Keep it in its own field (source customer_modification) and stamp the stone's count with the same
+    source, so the jeweller sees both "photo: 5" and "customer wants: 3" instead of a photo-sourced 3."""
+    ph = spec.photo
+    if not (ph and ph.available and ph.visible_stones):
+        return
+    for s in spec.claimed_side_stones():
+        p = s.p("count")
+        if p.source in (None, "photo") or s.count == ph.visible_stones or s.count is None:
+            continue
+        if p.source != Source.JEWELLER_EDIT.value:
+            s.set_field("count", p.confidence, Source.CUSTOMER_MODIFICATION.value, p.hedged)
+        spec.stone_count_change.value, spec.stone_count_change.source = s.count, Source.CUSTOMER_MODIFICATION
+        spec.stone_count_change.confidence, spec.stone_count_change.hedged = p.confidence, p.hedged
+        return
+
+
 def _numbers(text: str) -> list[Decimal]:
     from app.numcheck.check import extract_numbers
     return extract_numbers(text)
@@ -278,7 +296,7 @@ def merge(old: Spec | None, new: Spec) -> Spec:
         return new
     out = old.model_copy(deep=True)
     for name in ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed",
-                 "centre_stone_change"):
+                 "centre_stone_change", "stone_count_change"):
         n: Attr = getattr(new, name)
         o: Attr = getattr(out, name)
         if name == "style_notes" and o.present:
@@ -510,4 +528,5 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
             if hedge.message_hedged(text):
                 target.set_field("type", HEDGE_CAP, Source.CUSTOMER_ANSWER.value, True)
     _answer_asked_fields(merged, text, asked or [], events)
+    record_stone_count_change(merged)
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

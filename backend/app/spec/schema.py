@@ -109,7 +109,7 @@ class SizeSpec(BaseModel):
 
 
 FIELDS = ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed",
-          "centre_stone_change")
+          "centre_stone_change", "stone_count_change")
 
 
 class Spec(BaseModel):
@@ -127,6 +127,9 @@ class Spec(BaseModel):
     engraving: Attr[str] = Field(default_factory=Attr)
     budget_aed: Attr[Decimal] = Field(default_factory=Attr)  # customer-supplied, not agent-generated
     centre_stone_change: Attr[str] = Field(default_factory=Attr)  # "smaller" | "larger" relative to the reference
+    # how many side stones the customer WANTS when that differs from what the photo shows (e.g. 3 instead of the photo's 5);
+    # kept apart from the photo reading, like centre_stone_change
+    stone_count_change: Attr[int] = Field(default_factory=Attr)
     reference_images: list[str] = Field(default_factory=list)
     photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
@@ -207,6 +210,8 @@ class Spec(BaseModel):
                 flags.append("photo:stones_visible")  # the photo shows stones the customer did not mention
             if any(s.role == "side" and not s.claimed for s in self.stones.value or []):
                 flags.append("photo:side_stones_unconfirmed")  # seen in the photo, never confirmed or priced
+            if self.stone_count_change.present:
+                flags.append("customer_change:stone_count")  # differs from the photo: the jeweller sees both
             if self.photo_conflict():
                 flags.append("photo:colour_conflict")
             elif self.photo.metal_colour == "two_tone" and not self.colour.present:

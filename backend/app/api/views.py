@@ -79,9 +79,12 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
                              f" ({s.role})" for s in v)
         if name == "size":
             return f"{v.number} ({v.kind})"
+        if name == "stone_count_change":
+            shown = spec.photo.visible_stones if spec.photo and spec.photo.available else None
+            return f"{v} side stones requested" + (f" (the photo shows {shown})" if shown else "")
         return str(v)
     rows = []
-    for name in ("piece_type", "metal", "karat", "colour", "stones", "centre_stone_change", "size", "engraving", "budget_aed",
+    for name in ("piece_type", "metal", "karat", "colour", "stones", "centre_stone_change", "stone_count_change", "size", "engraving", "budget_aed",
                  "style_notes"):
         if name == "stones":
             rows += stone_rows(spec, flag_below)
@@ -111,7 +114,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
         "supersedes": row.supersedes, "kind": row.kind, "language": case.language if case else "en",
         "flags": flags,
         "needs_close_look": any(f.startswith(("low_confidence", "missing", "side_stones", "preview", "over_budget", "may_exceed", "implausible", "unsupported", "photo:stones", "unconfirmed",
-                                          "photo:colour_conflict", "photo:two_tone")) for f in flags),
+                                          "photo:colour_conflict", "photo:two_tone", "customer_change")) for f in flags),
         "spec": spec.model_dump(mode="json"),
         "spec_rows": spec_rows(spec, ctx.settings.flag_below_confidence),
         "photo": ({**spec.photo.model_dump(mode="json"), "conflict": spec.photo_conflict()} if spec.photo else None),
