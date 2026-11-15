@@ -196,6 +196,9 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
     if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
         return _confirm_part(field, spec, lang)
     if field == "size":
+        if spec.size_candidates:  # "6 or 7": offer exactly those, once, instead of repeating the same question
+            sep = " or " if lang == "en" else " أو "
+            return "ask_size_clarify", {"size_options": sep.join(T.format_number(c, lang) for c in spec.size_candidates)}
         return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"), {}
     if field == "karat":
         return "ask_karat", {"karat_options": T.karat_options(lang)}

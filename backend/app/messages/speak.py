@@ -25,6 +25,7 @@ MEANINGS = {
     "colour": "the metal colour (a word)",
     "karat_value": "the karat the customer mentioned (to confirm)",
     "size_value": "the size the customer mentioned (to confirm)",
+    "size_options": "the sizes the customer was undecided between (a number or a number)",
     "carat_value": "the stone size in carat the customer mentioned (to confirm)",
     "piece": "the kind of piece (a word)",
     "budget": "the customer's budget in AED",

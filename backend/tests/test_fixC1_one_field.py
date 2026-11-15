@@ -14,7 +14,7 @@ from app.db.models import Outbox
 S = Settings()
 # which spec field each placeholder speaks about
 FIELD_OF = {
-    "karat_options": "karat", "karat_value": "karat", "size_value": "size", "colour": "colour", "piece": "piece_type",
+    "karat_options": "karat", "karat_value": "karat", "size_value": "size", "size_options": "size", "colour": "colour", "piece": "piece_type",
     "stone": "stone", "stone_name": "stone", "count": "stone", "carat_options": "stone", "carat_value": "stone",
     "suggested_carat": "stone", "suggested_low": "stone", "suggested_high": "stone", "budget": "budget_aed", "budget_text": "budget_aed",
 }

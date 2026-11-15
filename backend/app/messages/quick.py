@@ -22,7 +22,8 @@ YESNO = {"en": ("Yes", "No"), "ar": ("نعم", "لا")}
 SIDE_CARAT_OPTIONS = tuple(Decimal(x) for x in ("0.01", "0.02", "0.03", "0.05"))  # small side stones, per stone
 
 
-def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None) -> list[dict]:
+def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None,
+                  size_options: list | None = None) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
@@ -30,6 +31,8 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
             yes, no = YESNO[lang]
             out += [{"field": field, "label": yes, "value": "yes" if lang == "en" else "نعم"},
                     {"field": field, "label": no, "value": "no" if lang == "en" else "لا"}]
+        elif field == "size" and size_options:  # undecided between two sizes: one tap for each
+            out += [{"field": field, "label": format_number(Decimal(str(c)), lang), "value": str(c)} for c in size_options]
         elif field == "karat":
             out += [{"field": field, "label": f"{format_number(k, lang)}K" if lang == "en" else f"{format_number(k, lang)}",
                      "value": f"{k}K" if lang == "en" else f"عيار {k}"} for k in KARATS]

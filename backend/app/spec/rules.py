@@ -120,6 +120,20 @@ def has_alternatives(t: str) -> bool:
     return bool(_ALT.search(t))
 
 
+_SIZE_ALT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:or|/|او|to|-)\s*(\d+(?:\.\d+)?)")
+
+
+def extract_size_alternatives(t: str) -> list[Decimal]:
+    """The sizes in "somewhere around 6 or 7" (two or more distinct candidates), or [] when the customer named one or none."""
+    out: list[Decimal] = []
+    for m in _SIZE_ALT.finditer(t):
+        for g in m.groups():
+            n = Decimal(g)
+            if Decimal(1) <= n <= Decimal(40) and n not in out:
+                out.append(n)
+    return out if len(out) >= 2 else []
+
+
 def extract_size(t: str, piece: str | None) -> SizeSpec | None:
     # allow hedge words between the cue and the number ("my size is maybe 7"); two candidates ("6 or 7") are not an answer
     m = re.search(r"(?:\bsize\b|مقاس|قياس)[^\d.]{0,30}?(\d+(?:\.\d+)?)(\s*(?:or|/|او)\s*\d)?", t)

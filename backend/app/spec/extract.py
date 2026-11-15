@@ -281,6 +281,16 @@ def record_stone_count_change(spec: Spec, text: str = "") -> None:
         return
 
 
+def _note_size_candidates(spec: Spec, text: str, asked: list[str]) -> None:
+    if not spec.is_missing("size"):
+        return
+    t = rules.prepare(text)
+    if "size" in asked or re.search(r"\bsize\b|مقاس|قياس", t):
+        alts = rules.extract_size_alternatives(t)
+        if alts:
+            spec.size_candidates = alts
+
+
 def _numbers(text: str) -> list[Decimal]:
     from app.numcheck.check import extract_numbers
     return extract_numbers(text)
@@ -548,4 +558,5 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
                 target.set_field("type", HEDGE_CAP, Source.CUSTOMER_ANSWER.value, True)
     _answer_asked_fields(merged, text, asked or [], events)
     record_stone_count_change(merged, text)
+    _note_size_candidates(merged, text, asked or [])
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

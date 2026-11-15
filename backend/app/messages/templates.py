@@ -31,6 +31,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_colour": "Which gold colour would you like: yellow, white or rose?",
         "ask_size_ring": "What is your ring size?",
         "ask_size_length": "What length would you like, in centimetres?",
+        "ask_size_clarify": "You mentioned more than one size ({size_options}). Which one should we make it?",
         "ask_stone_type": "Which stone is the centre stone: diamond, ruby, sapphire, emerald or something else?",
         "ask_stone_carat": "What size would you like for the {stone}, in carat? Common sizes are {carat_options}.",
         "ask_stone_carat_fit": ("To keep your piece around AED {budget}, a {stone} of about {suggested_carat} carat would fit, "
@@ -75,6 +76,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_colour": "ما لون الذهب الذي تريده: أصفر أو أبيض أو وردي؟",
         "ask_size_ring": "ما مقاس الخاتم؟",
         "ask_size_length": "ما الطول الذي تريده بالسنتيمتر؟",
+        "ask_size_clarify": "ذكرت أكثر من مقاس ({size_options}). أيهما تريد؟",
         "ask_stone_type": "ما نوع الحجر الرئيسي: ألماس أو ياقوت أو سفير أو زمرد أو غير ذلك؟",
         "ask_stone_carat": "ما الحجم الذي تريده بالقيراط بالنسبة إلى {stone}؟ الأحجام الشائعة هي {carat_options}.",
         "ask_stone_carat_fit": ("للبقاء ضمن ميزانيتك البالغة نحو {budget} درهم، يناسبك {stone} بحجم {suggested_carat} قيراط تقريباً، "

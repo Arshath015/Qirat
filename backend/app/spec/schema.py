@@ -136,6 +136,8 @@ class Spec(BaseModel):
     # how many side stones the customer WANTS when that differs from what the photo shows (e.g. 3 instead of the photo's 5);
     # kept apart from the photo reading, like centre_stone_change
     stone_count_change: Attr[int] = Field(default_factory=Attr)
+    # the customer said "6 or 7": neither is chosen for them. Kept so the next question can offer exactly those two.
+    size_candidates: list[Decimal] = Field(default_factory=list)
     reference_images: list[str] = Field(default_factory=list)
     photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
@@ -195,6 +197,8 @@ class Spec(BaseModel):
     def refresh(self, ask_below: float = 0.6, flag_below: float = 0.75) -> "Spec":
         """Recompute flags and overall confidence from the field confidences."""
         self.sync_stones()
+        if self.size.present:
+            self.size_candidates = []
         flags: list[str] = []
         for name in ("piece_type", "karat", "colour", "stones", "size"):
             a: Attr = getattr(self, name)
