@@ -30,6 +30,7 @@ from app.numcheck.format import format_amount, format_number
 from app.pricing.types import LineCode, Quote, QuoteKind
 from app.spec.schema import Spec
 
+UNPRICED_FLAGS = {"photo_side_stones_unpriced", "side_stones_unpriced"}
 NUM_LANG = "en"  # numbers always Western digits in the PDF
 
 LABELS = {
@@ -40,6 +41,8 @@ LABELS = {
         "exact": "This is an exact price for a piece in stock.",
         "estimate": "This is an estimate. The final weight and price are confirmed by our jeweller.",
         "rate_note": "Priced at the gold rate of the day, as logged by the shop.",
+        "unpriced1": "Small stones that are not fully specified (for example a halo seen in your photo) are not included in this price.",
+        "unpriced2": "Our jeweller will confirm their type and size and price them separately.",
         "illus": "Illustration only: not the final piece.",
         "metal": "gold", "making": "Making charge", "stone": "Stones", "vat": "VAT",
         "to": "to", "grams": "g", "rate": "Gold rate", "karat_word": "",
@@ -51,6 +54,8 @@ LABELS = {
         "exact": "هذا سعر نهائي لقطعة متوفرة في المخزون.",
         "estimate": "هذا سعر تقديري. يؤكد الصائغ الوزن والسعر النهائي.",
         "rate_note": "السعر محسوب بسعر الذهب اليومي المسجل لدى المحل.",
+        "unpriced1": "الأحجار الصغيرة غير المحددة بالكامل (مثل الهالة الظاهرة في صورتك) غير مشمولة في هذا السعر.",
+        "unpriced2": "سيؤكد الصائغ نوعها وحجمها ويسعّرها بشكل منفصل.",
         "illus": "الصورة للتوضيح فقط وليست القطعة النهائية.",
         "metal": "ذهب عيار", "making": "أجور الصياغة", "stone": "الأحجار", "vat": "ضريبة القيمة المضافة",
         "to": "إلى", "grams": "جرام", "rate": "سعر الذهب:", "karat_word": "عيار",
@@ -210,6 +215,12 @@ def render_quote_pdf(ctx, row, quote: Quote, lang: str):
     put(amount_tokens(quote.total_low, quote.total_high, lang), amt_x, y, 12, amt_a)
     y -= 12 * mm
     put([ar(L["exact"] if quote.kind is QuoteKind.EXACT else L["estimate"])], edge, y, 9, edge_anchor)
+    if UNPRICED_FLAGS & set(row.flags_json or []):
+        # the console says so; the customer's copy must too: a quote for a piece without its halo, in writing
+        y -= 5 * mm
+        put([ar(L["unpriced1"])], edge, y, 9, edge_anchor)
+        y -= 5 * mm
+        put([ar(L["unpriced2"])], edge, y, 9, edge_anchor)
     y -= 5 * mm
     put([ar(L["rate_note"])], edge, y, 9, edge_anchor, grey=True)
     y -= 5 * mm
