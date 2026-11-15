@@ -103,7 +103,7 @@ class AskOut(BaseModel):
     confidence: float | None = None
 
 
-_ASK_ORDER = ("piece_type", "karat", "size", "stone_type", "stone_carat", "colour")
+_ASK_ORDER = ("piece_type", "karat", "size", "stone_type", "stone_carat", "side_stone_type", "side_stone_carat", "colour")
 _STONE_NAMES = {"en": {"diamond": "diamond", "ruby": "ruby", "sapphire": "sapphire", "emerald": "emerald",
                        "pearl": "pearl", "moissanite": "moissanite"},
                 "ar": {"diamond": "ألماس", "ruby": "ياقوت", "sapphire": "سفير", "emerald": "زمرد", "pearl": "لؤلؤ",
@@ -143,6 +143,14 @@ def _budget_suggestion(ctx: ToolContext, spec: Spec) -> SuggestionOut | None:
                          total_high=sug.quote.total_high)
 
 
+def _is_confirm(spec: Spec, field: str) -> bool:
+    """True when the question is a read-back of a value we already have (it is present but unconfirmed)."""
+    if field == "side_stone_carat":
+        s = spec.side_target(field)
+        return bool(s and s.carat_each is not None)
+    return not spec.is_missing(field)
+
+
 def _confirm_part(field: str, spec: Spec, lang: str) -> tuple[str, dict]:
     """A value the customer gave with a hedge is read back to them to confirm (their own value, formatted by code)."""
     c = _centre(spec)
@@ -161,9 +169,25 @@ def _confirm_part(field: str, spec: Spec, lang: str) -> tuple[str, dict]:
     return "confirm_piece_type", {"piece": T.PIECES[lang].get(spec.piece_type.value, spec.piece_type.value)}
 
 
+def _side(spec: Spec, field: str):
+    return spec.side_target(field)
+
+
 def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -> tuple[str, dict]:
     """(template name, variables) for one question. Numbers here are constants or engine/customer figures."""
-    if field != "budget_aed" and not spec.is_missing(field):
+    if field in ("side_stone_type", "side_stone_carat"):
+        s = _side(spec, field)
+        n = s.count if s else 0
+        if not spec.is_missing(field) and not (field == "side_stone_carat" and s and s.carat_each is None):
+            if field == "side_stone_type":
+                return "confirm_side_stone_type", {"count": n, "stone_name": _STONE_NAMES[lang].get(s.type, s.type)}
+            return "confirm_side_stone_carat", {"count": n, "carat_value": s.carat_each}
+        if field == "side_stone_type":
+            return "ask_side_stone_type", {"count": n}
+        known = s and s.type not in ("", "unknown") and s.p("type").confidence >= 0.75
+        return "ask_side_stone_carat", {"count": n, "stone": _STONE_WORDS[lang].get(s.type, "") if known else
+                                        _STONE_WORDS[lang][""]}
+    if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
         return _confirm_part(field, spec, lang)
     if field == "size":
         return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"), {}
@@ -206,7 +230,7 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     if not chosen:
         return AskOut(questions=[], done=True)
     suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen and inp.spec.is_missing("stone_carat") else None
-    confirming = [f for f in chosen if f != "budget_aed" and not inp.spec.is_missing(f)]
+    confirming = [f for f in chosen if f != "budget_aed" and _is_confirm(inp.spec, f)]
     parts = [_part(f, inp.spec, inp.language, suggestion) for f in chosen]
     if inp.photo_colour:
         parts.insert(0, ("photo_read", {"colour": inp.photo_colour}))
@@ -385,8 +409,8 @@ def price_request_to_quote(ctx: ToolContext, req: PriceRequest) -> tuple[Quote, 
     except MissingInputError:
         # A missing centre-stone carat is a question for the customer; side stones are left out and flagged.
         centre = next((s for s in req.stones if s.role == "center"), None)
-        if centre is None or centre.carat_each is None:
-            raise
+        if centre is not None and centre.carat_each is None:
+            raise  # a missing CENTRE carat is a question for the customer (and is asked before pricing is attempted)
         priced = [s for s in req.stones if s.carat_each is not None]
         if len(priced) == len(req.stones):
             raise

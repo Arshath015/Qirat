@@ -36,6 +36,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_stone_carat_fit": ("To keep your piece around AED {budget}, a {stone} of about {suggested_carat} carat would fit, "
                                 "at an estimated AED {suggested_low} to AED {suggested_high}. Would you like that size, or a different one?"),
         "ask_budget": "Do you have a budget in mind?",
+        "ask_side_stone_type": "What kind of stones would you like for the {count} stones: diamonds, or another stone?",
+        "ask_side_stone_carat": "What size should each of the {count} {stone} be, in carat? Small stones are often a few hundredths of a carat.",
+        "confirm_side_stone_type": "Just to be sure, are the {count} stones {stone_name}, or a different stone?",
+        "confirm_side_stone_carat": "Just to be sure, is each of the {count} stones about {carat_value} carat?",
         "confirm_karat": "Just to be sure, is it {karat_value}K gold?",
         "confirm_size": "Just to be sure, is your size {size_value}?",
         "confirm_stone_carat": "Just to be sure, is the {stone} about {carat_value} carat?",
@@ -72,6 +76,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_stone_carat_fit": ("للبقاء ضمن ميزانيتك البالغة نحو {budget} درهم، يناسبك {stone} بحجم {suggested_carat} قيراط تقريباً، "
                                 "بسعر تقديري من {suggested_low} إلى {suggested_high} درهم. هل يناسبك هذا الحجم أم تفضّل حجماً آخر؟"),
         "ask_budget": "هل لديك ميزانية محددة؟",
+        "ask_side_stone_type": "ما نوع الأحجام الـ{count} التي تريدها: ألماس أم حجر آخر؟",
+        "ask_side_stone_carat": "ما حجم كل واحد من الأحجار الـ{count} ({stone}) بالقيراط؟ الأحجام الصغيرة غالباً أجزاء من مئة من القيراط.",
+        "confirm_side_stone_type": "للتأكد فقط، هل الأحجار الـ{count} من نوع {stone_name} أم حجر آخر؟",
+        "confirm_side_stone_carat": "للتأكد فقط، هل كل حجر من الأحجار الـ{count} نحو {carat_value} قيراط؟",
         "confirm_karat": "للتأكد فقط، هل هو ذهب عيار {karat_value}؟",
         "confirm_size": "للتأكد فقط، هل مقاسك {size_value}؟",
         "confirm_stone_carat": "للتأكد فقط، هل حجم {stone} نحو {carat_value} قيراط؟",

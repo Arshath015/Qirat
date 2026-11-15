@@ -150,6 +150,21 @@ class Spec(BaseModel):
     def centre_stone(self) -> "StoneSpec | None":
         return next((x for x in self.stones.value or [] if x.role == "center"), None)
 
+    def claimed_side_stones(self) -> "list[StoneSpec]":
+        """Side stones the customer (or jeweller) actually mentioned: these are priced, so they must be fully specified.
+        Side stones only the photo shows are listed for the jeweller instead (see photo_stone_note)."""
+        return [x for x in self.stones.value or [] if x.role == "side" and x.claimed]
+
+    def side_target(self, field: str = "side_stone_carat") -> "StoneSpec | None":
+        """The side stone a side-stone question is about: the first one still missing / unsure about that detail."""
+        for x in self.claimed_side_stones():
+            if field == "side_stone_type" and (x.type in ("", "unknown") or x.p("type").confidence < KARAT_ASK_BELOW):
+                return x
+            if field == "side_stone_carat" and x.type not in ("", "unknown", "pearl") and (
+                    x.carat_each is None or x.p("carat").confidence < 0.6):
+                return x
+        return next(iter(self.claimed_side_stones()), None)
+
     def sync_stones(self) -> None:
         """Stamp legacy stones that have no provenance, and set the aggregate ``stones`` attr from the CENTRE stone's weakest
         detail (type, and carat when known), so one weak detail is not hidden behind a strong one."""
@@ -228,6 +243,10 @@ class Spec(BaseModel):
         if field == "stone_carat":
             c = next((x for x in self.stones.value or [] if x.role == "center"), None)
             return c is None or c.carat_each is None
+        if field == "side_stone_type":
+            return not any(x.type not in ("", "unknown") for x in self.claimed_side_stones())
+        if field == "side_stone_carat":
+            return any(x.carat_each is None for x in self.claimed_side_stones())
         if field == "stone_type":  # "unknown" is the model saying it cannot tell: that is no answer
             return not any(x.role == "center" and x.type not in ("", "unknown") for x in self.stones.value or [])
         return not getattr(self, field).present
@@ -256,4 +275,13 @@ class Spec(BaseModel):
             # A stone without a carat weight cannot be priced per carat (pearls are priced per piece); a hedged one is re-asked.
             if centre.type != "pearl" and (centre.carat_each is None or centre.p("carat").confidence < ask_below):
                 out.append("stone_carat")
+        # ANY stone that is priced needs its type and weight settled first (F3.3: a case with only side stones was priced
+        # without asking and failed with "Carat weight needed to price diamond x3")
+        side_type_open = any(x.type in ("", "unknown") or x.p("type").confidence < max(ask_below, KARAT_ASK_BELOW)
+                             for x in self.claimed_side_stones())
+        if side_type_open:
+            out.append("side_stone_type")
+        if any(x.type not in ("", "unknown", "pearl") and (x.carat_each is None or x.p("carat").confidence < ask_below)
+               for x in self.claimed_side_stones()):
+            out.append("side_stone_carat")
         return list(dict.fromkeys(out))

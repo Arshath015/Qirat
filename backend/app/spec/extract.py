@@ -310,7 +310,8 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
     from the clause that holds it, hedged or not. Only fills what is still missing or still unconfirmed."""
     piece = spec.piece_type.value
     clauses = hedge.clause_flags(text, soft=True)
-    todo = [f for f in asked if f not in ("budget_aed", "stone_type") and (spec.is_missing(f) or _is_hedged(spec, f))]
+    todo = [f for f in asked if f not in ("budget_aed", "stone_type", "side_stone_type")
+            and (spec.is_missing(f) or _is_hedged(spec, f))]
     # a stone size volunteered with a carat word ("0.5 carat") is read even when another question was open; this is
     # only ever the cued (strict) reading, never a bare number
     volunteered = ("stone_carat" not in todo and spec.centre_stone() is not None and spec.is_missing("stone_carat"))
@@ -318,8 +319,8 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
 
     def apply(f: str, v, clause_hedged: bool) -> None:
         conf = HEDGE_CAP if clause_hedged else CONF_ANSWER
-        if f == "stone_carat":
-            centre = spec.centre_stone()
+        if f in ("stone_carat", "side_stone_carat"):
+            centre = _target(spec, f)
             if centre is None:
                 return
             centre.carat_each = v
@@ -352,7 +353,7 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
                     apply("stone_carat", v, h)
                     break
     # pass 2: a bare number ("18 I think?") is only an answer when exactly one numeric question is still open
-    numeric = [f for f in remaining if f in ("karat", "size", "stone_carat")]
+    numeric = [f for f in remaining if f in ("karat", "size", "stone_carat", "side_stone_carat")]
     if len(numeric) == 1:
         f = numeric[0]
         for i, (clause, h) in enumerate(clauses):
@@ -364,10 +365,29 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
                 break
 
 
+def _take_side_type_answer(new: Spec, existing: Spec | None, asked: list[str]) -> str | None:
+    """While the side stones' TYPE is the open question, a stone word in the reply answers it. Rules would read that word as
+    a brand-new centre stone; drop that phantom (no carat, nothing else) so the request keeps its real shape."""
+    if "side_stone_type" not in asked or existing is None or existing.centre_stone() is not None:
+        return None
+    phantom = new.centre_stone()
+    if phantom is None or phantom.carat_each is not None:
+        return None
+    new.stones.value = [s for s in new.stones.value if s is not phantom]
+    if not new.stones.value:
+        new.stones.value, new.stones.confidence, new.stones.source = None, 0.0, None
+    return phantom.type
+
+
+def _target(spec: Spec, field: str) -> StoneSpec | None:
+    """The stone a stone question is about: the centre stone, or the side stone still being specified."""
+    return spec.side_target(field) if field.startswith("side_") else spec.centre_stone()
+
+
 def _is_hedged(spec: Spec, field: str) -> bool:
-    if field in ("stone_carat", "stone_type"):
-        c = spec.centre_stone()
-        return bool(c and c.p("carat" if field == "stone_carat" else "type").hedged)
+    if field in ("stone_carat", "stone_type", "side_stone_carat", "side_stone_type"):
+        c = _target(spec, field)
+        return bool(c and c.p("carat" if field.endswith("carat") else "type").hedged)
     return getattr(spec, field).hedged
 
 
@@ -382,10 +402,10 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     if confirm_fields:  # a plain "yes" to "is it 18K?": the customer confirmed what we already had
         base = existing.model_copy(deep=True) if existing else Spec()
         for f in confirm_fields:
-            if f in ("stone_carat", "stone_type"):
-                c = base.centre_stone()
+            if f in ("stone_carat", "stone_type", "side_stone_carat", "side_stone_type"):
+                c = _target(base, f)
                 if c is not None:
-                    c.set_field("carat" if f == "stone_carat" else "type", CONF_ANSWER, Source.CUSTOMER_ANSWER.value, False)
+                    c.set_field("carat" if f.endswith("carat") else "type", CONF_ANSWER, Source.CUSTOMER_ANSWER.value, False)
                 continue
             attr = getattr(base, f, None)
             if attr is not None and attr.present:
@@ -399,6 +419,21 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
         v = rules.parse_answer(answering_field, text, piece)
         if v is None:
             events.append(f"could not parse an answer for {answering_field!r}")
+        if answering_field in ("side_stone_carat", "side_stone_type"):
+            base = existing.model_copy(deep=True) if existing else Spec()
+            target = _target(base, answering_field)
+            if v is not None and target is not None:
+                if answering_field == "side_stone_carat":
+                    target.carat_each = v
+                    target.set_field("carat", CONF_ANSWER, Source.CUSTOMER_ANSWER.value)
+                    _cap_stone_field(target, "carat", text)
+                else:
+                    target.type = v
+                    target.set_field("type", CONF_ANSWER, Source.CUSTOMER_ANSWER.value)
+                    _cap_stone_field(target, "type", text)
+            base.version += 1
+            base.language = language
+            return ExtractionResult(spec=refresh(base), method=Method.RULES_ONLY, events=events)
         if answering_field in ("stone_carat", "stone_type"):
             # An answer about ONE detail of the CENTRE stone updates that detail only: the other stones and the other
             # details of this stone keep their own value and confidence.
@@ -463,8 +498,16 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
             method = Method.DEGRADED_TO_RULES
             events.append("LLM unavailable; used deterministic rules only")
 
+    side_type_answer = _take_side_type_answer(spec, existing, asked or [])
     add_photo_side_stones(spec)
-    hedge.apply_hedges(spec, text, asked)  # "18 I think?" is stated, but not firm: cap it below every ask threshold
+    hedge.apply_hedges(spec, text, asked)
     merged = merge(existing, spec)
+    if side_type_answer:  # "diamonds", said in answer to "what kind of stones?": it types the side stones, nothing else
+        target = merged.side_target("side_stone_type")
+        if target is not None:
+            target.type = side_type_answer
+            target.set_field("type", CONF_ANSWER, Source.CUSTOMER_ANSWER.value, hedge.message_hedged(text))
+            if hedge.message_hedged(text):
+                target.set_field("type", HEDGE_CAP, Source.CUSTOMER_ANSWER.value, True)
     _answer_asked_fields(merged, text, asked or [], events)
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

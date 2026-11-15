@@ -21,6 +21,7 @@ MEANINGS = {
     "carat_options": "common centre-stone sizes in carat, as a ready-made phrase",
     "stone": "how to refer to the stone: a type word only once the customer confirmed it, otherwise 'centre stone'",
     "stone_name": "the stone type being checked with the customer (a word)",
+    "count": "how many stones (a number)",
     "colour": "the metal colour (a word)",
     "karat_value": "the karat the customer mentioned (to confirm)",
     "size_value": "the size the customer mentioned (to confirm)",

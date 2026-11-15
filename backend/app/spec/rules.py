@@ -77,24 +77,38 @@ def _num(s: str) -> Decimal | None:
         return None
 
 
+_COUNT = r"(" + r"\d+|" + "|".join(NUMBER_WORDS) + r")"
+_SIDE_EN = re.compile(_COUNT + r"\s+(?:small\s+|tiny\s+)?(?:(?:side|accent)\s+)?(?:stones?|diamonds?|gems?|rubies|sapphires?|emeralds?|pearls?)")
+_SIDE_AR = re.compile(r"(\d+)\s*(?:فصوص|فص|احجار|حجر)")
+
+
 def extract_stones(t: str) -> list[StoneSpec]:
-    stone = _earliest(t, STONE_KEYWORDS)
-    if stone is None:
-        return []
-    carat: Decimal | None = None
-    for m in re.finditer(r"(\d+(?:\.\d+)?)\s*-?\s*(?:carat|cts?|قيراط)\b(\s*gold|\s*ذهب)?", t):
-        val = _num(m.group(1))
-        if val is None or (m.group(2) and val == val.to_integral() and int(val) in KARATS):  # "18 carat gold" is a karat
-            continue
-        if val == val.to_integral() and int(val) in KARATS and val >= 9 and not re.search(r"stone|diamond|الماس", t[m.end():m.end() + 12]):
-            continue
-        carat = val
-        break
-    stones = [StoneSpec(type=stone, count=1, carat_each=carat, role="center")]
-    m = re.search(r"(\d+|" + "|".join(NUMBER_WORDS) + r")\s+(?:small\s+|tiny\s+)?(?:side|accent)\s+(?:stones?|diamonds?)", t)
+    """The centre stone (with its carat, if said) and/or a group of side stones. A request that only talks about N stones
+    ("3 stones instead of the photo's") has side stones and NO centre stone: none is invented."""
+    side_n, side_span = None, ""
+    m = _SIDE_EN.search(t) or _SIDE_AR.search(t)
     if m:
-        n = int(m.group(1)) if m.group(1).isdigit() else NUMBER_WORDS[m.group(1)]
-        stones.append(StoneSpec(type=stone, count=n, role="side"))
+        raw = m.group(1)
+        n = int(raw) if raw.isdigit() else NUMBER_WORDS[raw]
+        if n >= 2:  # one stone is the centre stone
+            side_n, side_span = n, t[m.start():m.end()]
+            t = (t[:m.start()] + " " + t[m.end():]).strip()
+    stone = _earliest(t, STONE_KEYWORDS)
+    stones: list[StoneSpec] = []
+    if stone is not None:
+        carat: Decimal | None = None
+        for mm in re.finditer(r"(\d+(?:\.\d+)?)\s*-?\s*(?:carat|cts?|قيراط)\b(\s*gold|\s*ذهب)?", t):
+            val = _num(mm.group(1))
+            if val is None or (mm.group(2) and val == val.to_integral() and int(val) in KARATS):  # "18 carat gold" is a karat
+                continue
+            if val == val.to_integral() and int(val) in KARATS and val >= 9 and not re.search(r"stone|diamond|الماس", t[mm.end():mm.end() + 12]):
+                continue
+            carat = val
+            break
+        stones.append(StoneSpec(type=stone, count=1, carat_each=carat, role="center"))
+    if side_n:
+        side_type = _earliest(side_span, STONE_KEYWORDS) or stone or "unknown"
+        stones.append(StoneSpec(type=side_type, count=side_n, role="side"))
     return stones
 
 
@@ -231,9 +245,9 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
         # field that was asked); it is never read into a budget from a size/karat answer, which go through other fields
         v = _num(bare.group(1)) if bare else None
         return v if v is not None and v >= MIN_PLAUSIBLE_BUDGET else None
-    if field == "stone_type":
+    if field in ("stone_type", "side_stone_type"):
         return _earliest(t, STONE_KEYWORDS)
-    if field == "stone_carat":
+    if field in ("stone_carat", "side_stone_carat"):
         if strict and not re.search(r"carat|\bcts?\b|قيراط|half|quarter|نصف|ربع", t):
             return None  # a bare number could be a karat or a size
         return extract_carat_answer(t)

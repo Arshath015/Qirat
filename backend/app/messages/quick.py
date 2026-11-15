@@ -1,6 +1,8 @@
 """Tap-to-answer suggestions shown under the agent's latest question. All options are constants or code-computed figures."""
 from __future__ import annotations
 
+from decimal import Decimal
+
 from app.numcheck.format import format_number
 from app.pricing.suggest import CARAT_OPTIONS_SHORT
 from app.spec.schema import KARATS
@@ -17,6 +19,7 @@ YES = {"en": "Yes, that size", "ar": "نعم، هذا الحجم"}
 
 
 YESNO = {"en": ("Yes", "No"), "ar": ("نعم", "لا")}
+SIDE_CARAT_OPTIONS = tuple(Decimal(x) for x in ("0.01", "0.02", "0.03", "0.05"))  # small side stones, per stone
 
 
 def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None) -> list[dict]:
@@ -34,8 +37,11 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
             out += [{"field": field, "label": label, "value": label} for label in COLOUR[lang].values()]
         elif field == "piece_type":
             out += [{"field": field, "label": label, "value": label} for label in PIECE[lang].values()]
-        elif field == "stone_type":
+        elif field in ("stone_type", "side_stone_type"):
             out += [{"field": field, "label": label, "value": label} for label in STONE[lang].values()]
+        elif field == "side_stone_carat":
+            out += [{"field": field, "label": f"{format_number(c, lang)} ct" if lang == "en" else f"{format_number(c, lang)} قيراط",
+                     "value": f"{c} carat" if lang == "en" else f"{c} قيراط"} for c in SIDE_CARAT_OPTIONS]
         elif field == "stone_carat":
             if suggestion:
                 out.append({"field": field, "label": YES[lang], "value": "yes" if lang == "en" else "نعم"})
