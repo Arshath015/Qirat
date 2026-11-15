@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, customerApi, Json } from "../api";
+import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
 
 const KEY = "qirat.case";
 
@@ -95,6 +96,13 @@ export default function Chat() {
       ) : (
         <form className="composer" onSubmit={submit}>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Your message"
+            onPaste={(e) => {
+              const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
+              if (!f) return;
+              e.preventDefault();
+              const problem = validatePhoto(f);
+              if (problem) setError(problem); else { setError(""); setFile(f); }
+            }}
             placeholder="e.g. Like this, in 18K rose gold, under AED 6,000" />
           {!session && (
             <label className="check">Language / اللغة
@@ -103,7 +111,7 @@ export default function Chat() {
               </select>
             </label>
           )}
-          <input key={fileKey} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Reference photo" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <PhotoDrop key={fileKey} file={file} onChange={setFile} onError={setError} />
           {file && (
             <label className="check">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
