@@ -40,8 +40,9 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
-const LINKS: { to: string; label: string; icon: "clipboard" | "coin"; end?: boolean }[] = [
+const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock"; end?: boolean }[] = [
   { to: "/jeweller", label: "Approvals", icon: "clipboard", end: true },
+  { to: "/jeweller/history", label: "History", icon: "clock" },
   { to: "/jeweller/rates", label: "Gold rate", icon: "coin" },
 ];
 

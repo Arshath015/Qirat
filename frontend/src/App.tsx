@@ -5,6 +5,7 @@ import { ConsoleShell, SignIn } from "./components/Console";
 import { ToastProvider } from "./components/Toast";
 import Approval from "./pages/Approval";
 import Chat from "./pages/Chat";
+import History from "./pages/History";
 import Queue from "./pages/Queue";
 import Rates from "./pages/Rates";
 import Trace from "./pages/Trace";
@@ -19,6 +20,7 @@ function JewellerArea() {
         <Route index element={<Queue />} />
         <Route path="approvals" element={<Queue />} />
         <Route path="quotes/:quoteId" element={<Approval />} />
+        <Route path="history" element={<History />} />
         <Route path="rates" element={<Rates />} />
         <Route path="cases/:caseId/trace" element={<Trace />} />
         <Route path="*" element={<Navigate to="/jeweller" replace />} />

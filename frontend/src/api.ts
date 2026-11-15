@@ -49,6 +49,7 @@ export const customerApi = {
 
 export const jewellerApi = {
   queue() { return request("/api/jeweller/queue", {}, jw()); },
+  history(status?: string) { return request(`/api/jeweller/history${status ? `?status=${status}` : ""}`, {}, jw()); },
   quote(id: string) { return request(`/api/jeweller/quotes/${id}`, {}, jw()); },
   edit(id: string, body: Json) {
     return request(`/api/jeweller/quotes/${id}/edit`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());

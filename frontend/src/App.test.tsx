@@ -22,3 +22,12 @@ describe("jeweller deep links", () => {
     });
   }
 });
+
+describe("History in the console", () => {
+  it("has a History link in the sidebar and a /jeweller/history page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes("/history") ? { counts: {}, items: [] } : { pending: [], needs_attention: [], recent: [] }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    render(<MemoryRouter initialEntries={["/jeweller/history"]}><App /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "History" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /History/ }).length).toBeGreaterThan(0);
+  });
+});

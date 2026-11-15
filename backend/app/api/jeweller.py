@@ -56,6 +56,26 @@ def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
     }
 
 
+HISTORY_STATUSES = ("approved", "sent", "accepted", "rejected", "superseded")
+
+
+@router.get("/history")
+def history(status: str | None = None, limit: int = 200, ctx=CtxDep, who: Jeweller = JewellerDep):
+    """Every quote that has left the approval queue (decided, sent, accepted, rejected or replaced by a newer version), newest
+    first. Pending approvals stay on the Approvals page."""
+    if status is not None and status not in HISTORY_STATUSES:
+        raise HTTPException(422, f"status must be one of {', '.join(HISTORY_STATUSES)}.")
+    base = ctx.session.query(QuoteRow).filter(QuoteRow.status.in_(HISTORY_STATUSES))
+    counts = {s: base.filter(QuoteRow.status == s).count() for s in HISTORY_STATUSES}
+    rows = base.filter(QuoteRow.status == status) if status else base
+    rows = sorted(rows.all(), key=lambda q: q.approved_at or q.created_at, reverse=True)[: max(1, min(limit, 500))]
+    return {"counts": counts, "items": [
+        {"quote_id": q.id, "case_id": q.case_id, "version": q.version, "kind": q.kind, "status": q.status,
+         "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"], "summary": _summary(q.spec_json),
+         "date": (q.approved_at or q.created_at).isoformat(), "created_at": q.created_at.isoformat(),
+         "decided_by": q.approved_by, "rejected_reason": q.rejected_reason, "supersedes": q.supersedes} for q in rows]}
+
+
 def _row(ctx, quote_id: str) -> QuoteRow:
     row = ctx.session.get(QuoteRow, quote_id)
     if row is None:
