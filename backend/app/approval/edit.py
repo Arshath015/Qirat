@@ -15,7 +15,7 @@ from app.db.models import QuoteRow
 from app.planner.loop import load_state, save_state
 from app.spec.schema import CONF_ANSWER, KARATS, COLOURS, PIECE_TYPES, SizeSpec, Source, Spec
 from app.tools.core import ToolContext, next_id
-from app.tools.impl import price_request_to_quote, spec_to_request
+from app.tools.impl import apply_spec_notes, price_request_to_quote, spec_to_request
 from app.pricing.types import PricingError
 
 CUSTOM = "__custom__"
@@ -92,10 +92,11 @@ def edit_quote(ctx: ToolContext, quote_id: str, user: str, edits: QuoteEdits) ->
     now = ctx.now()
     old.status = "superseded"
     version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == old.case_id).count() + 1
+    flags = [*spec.flags, *apply_spec_notes(quote, spec, notes), f"edited_by:{user}"]  # before the quote is serialised
     new = QuoteRow(
         id=next_id(ctx.session, QuoteRow, "Q", now), case_id=old.case_id, version=version, kind=quote.kind.value,
         status="pending_approval", quote_json=quote.model_dump(mode="json"), spec_json=spec.model_dump(mode="json"),
-        request_json=req.model_dump(mode="json"), flags_json=[*spec.flags, *notes, f"edited_by:{user}"],
+        request_json=req.model_dump(mode="json"), flags_json=flags,
         preview_json=old.preview_json, supersedes=old.id, created_at=now)
     ctx.session.add(new)
     state.spec, state.quote_id, state.quote_status = spec, new.id, "pending_approval"

@@ -87,7 +87,6 @@ def hedged_tokens(text: str, tokens: list[str], soft: bool = True) -> bool | Non
 
 
 # ---------------------------------------------------------------------------- applying hedges to a spec
-_ASKED_FIELD = {"stone_carat": "stones", "stone_type": "stones"}
 _CARAT_WORDS = {"0.5": [r"half", r"1/2", "نصف"], "0.25": [r"quarter", r"1/4", "ربع"], "0.75": [r"three quarters?", "ثلاثه ارباع"]}
 
 
@@ -135,18 +134,28 @@ def apply_hedges(spec, text: str, asked: list[str] | None = None) -> None:
     from .schema import HEDGE_CAP, Source
     if not message_hedged(text):
         return
-    asked_fields = {_ASKED_FIELD.get(f, f) for f in (asked or [])}
-    for name in ("karat", "size", "colour", "piece_type", "budget_aed", "stones"):
+    asked_fields = set(asked or [])
+    for name in ("karat", "size", "colour", "piece_type", "budget_aed"):
         a = getattr(spec, name)
         if not a.present or a.source not in (Source.TEXT, Source.CUSTOMER_ANSWER):
             continue
         soft = name != "budget_aed"
         h = hedged_tokens(text, tokens_for(name, a.value), soft=soft)
-        if name == "stones":  # a hedged stone SIZE hedges the stones even if the stone is named in a firm clause
-            ch = hedged_tokens(text, carat_tokens(a.value), soft=soft)
-            h = True if ch else h
         if h is None and name in asked_fields:  # an answer to the question we just asked, worded without quoting the value
             h = message_hedged(text, soft=soft)
         if h:
             a.confidence = min(a.confidence, HEDGE_CAP)
             a.hedged = True
+    # stones: the centre stone's TYPE and CARAT are hedged separately ("diamond, maybe 0.5 carat" hedges only the carat)
+    centre = spec.centre_stone()
+    if centre is not None:
+        for field, toks, asked_name in (("type", tokens_for("stones", spec.stones.value), "stone_type"),
+                                        ("carat", carat_tokens(spec.stones.value), "stone_carat")):
+            p = centre.p(field)
+            if p.source not in (Source.TEXT.value, Source.CUSTOMER_ANSWER.value):
+                continue
+            h = hedged_tokens(text, toks, soft=True)
+            if h is None and asked_name in (asked or []):
+                h = message_hedged(text)
+            if h:
+                centre.set_field(field, min(p.confidence, HEDGE_CAP), p.source, True)

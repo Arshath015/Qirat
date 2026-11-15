@@ -50,6 +50,24 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
             "quick_replies": quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", [])), "messages": conversation(ctx, case.id)}
 
 
+def stone_rows(spec: Spec, flag_below: float) -> list[dict]:
+    """One row per stone entry, so the photo's side stones and the customer's centre stone are never blended into one line."""
+    rows = []
+    for s in spec.stones.value or []:
+        fields = ["type"] + (["carat"] if s.carat_each is not None else []) + (["count"] if s.role == "side" else [])
+        provs = [s.p(f) for f in fields]
+        low = min(provs, key=lambda p: p.confidence)
+        what = "unknown stones" if s.type in ("", "unknown") else s.type
+        text = f"{s.count} x {what}" if s.role == "side" else what
+        if s.carat_each is not None:
+            text += f", {s.carat_each} ct" + (" each" if s.role == "side" else "")
+        sources = sorted({p.source for p in provs if p.source})
+        rows.append({"field": "centre_stone" if s.role == "center" else "side_stones", "value": text,
+                     "confidence": low.confidence, "source": ", ".join(sources) or None,
+                     "flagged": low.confidence < flag_below or not s.claimed and s.role == "side"})
+    return rows
+
+
 def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
     """Flat rows for the approval screen: value, confidence, source, and whether it needs a closer look."""
     def show(name, a):
@@ -65,6 +83,9 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
     rows = []
     for name in ("piece_type", "metal", "karat", "colour", "stones", "centre_stone_change", "size", "engraving", "budget_aed",
                  "style_notes"):
+        if name == "stones":
+            rows += stone_rows(spec, flag_below)
+            continue
         a = getattr(spec, name)
         rows.append({"field": name, "value": show(name, a), "confidence": a.confidence,
                      "source": a.source.value if a.source else None,

@@ -337,9 +337,29 @@ def spec_to_request(spec: Spec, sku: str | None, confirmed_weight_g, making_over
         size_class = "small" if n <= 16 else "medium" if n <= 19 else "large"
     stones = []
     for s in spec.stones.value or []:
-        stones.append(StoneRequest(type=s.type, quality=s.quality, count=s.count, carat_each=s.carat_each))
+        if s.type in ("", "unknown") or (s.role == "side" and not s.claimed):
+            continue  # seen only in the photo: listed for the jeweller (see photo_stone_note), never priced on a guess
+        stones.append(StoneRequest(type=s.type, quality=s.quality, count=s.count, carat_each=s.carat_each, role=s.role))
     return PriceRequest(sku=sku, karat=spec.karat.value, piece_type=spec.piece_type.value, size_class=size_class,
                         stones=stones, confirmed_weight_g=confirmed_weight_g, making_override_aed=making_override_aed)
+
+
+def photo_stone_note(spec: Spec) -> tuple[list[str], str | None]:
+    """Stones that only the photo shows (halo, pave, channel...) are not in the price. Returns (flags, assumption text)."""
+    n = sum(s.count for s in spec.stones.value or [] if s.role == "side" and not s.claimed)
+    if not n:
+        return [], None
+    return (["photo_side_stones_unpriced"],
+            f"About {n} small stones visible in the reference photo are NOT included in this price; the jeweller confirms "
+            "their type and size and prices them.")
+
+
+def apply_spec_notes(quote: Quote, spec: Spec, notes: list[str]) -> list[str]:
+    """Record on the quote what was left out of the price, and return the flags to store with it."""
+    flags, assumption = photo_stone_note(spec)
+    if assumption and assumption not in quote.assumptions:
+        quote.assumptions.append(assumption)
+    return [*notes, *flags]
 
 
 def price_request_to_quote(ctx: ToolContext, req: PriceRequest) -> tuple[Quote, list[str]]:
@@ -352,7 +372,8 @@ def price_request_to_quote(ctx: ToolContext, req: PriceRequest) -> tuple[Quote, 
                          currency=ctx.settings.currency, max_rate_age=_max_age(ctx))
     except MissingInputError:
         # A missing centre-stone carat is a question for the customer; side stones are left out and flagged.
-        if not req.stones or req.stones[0].carat_each is None:
+        centre = next((s for s in req.stones if s.role == "center"), None)
+        if centre is None or centre.carat_each is None:
             raise
         priced = [s for s in req.stones if s.carat_each is not None]
         if len(priced) == len(req.stones):
@@ -385,7 +406,7 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
         old.status = "superseded"
     version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id).count() + 1
     qid = next_id(ctx.session, QuoteRow, "Q", now)
-    flags = [*inp.spec.flags, *notes]
+    flags = [*inp.spec.flags, *apply_spec_notes(quote, inp.spec, notes)]
     budget = inp.spec.budget_aed.value if inp.spec.budget_aed.present else None
     if budget is not None:  # the customer's own number, compared in code; the jeweller decides what to do
         if quote.total_low > budget:

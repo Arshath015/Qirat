@@ -17,7 +17,8 @@ from app.numcheck.check import check_text
 from app.planner.loop import load_state, save_state
 from app.pricing.types import PriceRequest, PricingError, Quote
 from app.tools.core import ToolContext, next_id
-from app.tools.impl import latest_rates, price_request_to_quote
+from app.spec.schema import Spec
+from app.tools.impl import apply_spec_notes, latest_rates, price_request_to_quote
 
 
 def move_pct(baseline: Decimal, current: Decimal) -> Decimal:
@@ -46,6 +47,7 @@ def check_rate_watches(ctx: ToolContext) -> list[dict]:
         now = ctx.now()
         old.status = "superseded"
         version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == old.case_id).count() + 1
+        notes = apply_spec_notes(quote, Spec.model_validate(old.spec_json), notes) if old.spec_json else notes
         new = QuoteRow(
             id=next_id(ctx.session, QuoteRow, "Q", now), case_id=old.case_id, version=version, kind=quote.kind.value,
             status="pending_approval", quote_json=quote.model_dump(mode="json"), spec_json=old.spec_json,

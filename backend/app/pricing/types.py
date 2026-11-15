@@ -91,6 +91,7 @@ class GoldRateRow(BaseModel):
 
 
 class StoneRequest(BaseModel):
+    role: str = "center"  # center | side: only a missing CENTRE carat blocks pricing; a side stone without one is left out
     type: str
     quality: str | None = None
     count: int = 1

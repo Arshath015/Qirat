@@ -142,7 +142,7 @@ def _from_rules(text: str) -> Spec:
         if r[name] is not None:
             _set(getattr(spec, name), r[name], CONF_STATED, Source.TEXT)
     if r["stones"]:
-        _set(spec.stones, r["stones"], CONF_STATED, Source.TEXT)
+        _set_stones(spec, r["stones"], CONF_STATED, Source.TEXT)
     if r["size"]:
         _set(spec.size, r["size"], CONF_STATED, Source.TEXT)
     if r["karat"] and spec.metal.value is None:
@@ -166,13 +166,83 @@ def _fill_from_llm(spec: Spec, raw: RawSpec, text: str, has_image: bool) -> None
     if raw.budget_aed is not None and not spec.budget_aed.present:
         stated = any(raw.budget_aed == n for n in _numbers(text))
         _set(spec.budget_aed, raw.budget_aed, CONF_STATED if stated else CONF_INFERRED, Source.TEXT)
-    if raw.stones and not spec.stones.present:
-        stones = [StoneSpec(**s.model_dump()) for s in raw.stones]
-        _set(spec.stones, stones, *conf_for(stones[0].type))
+    if raw.stones:  # per role: what the text already gave wins, the model only adds a role that is still missing
+        have = {s.role for s in spec.stones.value or []}
+        add = [StoneSpec(**s.model_dump()) for s in raw.stones if s.role not in have]
+        if add:
+            conf, src = conf_for(add[0].type)
+            for s in add:
+                s.stamp(conf, src.value)
+            _set_stones(spec, [*(spec.stones.value or []), *add], spec.stones.confidence or conf,
+                        spec.stones.source or src, stamp=False)
     if raw.engraving and not spec.engraving.present:
         _set(spec.engraving, raw.engraving, *conf_for(raw.engraving))
     if raw.style_notes and not spec.style_notes.present:
         _set(spec.style_notes, raw.style_notes, CONF_INFERRED, Source.TEXT)
+
+
+def _set_stones(spec: Spec, stones: list[StoneSpec], conf: float, source: Source, stamp: bool = True) -> None:
+    if stamp:
+        for s in stones:
+            s.stamp(conf, source.value)
+    _set(spec.stones, stones, conf, source)
+
+
+def merge_stones(old: Attr, new: Attr) -> Attr:
+    """Combine stones detail by detail. A newer reading replaces a detail only if it is at least as confident, and a
+    customer's answer about the centre stone never removes the other stones (halo, pave, side stones from the photo)."""
+    if not new.present:
+        return old
+    if not old.present:
+        return new
+    out = old.model_copy(deep=True)
+    stones: list[StoneSpec] = out.value
+    for ns in new.value:
+        target = next((s for s in stones if s.role == ns.role), None)
+        if target is None:
+            stones.append(ns.model_copy(deep=True))
+            continue
+        for f, val in (("type", ns.type if ns.type not in ("", "unknown") else None), ("count", ns.count),
+                       ("carat", ns.carat_each)):
+            if val is None:
+                continue
+            if f == "type":
+                cur = target.type if target.type not in ("", "unknown") else None
+            elif f == "count":
+                cur = target.count if "count" in target.prov else None
+            else:
+                cur = target.carat_each
+            if cur is None or ns.p(f).confidence >= target.p(f).confidence:
+                if f == "type":
+                    target.type = val
+                elif f == "count":
+                    target.count = val
+                else:
+                    target.carat_each = val
+                target.prov[f] = ns.p(f) if f in ns.prov else target.p(f)
+        for f in ("quality", "shape", "setting"):
+            if getattr(target, f) is None and getattr(ns, f) is not None:
+                setattr(target, f, getattr(ns, f))
+    out.confidence, out.source = min(old.confidence, new.confidence), new.source or old.source
+    return out
+
+
+def add_photo_side_stones(spec: Spec) -> None:
+    """The photo shows N small stones (halo, pave, channel...). Keep them as their own side-stone entry at low confidence,
+    type unknown, so they are neither lost nor priced until someone confirms them."""
+    ph = spec.photo
+    if not (ph and ph.available and ph.visible_stones):
+        return
+    stones = list(spec.stones.value or [])
+    if any(s.role == "side" for s in stones):
+        return
+    side = StoneSpec(type="unknown", count=ph.visible_stones, role="side")
+    side.set_field("count", 0.4, Source.PHOTO.value)
+    stones.append(side)
+    if spec.stones.present:
+        spec.stones.value = stones
+    else:
+        _set(spec.stones, stones, 0.4, Source.PHOTO)
 
 
 def _numbers(text: str) -> list[Decimal]:
@@ -207,12 +277,20 @@ def merge(old: Spec | None, new: Spec) -> Spec:
         o: Attr = getattr(out, name)
         if name == "style_notes" and o.present:
             continue  # a short reply must not overwrite the original brief
-        if n.present and (not o.present or n.confidence >= o.confidence):
+        if name == "stones":
+            out.stones = merge_stones(o, n)
+        elif n.present and (not o.present or n.confidence >= o.confidence):
             setattr(out, name, n)
     out.reference_images = list(dict.fromkeys([*out.reference_images, *new.reference_images]))
     out.photo = new.photo or out.photo
     out.version = old.version + 1
     return out
+
+
+def _cap_stone_field(stone: StoneSpec, field: str, text: str) -> None:
+    if hedge.message_hedged(text):
+        p = stone.p(field)
+        stone.set_field(field, min(p.confidence, HEDGE_CAP), p.source or Source.CUSTOMER_ANSWER.value, True)
 
 
 def _cap_if_hedged(attr: Attr, text: str, soft: bool = True) -> None:
@@ -230,16 +308,17 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
     used: set[int] = set()  # a clause that answered one question cannot answer another
 
     def apply(f: str, v, clause_hedged: bool) -> None:
-        attr = spec.stones if f == "stone_carat" else getattr(spec, f)
+        conf = HEDGE_CAP if clause_hedged else CONF_ANSWER
         if f == "stone_carat":
-            centre = next((s for s in spec.stones.value or [] if s.role == "center"), None)
+            centre = spec.centre_stone()
             if centre is None:
                 return
             centre.carat_each = v
+            centre.set_field("carat", conf, Source.CUSTOMER_ANSWER.value, clause_hedged)
         else:
+            attr = getattr(spec, f)
             attr.value = v
-        attr.confidence, attr.source = (HEDGE_CAP if clause_hedged else CONF_ANSWER), Source.CUSTOMER_ANSWER
-        attr.hedged = clause_hedged
+            attr.confidence, attr.source, attr.hedged = conf, Source.CUSTOMER_ANSWER, clause_hedged
         events.append(f"read {f} from the reply")
 
     # pass 1: values with a cue ("size is maybe 7", "18k"): safe to assign even when several questions are open
@@ -269,7 +348,10 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
 
 
 def _is_hedged(spec: Spec, field: str) -> bool:
-    return (spec.stones if field in ("stone_carat", "stone_type") else getattr(spec, field)).hedged
+    if field in ("stone_carat", "stone_type"):
+        c = spec.centre_stone()
+        return bool(c and c.p("carat" if field == "stone_carat" else "type").hedged)
+    return getattr(spec, field).hedged
 
 
 def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: bytes | None = None,
@@ -283,9 +365,14 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     if confirm_fields:  # a plain "yes" to "is it 18K?": the customer confirmed what we already had
         base = existing.model_copy(deep=True) if existing else Spec()
         for f in confirm_fields:
-            for attr in (base.stones,) if f in ("stone_carat", "stone_type") else (getattr(base, f, None),):
-                if attr is not None and attr.present:
-                    attr.confidence, attr.source, attr.hedged = CONF_ANSWER, Source.CUSTOMER_ANSWER, False
+            if f in ("stone_carat", "stone_type"):
+                c = base.centre_stone()
+                if c is not None:
+                    c.set_field("carat" if f == "stone_carat" else "type", CONF_ANSWER, Source.CUSTOMER_ANSWER.value, False)
+                continue
+            attr = getattr(base, f, None)
+            if attr is not None and attr.present:
+                attr.confidence, attr.source, attr.hedged = CONF_ANSWER, Source.CUSTOMER_ANSWER, False
         base.version += 1
         base.language = language
         return ExtractionResult(spec=refresh(base), method=Method.RULES_ONLY, events=events)
@@ -296,19 +383,23 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
         if v is None:
             events.append(f"could not parse an answer for {answering_field!r}")
         if answering_field in ("stone_carat", "stone_type"):
+            # An answer about ONE detail of the CENTRE stone updates that detail only: the other stones and the other
+            # details of this stone keep their own value and confidence.
             base = existing.model_copy(deep=True) if existing else Spec()
-            if v is not None and answering_field == "stone_carat" and base.stones.present:
-                for s in base.stones.value:
-                    if s.role == "center":
-                        s.carat_each = v
-                _set(base.stones, base.stones.value, CONF_ANSWER, Source.CUSTOMER_ANSWER)
-                _cap_if_hedged(base.stones, text)
+            base.sync_stones()
+            centre = base.centre_stone()
+            if v is not None and answering_field == "stone_carat" and centre is not None:
+                centre.carat_each = v
+                centre.set_field("carat", CONF_ANSWER, Source.CUSTOMER_ANSWER.value)
+                _cap_stone_field(centre, "carat", text)
             if v is not None and answering_field == "stone_type":
-                stones = [s for s in (base.stones.value or []) if s.role != "center"]
-                carat = next((s.carat_each for s in (base.stones.value or []) if s.role == "center"), None)
-                _set(base.stones, [StoneSpec(type=v, role="center", carat_each=carat), *stones], CONF_ANSWER,
-                     Source.CUSTOMER_ANSWER)
-                _cap_if_hedged(base.stones, text)
+                if centre is None:
+                    centre = StoneSpec(type=v, role="center")
+                    base.stones.value = [centre, *(base.stones.value or [])]
+                    base.stones.source = Source.CUSTOMER_ANSWER
+                centre.type = v
+                centre.set_field("type", CONF_ANSWER, Source.CUSTOMER_ANSWER.value)
+                _cap_stone_field(centre, "type", text)
             base.version += 1
             base.language = language
             return ExtractionResult(spec=refresh(base), method=Method.RULES_ONLY, events=events)
@@ -353,6 +444,7 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
             method = Method.DEGRADED_TO_RULES
             events.append("LLM unavailable; used deterministic rules only")
 
+    add_photo_side_stones(spec)
     hedge.apply_hedges(spec, text, asked)  # "18 I think?" is stated, but not firm: cap it below every ask threshold
     merged = merge(existing, spec)
     _answer_asked_fields(merged, text, asked or [], events)

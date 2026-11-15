@@ -44,6 +44,7 @@ class Source(str, Enum):
     PHOTO = "photo"
     TEXT = "text"
     CUSTOMER_ANSWER = "customer_answer"
+    CUSTOMER_MODIFICATION = "customer_modification"  # what the customer WANTS changed, as opposed to what the photo shows
     JEWELLER_EDIT = "jeweller_edit"
     DEFAULT = "default"
 
@@ -59,6 +60,14 @@ class Attr(BaseModel, Generic[T]):
         return self.value is not None
 
 
+class Prov(BaseModel):
+    """Where one detail of one stone came from, and how sure we are."""
+
+    confidence: float = 0.0
+    source: str | None = None  # a Source value
+    hedged: bool = False
+
+
 class StoneSpec(BaseModel):
     type: str
     count: int = 1
@@ -67,6 +76,29 @@ class StoneSpec(BaseModel):
     shape: str | None = None
     setting: str | None = None
     role: str = "center"  # center | side
+    # Per-field provenance ("type", "count", "carat"). A customer's answer about ONE detail of ONE stone only ever
+    # touches that entry, so it cannot confirm anything else the agent or the photo had guessed.
+    prov: dict[str, Prov] = Field(default_factory=dict)
+
+    def p(self, field: str) -> Prov:
+        return self.prov.get(field) or Prov()
+
+    def set_field(self, field: str, confidence: float, source: str, hedged: bool = False) -> None:
+        self.prov[field] = Prov(confidence=confidence, source=source, hedged=hedged)
+
+    def stamp(self, confidence: float, source: str) -> None:
+        """Give every detail that has a value the same provenance (used when a stone is first read)."""
+        for f in ("type", "count", "carat"):
+            if f == "carat" and self.carat_each is None:
+                continue
+            if f == "type" and self.type in ("", "unknown"):
+                continue
+            self.prov[f] = Prov(confidence=confidence, source=source)
+
+    @property
+    def claimed(self) -> bool:
+        """True if the customer (or the jeweller) said something about this stone. A stone only seen in a photo is not."""
+        return any(p.source not in (None, "photo") for p in self.prov.values())
 
 
 class SizeSpec(BaseModel):
@@ -98,8 +130,30 @@ class Spec(BaseModel):
     flags: list[str] = Field(default_factory=list)
     overall_confidence: float = 0.0
 
+    def centre_stone(self) -> "StoneSpec | None":
+        return next((x for x in self.stones.value or [] if x.role == "center"), None)
+
+    def sync_stones(self) -> None:
+        """Stamp legacy stones that have no provenance, and set the aggregate ``stones`` attr from the CENTRE stone's weakest
+        detail (type, and carat when known), so one weak detail is not hidden behind a strong one."""
+        stones = self.stones.value or []
+        for s in stones:
+            if not s.prov:
+                s.stamp(self.stones.confidence or CONF_STATED, self.stones.source.value if self.stones.source else "text")
+        if not stones:
+            return
+        centre = self.centre_stone() or stones[0]
+        fields = ["type"] + (["carat"] if centre.carat_each is not None and centre.type != "pearl" else [])
+        provs = [centre.p(f) for f in fields]
+        low = min(provs, key=lambda x: x.confidence)
+        self.stones.confidence = low.confidence
+        self.stones.hedged = any(x.hedged for x in provs)
+        if low.source:
+            self.stones.source = Source(low.source)
+
     def refresh(self, ask_below: float = 0.6, flag_below: float = 0.75) -> "Spec":
         """Recompute flags and overall confidence from the field confidences."""
+        self.sync_stones()
         flags: list[str] = []
         for name in ("piece_type", "karat", "colour", "stones", "size"):
             a: Attr = getattr(self, name)
@@ -119,6 +173,8 @@ class Spec(BaseModel):
         if self.photo and self.photo.available:
             if self.photo.visible_stones and not self.stones.present:
                 flags.append("photo:stones_visible")  # the photo shows stones the customer did not mention
+            if any(s.role == "side" and not s.claimed for s in self.stones.value or []):
+                flags.append("photo:side_stones_unconfirmed")  # seen in the photo, never confirmed or priced
             if self.photo.warnings:
                 flags.append("photo:low_quality")
         self.flags = flags
@@ -167,15 +223,16 @@ class Spec(BaseModel):
             floor = max(ask_below, KARAT_ASK_BELOW) if name == "karat" else ask_below
             if not a.present or a.confidence < floor:
                 out.append(name)
+        centre = self.centre_stone()
         # "make the centre stone smaller" implies a centre stone: we need to know which one before we can size or price it.
-        if self.centre_stone_change.present and not (self.stones.present and any(x.role == "center" for x in self.stones.value)):
+        if self.centre_stone_change.present and centre is None:
             out.append("stone_type")
-        # A hedged stone detail ("maybe half a carat?") is asked again as a confirmation.
-        centre = next((x for x in self.stones.value or [] if x.role == "center"), None)
-        if self.stones.present and self.stones.hedged and centre is not None:
-            out.append("stone_carat" if centre.carat_each is not None else "stone_type")
-        # A stone without a carat weight cannot be priced per carat (pearls are priced per piece).
-        if self.stones.present and any(x.carat_each is None and x.type != "pearl" for x in self.stones.value
-                                       if x.role == "center"):
-            out.append("stone_carat")
-        return out
+        if centre is not None:
+            # a stone TYPE that only the photo or the model suggested is price-driving and easy to get wrong (ruby, pink
+            # sapphire, spinel...): it is asked as its own question, never accepted because something else was confirmed
+            if centre.p("type").confidence < ask_below:
+                out.append("stone_type")
+            # A stone without a carat weight cannot be priced per carat (pearls are priced per piece); a hedged one is re-asked.
+            if centre.type != "pearl" and (centre.carat_each is None or centre.p("carat").confidence < ask_below):
+                out.append("stone_carat")
+        return list(dict.fromkeys(out))

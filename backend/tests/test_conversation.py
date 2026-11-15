@@ -203,7 +203,7 @@ def test_budget_conversation_end_to_end_with_a_suggestion_and_a_yes(ctx, db):
     st = customer_reply(ctx, st.case_id, "yes")
     assert st.waiting == "jeweller" and st.quote_status == "pending_approval"
     centre = st.spec.stones.value[0]
-    assert centre.carat_each == suggested and st.spec.stones.source.value == "customer_answer"
+    assert centre.carat_each == suggested and centre.p("carat").source == "customer_answer"  # the carat only
 
 
 def test_yes_is_understood_without_the_llm_too(ctx, db):
@@ -219,7 +219,7 @@ def test_a_different_size_overrides_the_suggestion(ctx, db):
     st = start_case(ctx, "18K rose gold ring size 12 with a diamond, centre stone smaller, budget around AED 5,000")
     st = customer_reply(ctx, st.case_id, "no, 0.2 carat please")
     assert st.waiting == "jeweller"
-    assert st.spec.stones.value[0].carat_each == D("0.2") and st.spec.stones.confidence == 1.0
+    assert st.spec.stones.value[0].carat_each == D("0.2") and st.spec.stones.value[0].p("carat").confidence == 1.0
 
 
 def test_the_model_cannot_put_a_number_in_front_of_the_customer(ctx, db):

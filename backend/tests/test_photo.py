@@ -62,7 +62,7 @@ def test_a_photo_colour_is_used_only_when_the_customer_gave_none():
 
 def test_photo_stones_the_customer_did_not_mention_are_flagged_for_the_jeweller():
     res = extract("ring in 18K yellow gold", llm=None, settings=S, image=png(ring_image(YELLOW, stones=5)))
-    assert "photo:stones_visible" in res.spec.flags
+    assert "photo:side_stones_unconfirmed" in res.spec.flags  # kept as a low-confidence side-stone entry, not priced
 
 
 def test_extract_spec_tool_reads_the_stored_photo(ctx, tmp_path):
