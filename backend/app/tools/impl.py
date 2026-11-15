@@ -278,6 +278,7 @@ class MatchIn(BaseModel):
 
 
 class PricedCandidate(BaseModel):
+    reasons: list[str] = []  # why it is not an exact match
     sku: str
     name_en: str | None
     name_ar: str | None
@@ -310,7 +311,7 @@ def match_inventory(ctx: ToolContext, inp: MatchIn) -> MatchOut:
                                  currency=ctx.settings.currency, max_rate_age=age)
         except PricingError as e:
             err = str(e)
-        cands.append(PricedCandidate(sku=c.sku, name_en=c.name_en, name_ar=c.name_ar, match_score=c.match_score,
+        cands.append(PricedCandidate(reasons=c.reasons, sku=c.sku, name_en=c.name_en, name_ar=c.name_ar, match_score=c.match_score,
                                      reliable=c.reliable, total=quote.total_low if quote else None, quote=quote,
                                      price_error=err, image_path=c.image_path))
     return MatchOut(match=res, candidates=cands,

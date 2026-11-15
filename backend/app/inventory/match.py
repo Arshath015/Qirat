@@ -34,6 +34,7 @@ class AttributeScore(BaseModel):
 
 
 class Candidate(BaseModel):
+    reasons: list[str] = []  # why this piece is NOT an exact match even though its score may be high
     sku: str
     price_book_id: str
     name_en: str | None
@@ -76,6 +77,37 @@ def _stock_stone(piece: PriceBookRow, by_id: dict[str, PriceBookRow]) -> tuple[s
     ref = piece.stones[0]
     rate = by_id.get(ref.stone_rate_id)
     return (rate.stone_type if rate else None), ref.carat_each
+
+
+SETTING_WORDS = {"solitaire": "solitaire", "halo": "halo", "pave": "pave", "pavé": "pave", "channel": "channel",
+                 "bezel": "bezel", "prong": "prong", "cluster": "cluster", "three stone": "three stone",
+                 "three-stone": "three stone", "trilogy": "three stone"}
+
+
+def _settings_in(text: str) -> set[str]:
+    t = text.lower()
+    return {canon for word, canon in SETTING_WORDS.items() if word in t}
+
+
+def structure_differences(spec: Spec, p: PriceBookRow) -> list[str]:
+    """Things that make a stock piece a different piece even when its attribute score is high (F2.4: a 93% match on a
+    one-stone solitaire was quoted as 'exact' for a pave, two-tone request). Any difference means: not an exact price."""
+    reasons: list[str] = []
+    spec_stones = spec.stones.value or []
+    if spec_stones:
+        spec_total = sum(s.count for s in spec_stones)  # includes stones only the photo shows: it is what they asked for
+        stock_total = sum(ref.count for ref in p.stones)
+        if abs(spec_total - stock_total) > 1:
+            reasons.append(f"the request has about {spec_total} stones; the stock piece has {stock_total}")
+    wanted = _settings_in(" ".join(filter(None, [spec.style_notes.value if spec.style_notes.present else "",
+                                                 *[s.setting or "" for s in spec_stones]])))
+    stock_setting = str(p.attrs.get("setting") or "").lower()
+    if wanted and stock_setting and stock_setting not in wanted:
+        reasons.append(f"the request is {'/'.join(sorted(wanted))}-set; the stock piece is {stock_setting}")
+    ph = spec.photo
+    if ph and ph.available and ph.metal_colour == "two_tone" and p.colour:
+        reasons.append(f"the photo shows two metals; the stock piece is {p.colour} only")
+    return reasons
 
 
 def match(spec: Spec, price_book: Sequence[PriceBookRow], *, on: date, threshold: float = 0.72,
@@ -134,9 +166,10 @@ def match(spec: Spec, price_book: Sequence[PriceBookRow], *, on: date, threshold
         # piece type, karat, colour, stone type and stone weight. Missing information is never enough to claim "the same piece".
         status = {a: st for a, _w, _h, _sc, st in parts}
         defining = all(status[a] == "exact_match" for a in ("piece_type", "karat", "colour", "stone_type", "stone_carat"))
-        scored.append(Candidate(
+        reasons = structure_differences(spec, p)
+        scored.append(Candidate(reasons=reasons,
             sku=p.sku or p.id, price_book_id=p.id, name_en=p.name_en, name_ar=p.name_ar, image_path=p.image_path,
-            match_score=round(total, 4), reliable=total >= threshold and defining,
+            match_score=round(total, 4), reliable=total >= threshold and defining and not reasons,
             explanations=[AttributeScore(attribute=a, wanted=w, stock=h, weight=WEIGHTS[a], score=round(sc, 3),
                                          status=st) for a, w, h, sc, st in parts]))
 

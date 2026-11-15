@@ -218,7 +218,9 @@ export default function Approval() {
               <div key={m.sku} className={`match${d.chosen_sku === m.sku ? " chosen" : ""}`}>
                 <div><strong>{m.name_en ?? m.sku}</strong> <code className="chip">{m.sku}</code></div>
                 <div className="price">{m.total ? `AED ${aed(m.total)}` : <em className="muted">{m.price_error ?? "not priced"}</em>}</div>
-                <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}</div>
+                <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}
+                  {(m.reasons as string[] | undefined)?.length ? <div style={{ color: "var(--warn)" }}>Differs: {(m.reasons as string[]).join("; ")}</div> : null}
+                </div>
                 {pending ? <button type="button" className="btn sm" style={{ justifySelf: "end" }} disabled={busy} onClick={() => setEdit({ ...edit, sku: m.sku })}>Use this piece</button> : <span />}
               </div>
             ))}
