@@ -1,22 +1,35 @@
 """Offline photo reading with classical OpenCV (no model, no API key, no cost).
 
 What it can honestly read from one product photo:
-  * the metal colour (yellow / white / rose gold) from the colour of the metal pixels,
+  * the metal tone(s): rose / yellow / white gold, and "two_tone" when white-gold parts sit with a warm metal,
   * how many small stones are visible (Hough circles + contours, ported from SpecVision AI's cv_pipeline).
 What it cannot read, and does not pretend to: karat, weight, size, stone type or quality, or what is hidden.
 Colour depends on lighting and white balance, so it is reported at photo confidence (0.6), below the level the
-jeweller screen treats as settled, and it never overrides what the customer wrote.
+jeweller screen treats as settled, and it never overrides what the customer wrote (a disagreement is flagged instead).
+
+How the metal tone is read (tuned on real product photos, not only synthetic ones):
+  1. the piece is separated from the background (distance from the border colour), narrow gaps are closed so a white-gold
+     inset sitting between rose-gold bands stays inside the piece, and only the largest component is kept;
+  2. detected stones (halo, pave, channel...) are masked out: diamonds are white but they are not white metal;
+  3. each remaining pixel is classed warm-rose, warm-yellow or white-metal by hue and saturation (real rose gold sits at
+     OpenCV hue ~5-17, yellow gold ~18-35; white metal is low saturation and bright), speckle is removed, and the shares
+     decide: one tone >= 70% is that tone, two tones that each hold >= 30% (warm + white) is two-tone, else "unclear".
 When a vision LLM is configured it adds to this (piece type, style); see app.spec.extract.
 """
 from __future__ import annotations
 
-from .schema import PhotoReading
+from .schema import CONF_PHOTO, PhotoReading
 
 MIN_SIDE_PX = 120
 WORK_PX = 480
 MIN_RADIUS_RATIO, MAX_RADIUS_RATIO = 0.016, 0.07  # stone radius as a fraction of the short side (SpecVision)
 DUPLICATE_RATIO = 0.5
 MAX_PLAUSIBLE_STONES = 24  # above this it is almost always reflections or engraving
+SINGLE_TONE_SHARE = 0.70
+SECOND_TONE_SHARE = 0.30
+ROSE_MAX_HUE, ROSE_MIN_HUE_PINK = 17, 168  # OpenCV hue 0-179; rose gold is orange-pink
+YELLOW_HUES = (18, 35)
+WHITE_MAX_SAT = 28
 
 
 def _unavailable(why: str) -> PhotoReading:
@@ -59,51 +72,73 @@ def _analyze(data: bytes, cv2, np) -> PhotoReading:
     if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < 40:
         warnings.append("The photo looks blurry.")
 
-    colour, colour_conf, colour_note = _metal_colour(img, cv2, np, warnings)
-    stones, stone_note = _stones(img, gray, cv2, np, warnings)
+    stones, stone_note, circles = _stones(img, gray, cv2, np, warnings)
+    tone, tones, shares, tone_note = _metal_tone(img, circles, cv2, np, warnings)
 
-    notes = [n for n in (colour_note, stone_note) if n]
-    return PhotoReading(available=True, metal_colour=colour, colour_confidence=colour_conf,
-                        visible_stones=stones, warnings=warnings, notes=notes)
+    notes = [n for n in (tone_note, stone_note) if n]
+    return PhotoReading(
+        available=True, metal_colour=tone, colour_confidence=CONF_PHOTO if tone else 0.0, tones=tones,
+        tone_share=shares, visible_stones=stones, warnings=warnings, notes=notes)
 
 
-def _metal_colour(img, cv2, np, warnings: list[str]):
-    """Classify the foreground pixels as yellow / rose / white metal and return the clear majority, else None."""
+def _piece_mask(img, cv2, np):
+    """The piece: not the background, narrow gaps closed, largest connected component only."""
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
     h, w = lab.shape[:2]
     b = max(2, int(min(h, w) * 0.05))
     border = np.concatenate([lab[:b].reshape(-1, 3), lab[-b:].reshape(-1, 3),
                              lab[:, :b].reshape(-1, 3), lab[:, -b:].reshape(-1, 3)])
     bg = np.median(border, axis=0)
-    fg = np.linalg.norm(lab - bg, axis=2) > 22
-    fg = cv2.morphologyEx(fg.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
-    share = float(fg.mean())
+    fg = (np.linalg.norm(lab - bg, axis=2) > 22).astype(np.uint8)
+    # a white-gold inset between rose-gold bands is almost the colour of a white background: close the thin gaps around it
+    closed = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(closed, 8)
+    if n <= 1:
+        return closed.astype(bool)
+    biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    return labels == biggest
+
+
+def _metal_tone(img, circles, cv2, np, warnings: list[str]):
+    piece = _piece_mask(img, cv2, np)
+    share = float(piece.mean())
     if share < 0.015 or share > 0.9:
         warnings.append("Could not separate the piece from the background to read its colour.")
-        return None, 0.0, None
+        return None, [], {}, None
 
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     hue, sat, val = (hsv[..., i].astype(np.int32) for i in range(3))
-    metal = fg & (val >= 70) & (val <= 240)  # drop shadows and blown-out highlights
+    metal = piece & (val >= 60)
+    for x, y, r in circles:  # diamonds are white but they are not white metal
+        cv2.circle(metal.view(np.uint8), (int(x), int(y)), int(r * 1.4) + 2, 0, -1)
     if int(metal.sum()) < 200:
         warnings.append("Not enough clear metal in the photo to read its colour.")
-        return None, 0.0, None
-    yellow = metal & (hue >= 13) & (hue <= 35) & (sat >= 60)
-    rose = metal & ((hue <= 12) | (hue >= 165)) & (sat >= 35) & (sat <= 170)
-    white = metal & (sat < 35)
-    counts = {"yellow": int(yellow.sum()), "rose": int(rose.sum()), "white": int(white.sum())}
+        return None, [], {}, None
+
+    warm_rose = metal & (sat >= WHITE_MAX_SAT) & ((hue <= ROSE_MAX_HUE) | ((hue >= ROSE_MIN_HUE_PINK) & (sat <= 110)))
+    warm_yellow = metal & (sat >= 40) & (hue >= YELLOW_HUES[0]) & (hue <= YELLOW_HUES[1])
+    white = metal & (sat < WHITE_MAX_SAT) & (val >= 120)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))  # drop speckle (specular highlights, noise)
+    counts = {name: int(cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, kernel).sum())
+              for name, m in (("rose", warm_rose), ("yellow", warm_yellow), ("white", white))}
     classified = sum(counts.values())
-    if classified < 0.4 * int(metal.sum()):
+    if classified < 0.4 * int(metal.sum()) or classified < 200:
         warnings.append("The colours in the photo do not look like gold or white metal.")
-        return None, 0.0, None
-    best = max(counts, key=counts.get)
-    frac = counts[best] / classified
-    if frac < 0.6:
-        warnings.append("The metal colour in the photo is mixed or unclear.")
-        return None, 0.0, None
-    from .schema import CONF_PHOTO
+        return None, [], {}, None
+
+    shares = {k: round(v / classified, 2) for k, v in counts.items()}
+    warm = "rose" if counts["rose"] >= counts["yellow"] else "yellow"
+    warm_share = shares["rose"] + shares["yellow"]
     names = {"yellow": "yellow gold", "rose": "rose gold", "white": "white gold or silver-coloured metal"}
-    return best, CONF_PHOTO, f"The metal looks like {names[best]} (lighting can change this; please confirm)."
+    if warm_share >= SINGLE_TONE_SHARE:
+        return warm, [warm], shares, f"The metal looks like {names[warm]} (lighting can change this; please confirm)."
+    if shares["white"] >= SINGLE_TONE_SHARE:
+        return "white", ["white"], shares, f"The metal looks like {names['white']} (lighting can change this; please confirm)."
+    if warm_share >= SECOND_TONE_SHARE and shares["white"] >= SECOND_TONE_SHARE:
+        return ("two_tone", [warm, "white"], shares,
+                f"The metal looks two-tone: {names[warm]} together with white-gold parts. Please confirm.")
+    warnings.append("The metal colour in the photo is mixed or unclear.")
+    return None, [], shares, None
 
 
 def _stones(img, gray, cv2, np, warnings: list[str]):
@@ -134,8 +169,8 @@ def _stones(img, gray, cv2, np, warnings: list[str]):
             kept.append((x, y, r))
     n = len(kept)
     if n == 0:
-        return 0, "No small stones were detected in the photo."
+        return 0, "No small stones were detected in the photo.", kept
     if n > MAX_PLAUSIBLE_STONES:
         warnings.append("Too many detections to be reliable stones (likely reflections or engraving).")
-        return None, None
-    return n, f"About {n} small stone{'s' if n != 1 else ''} visible (hidden or very small ones are not counted)."
+        return None, None, []
+    return n, f"About {n} small stone{'s' if n != 1 else ''} visible (hidden or very small ones are not counted).", kept

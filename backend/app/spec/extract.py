@@ -431,7 +431,9 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     method = Method.RULES_ONLY
     if image is not None:  # read what the photo shows with classical CV; the customer's words always win
         spec.photo = analyze_photo(image)
-        if spec.photo.metal_colour and not spec.colour.present:
+        # a single clear tone fills a missing colour; "two_tone" is not a colour we can quote, so it is left for the
+        # customer to decide (and shown to the jeweller)
+        if spec.photo.metal_colour in ("rose", "yellow", "white") and not spec.colour.present:
             _set(spec.colour, spec.photo.metal_colour, spec.photo.colour_confidence, Source.PHOTO)
 
     accepts = False

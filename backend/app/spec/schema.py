@@ -33,8 +33,10 @@ class PhotoReading(BaseModel):
     """What classical CV could read from the customer's photo (see app.spec.photo)."""
 
     available: bool = False
-    metal_colour: str | None = None
+    metal_colour: str | None = None  # rose | yellow | white | two_tone, or None when unclear
     colour_confidence: float = 0.0
+    tones: list[str] = Field(default_factory=list)  # every tone seen: ["rose", "white"] for a two-tone piece
+    tone_share: dict[str, float] = Field(default_factory=dict)
     visible_stones: int | None = None
     warnings: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
@@ -130,6 +132,21 @@ class Spec(BaseModel):
     flags: list[str] = Field(default_factory=list)
     overall_confidence: float = 0.0
 
+    def photo_conflict(self) -> str | None:
+        """The photo shows a metal tone the customer's own words do not ask for (e.g. white-gold parts in a photo of a ring
+        the customer wants in full rose gold). The customer's words win; the jeweller is told about the difference."""
+        ph = self.photo
+        if not (ph and ph.available and ph.tones and self.colour.present
+                and self.colour.source in (Source.TEXT, Source.CUSTOMER_ANSWER, Source.JEWELLER_EDIT)):
+            return None
+        extra = [t for t in ph.tones if t != self.colour.value]
+        if not extra:
+            return None
+        names = {"rose": "rose gold", "yellow": "yellow gold", "white": "white gold"}
+        seen = " and ".join(names.get(t, t) for t in ph.tones)
+        return (f"The photo shows {seen}, but the customer asked for {names.get(self.colour.value, self.colour.value)}. "
+                "Confirm which they want.")
+
     def centre_stone(self) -> "StoneSpec | None":
         return next((x for x in self.stones.value or [] if x.role == "center"), None)
 
@@ -175,6 +192,10 @@ class Spec(BaseModel):
                 flags.append("photo:stones_visible")  # the photo shows stones the customer did not mention
             if any(s.role == "side" and not s.claimed for s in self.stones.value or []):
                 flags.append("photo:side_stones_unconfirmed")  # seen in the photo, never confirmed or priced
+            if self.photo_conflict():
+                flags.append("photo:colour_conflict")
+            elif self.photo.metal_colour == "two_tone" and not self.colour.present:
+                flags.append("photo:two_tone")
             if self.photo.warnings:
                 flags.append("photo:low_quality")
         self.flags = flags

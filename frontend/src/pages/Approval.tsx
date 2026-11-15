@@ -137,6 +137,7 @@ export default function Approval() {
                   <div>
                     <strong>Read from the photo</strong>
                     <ul className="read-list">{(d.photo.notes as string[]).map((n) => <li key={n}>{n}</li>)}</ul>
+                    {d.photo.conflict && <p className="small" style={{ color: "var(--warn)", marginTop: 6 }}><strong>Photo and request differ:</strong> {d.photo.conflict}</p>}
                     {(d.photo.warnings as string[]).map((w) => <p key={w} className="muted small">⚠ {w}</p>)}
                     <p className="muted small">Colour and stone count come from image analysis only. Karat, weight, size and stone type cannot be read from a photo.</p>
                   </div>

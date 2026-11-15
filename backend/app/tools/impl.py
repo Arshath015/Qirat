@@ -494,7 +494,7 @@ def request_approval(ctx: ToolContext, inp: ApprovalIn) -> ApprovalOut:
     ctx.session.flush()
     return ApprovalOut(quote_id=row.id, status=row.status, flags=flags,
                        needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones", "over_budget", "may_exceed", "implausible", "unsupported",
-                                                                          "unconfirmed")) for f in flags))
+                                                                          "unconfirmed", "photo:colour_conflict", "photo:two_tone")) for f in flags))
 
 
 # ---------------------------------------------------------------- send_quote
