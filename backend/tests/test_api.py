@@ -237,3 +237,16 @@ def test_maintenance_endpoint_and_reminder_flow(client):
     assert client.post(f"/api/jeweller/reminders/{rid}/send", headers=JW).status_code == 409
     msgs = client.get(f"/api/cases/{case['case_id']}", headers={"X-Case-Token": case["access_token"]}).json()["messages"]
     assert any(m["kind"] == "reminder" for m in msgs)
+
+
+def test_trace_steps_have_summary_confidence_and_inputs_outputs(client):
+    case, qid = sent_via_http(client)
+    steps = client.get(f"/api/jeweller/cases/{case['case_id']}/trace", headers=JW).json()["steps"]
+    tools = [s["tool"] for s in steps]
+    assert tools[0] == "extract_spec" and "price_quote" in tools and "send_quote" in tools and tools[-1] == "finish"
+    by = {s["tool"]: s for s in steps}
+    assert by["price_quote"]["summary"].startswith(qid) and "AED" in by["price_quote"]["summary"]
+    assert by["match_inventory"]["summary"].startswith("best SKU-")
+    assert by["extract_spec"]["confidence"] is not None and by["extract_spec"]["input"]["text"]
+    assert by["send_quote"]["output"]["status"] == "sent" and by["send_quote"]["summary"] == "sent"
+    assert all(s["decided_by"] in ("policy", "llm", "fallback") and s["latency_ms"] is not None for s in steps)

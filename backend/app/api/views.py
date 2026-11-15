@@ -91,8 +91,58 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
     }
 
 
+def summarize_step(tool: str, out: dict | None, error: str | None) -> str:
+    """One readable line per step for the trace view (jeweller-only; shows the numbers the code produced)."""
+    if error:
+        return f"failed: {error}"
+    out = out or {}
+    try:
+        if tool == "extract_spec":
+            flags = out.get("spec", {}).get("flags", [])
+            return f"method {out.get('method')}; flags: {', '.join(flags) or 'none'}"
+        if tool == "ask_customer":
+            qs = [q["field"] for q in out.get("questions", [])]
+            return f"asked about: {', '.join(qs)}" if qs else "nothing left to ask"
+        if tool == "get_gold_rate":
+            rates = out.get("rates", [])
+            stale = [f"{r['karat']}K" for r in rates if r.get("stale")]
+            return f"{len(rates)} karat rates read" + (f"; stale: {', '.join(stale)}" if stale else "")
+        if tool == "match_inventory":
+            c = (out.get("candidates") or [None])[0]
+            if not c:
+                return "no stock pieces"
+            reliable = out["match"]["reliable_match_found"]
+            return f"best {c['sku']} at {round(c['match_score'] * 100)}%" + ("" if reliable else " (not reliable)")
+        if tool == "price_quote":
+            q = out.get("quote")
+            if out.get("status") != "ok" or not q:
+                return f"{out.get('status')}: {out.get('error')}"
+            tot = q["total_low"] if q["total_low"] == q["total_high"] else f"{q['total_low']} to {q['total_high']}"
+            return f"{out['quote_id']} {q['kind']} AED {tot}"
+        if tool == "render_preview":
+            p = out.get("preview", {})
+            return f"preview {p.get('status')} via {p.get('provider')} in {p.get('elapsed_ms')} ms"
+        if tool == "request_approval":
+            return f"{out.get('quote_id')} awaiting approval; flags: {', '.join(out.get('flags', [])) or 'none'}"
+        if tool == "send_quote":
+            return f"{out.get('status')}" + (f": {out['detail']}" if out.get("detail") else "")
+        if tool == "create_job_ticket":
+            return f"ticket {out.get('ticket_id')}"
+        if tool == "watch_rate":
+            return f"baseline {out.get('baseline_rate')}, threshold {out.get('threshold_pct')}%"
+        if tool in ("wait_customer", "wait_jeweller"):
+            esc = f" ({out['escalation']})" if out.get("escalation") else ""
+            return f"waiting for the {out.get('waiting_for')}{esc}"
+        if tool == "finish":
+            return f"case {out.get('outcome')}"
+    except (KeyError, TypeError, IndexError):
+        pass
+    return ""
+
+
 def trace(ctx: ToolContext, case_id: str) -> list[dict]:
     rows = ctx.session.query(AuditLog).filter_by(case_id=case_id).order_by(AuditLog.step_no).all()
     return [{"step": r.step_no, "ts": r.ts.isoformat(), "tool": r.tool, "decided_by": r.decided_by,
              "reason": r.reason, "input": r.input_json, "output": r.output_json, "confidence": r.confidence,
-             "latency_ms": r.latency_ms, "error": r.error} for r in rows]
+             "latency_ms": r.latency_ms, "error": r.error, "summary": summarize_step(r.tool, r.output_json, r.error)}
+            for r in rows]
