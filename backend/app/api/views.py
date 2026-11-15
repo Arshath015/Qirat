@@ -47,7 +47,7 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
     return {"case_id": case.id, "status": case.status, "language": case.language, "waiting": st.get("waiting"),
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
-            "quick_replies": quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language), "messages": conversation(ctx, case.id)}
+            "quick_replies": quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", [])), "messages": conversation(ctx, case.id)}
 
 
 def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
@@ -89,7 +89,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
         "quote_id": row.id, "case_id": row.case_id, "version": row.version, "status": row.status,
         "supersedes": row.supersedes, "kind": row.kind, "language": case.language if case else "en",
         "flags": flags,
-        "needs_close_look": any(f.startswith(("low_confidence", "missing", "side_stones", "preview", "over_budget", "may_exceed", "implausible", "unsupported", "photo:stones")) for f in flags),
+        "needs_close_look": any(f.startswith(("low_confidence", "missing", "side_stones", "preview", "over_budget", "may_exceed", "implausible", "unsupported", "photo:stones", "unconfirmed")) for f in flags),
         "spec": spec.model_dump(mode="json"),
         "spec_rows": spec_rows(spec, ctx.settings.flag_below_confidence),
         "photo": spec.photo.model_dump(mode="json") if spec.photo else None,

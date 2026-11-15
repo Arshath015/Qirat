@@ -18,9 +18,11 @@ from pydantic import BaseModel, ValidationError, field_validator
 from app.config import Settings
 from app.llm.base import LLMProvider, LLMProviderError
 
-from . import rules
+from . import hedge, rules
 from .photo import analyze_photo
-from .schema import CONF_ANSWER, CONF_INFERRED, CONF_PHOTO, CONF_STATED, KARATS, Attr, Source, Spec, StoneSpec
+from .schema import (
+    CONF_ANSWER, CONF_INFERRED, CONF_PHOTO, CONF_STATED, HEDGE_CAP, KARATS, Attr, Source, Spec, StoneSpec,
+)
 
 
 class Method(str, Enum):
@@ -213,12 +215,80 @@ def merge(old: Spec | None, new: Spec) -> Spec:
     return out
 
 
+def _cap_if_hedged(attr: Attr, text: str, soft: bool = True) -> None:
+    """An answer given with a hedge ("maybe half a carat?") keeps its value but is capped and marked unconfirmed."""
+    if hedge.message_hedged(text, soft=soft):
+        attr.confidence, attr.hedged = min(attr.confidence, HEDGE_CAP), True
+
+
+def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[str]) -> None:
+    """The customer replied to a question without quoting the field ("18 I think?"): read each field we just asked about
+    from the clause that holds it, hedged or not. Only fills what is still missing or still unconfirmed."""
+    piece = spec.piece_type.value
+    clauses = hedge.clause_flags(text, soft=True)
+    todo = [f for f in asked if f not in ("budget_aed", "stone_type") and (spec.is_missing(f) or _is_hedged(spec, f))]
+    used: set[int] = set()  # a clause that answered one question cannot answer another
+
+    def apply(f: str, v, clause_hedged: bool) -> None:
+        attr = spec.stones if f == "stone_carat" else getattr(spec, f)
+        if f == "stone_carat":
+            centre = next((s for s in spec.stones.value or [] if s.role == "center"), None)
+            if centre is None:
+                return
+            centre.carat_each = v
+        else:
+            attr.value = v
+        attr.confidence, attr.source = (HEDGE_CAP if clause_hedged else CONF_ANSWER), Source.CUSTOMER_ANSWER
+        attr.hedged = clause_hedged
+        events.append(f"read {f} from the reply")
+
+    # pass 1: values with a cue ("size is maybe 7", "18k"): safe to assign even when several questions are open
+    remaining = []
+    for f in todo:
+        for i, (clause, h) in enumerate(clauses):
+            if i in used:
+                continue
+            v = rules.parse_answer(f, clause, piece, strict=True)
+            if v is not None:
+                used.add(i)
+                apply(f, v, h)
+                break
+        else:
+            remaining.append(f)
+    # pass 2: a bare number ("18 I think?") is only an answer when exactly one numeric question is still open
+    numeric = [f for f in remaining if f in ("karat", "size", "stone_carat")]
+    if len(numeric) == 1:
+        f = numeric[0]
+        for i, (clause, h) in enumerate(clauses):
+            if i in used:
+                continue
+            v = rules.parse_answer(f, clause, piece)
+            if v is not None:
+                apply(f, v, h)
+                break
+
+
+def _is_hedged(spec: Spec, field: str) -> bool:
+    return (spec.stones if field in ("stone_carat", "stone_type") else getattr(spec, field)).hedged
+
+
 def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: bytes | None = None,
             image_mime: str = "image/jpeg", existing: Spec | None = None, language: str = "en",
             answering_field: str | None = None, reference_images: list[str] | None = None,
-            asked: list[str] | None = None, suggestion: str | None = None) -> ExtractionResult:
+            asked: list[str] | None = None, suggestion: str | None = None,
+            confirm_fields: list[str] | None = None) -> ExtractionResult:
     events: list[str] = []
     refresh = lambda s: s.refresh(settings.ask_below_confidence, settings.flag_below_confidence)  # noqa: E731
+
+    if confirm_fields:  # a plain "yes" to "is it 18K?": the customer confirmed what we already had
+        base = existing.model_copy(deep=True) if existing else Spec()
+        for f in confirm_fields:
+            for attr in (base.stones,) if f in ("stone_carat", "stone_type") else (getattr(base, f, None),):
+                if attr is not None and attr.present:
+                    attr.confidence, attr.source, attr.hedged = CONF_ANSWER, Source.CUSTOMER_ANSWER, False
+        base.version += 1
+        base.language = language
+        return ExtractionResult(spec=refresh(base), method=Method.RULES_ONLY, events=events)
 
     if answering_field:  # a direct reply to a question: confidence 1.0, only that field
         piece = existing.piece_type.value if existing else None
@@ -232,17 +302,20 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
                     if s.role == "center":
                         s.carat_each = v
                 _set(base.stones, base.stones.value, CONF_ANSWER, Source.CUSTOMER_ANSWER)
+                _cap_if_hedged(base.stones, text)
             if v is not None and answering_field == "stone_type":
                 stones = [s for s in (base.stones.value or []) if s.role != "center"]
                 carat = next((s.carat_each for s in (base.stones.value or []) if s.role == "center"), None)
                 _set(base.stones, [StoneSpec(type=v, role="center", carat_each=carat), *stones], CONF_ANSWER,
                      Source.CUSTOMER_ANSWER)
+                _cap_if_hedged(base.stones, text)
             base.version += 1
             base.language = language
             return ExtractionResult(spec=refresh(base), method=Method.RULES_ONLY, events=events)
         spec = Spec()
         if v is not None:
             _set(getattr(spec, answering_field), v, CONF_ANSWER, Source.CUSTOMER_ANSWER)
+            _cap_if_hedged(getattr(spec, answering_field), text, soft=answering_field != "budget_aed")
         merged = merge(existing, spec)
         merged.language = language
         return ExtractionResult(spec=refresh(merged), method=Method.RULES_ONLY, events=events)
@@ -280,5 +353,7 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
             method = Method.DEGRADED_TO_RULES
             events.append("LLM unavailable; used deterministic rules only")
 
+    hedge.apply_hedges(spec, text, asked)  # "18 I think?" is stated, but not firm: cap it below every ask threshold
     merged = merge(existing, spec)
+    _answer_asked_fields(merged, text, asked or [], events)
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

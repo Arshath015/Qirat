@@ -38,7 +38,8 @@ def exhausted_required(state: CaseState, ask_below: float) -> list[str]:
     """Required fields still missing after the customer was asked the maximum number of times."""
     if state.spec is None:
         return []
-    return [f for f in state.spec.needs_question(ask_below) if state.ask_attempts.get(f, 0) >= MAX_ASKS_PER_FIELD]
+    return [f for f in state.spec.needs_question(ask_below)
+            if state.ask_attempts.get(f, 0) >= MAX_ASKS_PER_FIELD and state.spec.is_missing(f)]
 
 
 def legal_actions(state: CaseState, ask_below: float) -> list[str]:

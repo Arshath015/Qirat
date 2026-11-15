@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from app.db.models import AuditLog, Case, Inbox, Outbox, QuoteRow
 from app.llm.base import LLMProvider, LLMProviderError
 from app.messages import templates as T
-from app.spec import rules
+from app.spec import hedge, rules
 from app.tools.core import REGISTRY, ToolContext, next_id
 
 from . import policy
@@ -116,6 +116,7 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
         for q in out.questions:
             state.ask_attempts[q.field] = state.ask_attempts.get(q.field, 0) + 1
         state.pending_fields = [q.field for q in out.questions]
+        state.confirming = list(out.confirming)
         if out.questions:
             state.photo_note_colour = None  # it was said as part of this question
         state.suggestion = out.suggestion.model_dump(mode="json") if out.suggestion else None
@@ -260,7 +261,12 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     base = {"text": text, "language": state.language, "existing_spec": state.spec, "image_path": image_path,
             "asked": list(state.pending_fields), "suggestion": sug_words}
     out = None
-    if sug and "stone_carat" in required and rules.is_affirmative(text):
+    confirmed = [f for f in state.confirming if f in state.pending_fields]
+    if confirmed and rules.is_affirmative(text) and not hedge.message_hedged(text):
+        # a plain "yes" to "just to be sure, is it 18K?": confirm exactly what was read back
+        out = run_tool(ctx, state, "extract_spec", {**base, "confirm_fields": confirmed}, "policy",
+                       "confirmed " + ", ".join(confirmed))
+    elif sug and "stone_carat" in required and rules.is_affirmative(text):
         # a plain "yes" to the budget-fitted size we proposed
         out = run_tool(ctx, state, "extract_spec",
                        {**base, "text": f"{sug['carat']} carat", "answering_field": "stone_carat"}, "policy",
@@ -280,6 +286,7 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     if out is not None:
         apply_result(ctx, state, "extract_spec", out)
     state.suggestion = None
+    state.confirming = []
     if image_path and state.spec is not None:  # a photo sent mid-conversation: attach it and start its retention clock
         if image_path not in state.spec.reference_images:
             state.spec.reference_images.append(image_path)

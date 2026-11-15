@@ -16,6 +16,7 @@ class CaseState(BaseModel):
     spec: Spec | None = None
     # conversation bookkeeping
     pending_fields: list[str] = Field(default_factory=list)  # asked, awaiting the customer's reply
+    confirming: list[str] = Field(default_factory=list)  # of those, asked as a yes/no confirmation of a hedged value
     ask_attempts: dict[str, int] = Field(default_factory=dict)
     # progress flags
     rate_checked: bool = False

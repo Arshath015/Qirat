@@ -16,11 +16,18 @@ STONE = {"en": {"diamond": "Diamond", "ruby": "Ruby", "sapphire": "Sapphire", "e
 YES = {"en": "Yes, that size", "ar": "نعم، هذا الحجم"}
 
 
-def quick_replies(pending: list[str], suggestion: dict | None, lang: str) -> list[dict]:
+YESNO = {"en": ("Yes", "No"), "ar": ("نعم", "لا")}
+
+
+def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
-        if field == "karat":
+        if field in (confirming or []):
+            yes, no = YESNO[lang]
+            out += [{"field": field, "label": yes, "value": "yes" if lang == "en" else "نعم"},
+                    {"field": field, "label": no, "value": "no" if lang == "en" else "لا"}]
+        elif field == "karat":
             out += [{"field": field, "label": f"{format_number(k, lang)}K" if lang == "en" else f"{format_number(k, lang)}",
                      "value": f"{k}K" if lang == "en" else f"عيار {k}"} for k in KARATS]
         elif field == "colour":

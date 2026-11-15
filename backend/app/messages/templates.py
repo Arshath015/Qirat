@@ -36,6 +36,12 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_stone_carat_fit": ("To keep your piece around AED {budget}, a {stone} of about {suggested_carat} carat would fit, "
                                 "at an estimated AED {suggested_low} to AED {suggested_high}. Would you like that size, or a different one?"),
         "ask_budget": "Do you have a budget in mind?",
+        "confirm_karat": "Just to be sure, is it {karat_value}K gold?",
+        "confirm_size": "Just to be sure, is your size {size_value}?",
+        "confirm_stone_carat": "Just to be sure, is the {stone} about {carat_value} carat?",
+        "confirm_stone_type": "Just to be sure, is the centre stone a {stone}, or a different stone?",
+        "confirm_colour": "Just to be sure, is it {colour} gold?",
+        "confirm_piece_type": "Just to be sure, is it a {piece}?",
         "received": "Thank you. We have your request and are preparing your quote.",
         "awaiting_approval": "Your quote is being checked by our jeweller. We will send it to you shortly.",
         "quote_exact": ("Your quote {ref}: {karat}K gold {piece}, total AED {total} including {vat_pct}% VAT, "
@@ -66,6 +72,12 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_stone_carat_fit": ("للبقاء ضمن ميزانيتك البالغة نحو {budget} درهم، يناسبك حجر {stone} بحجم {suggested_carat} قيراط تقريباً، "
                                 "بسعر تقديري من {suggested_low} إلى {suggested_high} درهم. هل يناسبك هذا الحجم أم تفضّل حجماً آخر؟"),
         "ask_budget": "هل لديك ميزانية محددة؟",
+        "confirm_karat": "للتأكد فقط، هل هو ذهب عيار {karat_value}؟",
+        "confirm_size": "للتأكد فقط، هل مقاسك {size_value}؟",
+        "confirm_stone_carat": "للتأكد فقط، هل حجم {stone} نحو {carat_value} قيراط؟",
+        "confirm_stone_type": "للتأكد فقط، هل الحجر الرئيسي {stone} أم حجر آخر؟",
+        "confirm_colour": "للتأكد فقط، هل هو ذهب {colour}؟",
+        "confirm_piece_type": "للتأكد فقط، هل هي {piece}؟",
         "received": "شكراً لك. استلمنا طلبك ونقوم بإعداد عرض السعر.",
         "awaiting_approval": "عرض السعر قيد المراجعة من الصائغ. سنرسله إليك قريباً.",
         "quote_exact": ("عرض السعر {ref}: {piece} من الذهب عيار {karat}، بسعر إجمالي {total} درهم شاملاً ضريبة "

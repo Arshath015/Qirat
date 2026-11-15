@@ -98,8 +98,19 @@ def extract_stones(t: str) -> list[StoneSpec]:
     return stones
 
 
+_ALT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:or|/|او)\s*(\d+(?:\.\d+)?)")
+
+
+def has_alternatives(t: str) -> bool:
+    """'6 or 7': two candidate numbers. The customer has not chosen, so nothing may be picked for them."""
+    return bool(_ALT.search(t))
+
+
 def extract_size(t: str, piece: str | None) -> SizeSpec | None:
-    m = re.search(r"(?:\bsize\b|مقاس|قياس)\s*(?:is|of|:)?\s*(\d+(?:\.\d+)?)", t)
+    # allow hedge words between the cue and the number ("my size is maybe 7"); two candidates ("6 or 7") are not an answer
+    m = re.search(r"(?:\bsize\b|مقاس|قياس)[^\d.]{0,30}?(\d+(?:\.\d+)?)(\s*(?:or|/|او)\s*\d)?", t)
+    if m and m.group(2):
+        return None
     if m and piece in (None, "ring"):
         return SizeSpec(kind="ring_size_ae", number=Decimal(m.group(1)))
     m = re.search(r"(\d+(?:\.\d+)?)\s*(?:cm|سم)\b", t)
@@ -159,18 +170,30 @@ def extract_rules(text: str) -> dict:
     }
 
 
-def parse_answer(field: str, text: str, piece_type: str | None = None):
-    """Interpret a short reply to a direct question about ``field``. A bare number is enough."""
+def parse_answer(field: str, text: str, piece_type: str | None = None, strict: bool = False):
+    """Interpret a short reply to a direct question about ``field``. A bare number is enough, unless ``strict``:
+    with several numeric questions open at once a bare number could answer any of them, so only a cued value counts."""
     t = prepare(text).strip()
-    bare = re.fullmatch(r"(?:size\s*|مقاس\s*|عيار\s*)?(\d+(?:\.\d+)?)\s*(k|kt|karat|cm|سم)?", t)
+    if has_alternatives(t) and field in ("size", "karat", "stone_carat"):
+        return None  # "6 or 7": the customer has not chosen
+    # a hedged answer is still an answer ("maybe 7", "7 i think?", "around 7"): read the value, the caller caps its confidence
+    core = re.sub(r"\s+", " ", _HEDGE_WORDS.sub(" ", t)).strip(" .,!?؟،")
+    bare = re.fullmatch(r"(?:size\s*|مقاس\s*|عيار\s*)?(\d+(?:\.\d+)?)\s*(k|kt|karat|cm|سم)?", core)
+    unit = bare.group(2) if bare else None
     if field == "karat":
-        n = extract_karat(t) or (int(bare.group(1)) if bare and bare.group(1).isdigit() and int(bare.group(1)) in KARATS else None)
-        return n
+        n = extract_karat(t)
+        if n:
+            return n
+        # a bare number is a karat only if it is one (18, 22, ...) and not a length; strict mode wants "k" or "عيار" too
+        if bare and bare.group(1).isdigit() and int(bare.group(1)) in KARATS and unit in (None, "k", "kt", "karat"):
+            if not strict or unit or core.startswith("عيار"):
+                return int(bare.group(1))
+        return None
     if field == "size":
-        s = extract_size(t, piece_type)
+        s = extract_size(t, piece_type)  # a cued size ("size is maybe 7") or a length in cm
         if s:
             return s
-        if bare:
+        if bare and not strict and unit in (None, "cm", "سم"):
             kind = "ring_size_ae" if piece_type in (None, "ring") else "length_cm"
             return SizeSpec(kind=kind, number=Decimal(bare.group(1)))
         return None
@@ -186,6 +209,29 @@ def parse_answer(field: str, text: str, piece_type: str | None = None):
     if field == "stone_type":
         return _earliest(t, STONE_KEYWORDS)
     if field == "stone_carat":
-        m = re.search(r"(\d+(?:\.\d+)?)", t)
-        return Decimal(m.group(1)) if m else None
+        if strict and not re.search(r"carat|\bcts?\b|قيراط|half|quarter|نصف|ربع", t):
+            return None  # a bare number could be a karat or a size
+        return extract_carat_answer(t)
     return None
+
+
+_HEDGE_WORDS = re.compile(
+    r"\b(?:maybe|perhaps|probably|possibly|i think|i guess|i believe|i suppose|around|about|roughly|approximately|somewhere|"
+    r"like|ish|hmm+|well|ok|okay|so|then|just|no|nope|yes|yeah|yep|actually|sorry|it is|it's|its)\b|"
+    r"يمكن|ممكن|احتمال|اظن|اعتقد|تقريبا|حوالي|حدود", re.I)
+_FRACTIONS = (  # word amounts a customer gives for a stone: "half a carat", "a quarter"
+    (r"\b(?:three quarters?|three-quarters?)\b|ثلاثه ارباع", Decimal("0.75")),
+    (r"\b(?:half|1/2)\b|نصف", Decimal("0.5")),
+    (r"\b(?:quarter|1/4)\b|ربع", Decimal("0.25")),
+)
+
+
+def extract_carat_answer(t: str) -> Decimal | None:
+    """A stone size from a short answer: '0.5', '.5 ct', 'half a carat', 'نصف قيراط'. Two candidates are not an answer."""
+    if has_alternatives(t):
+        return None
+    for pat, val in _FRACTIONS:
+        if re.search(pat, t):
+            return val
+    m = re.search(r"(?<![\d.])(\d*\.?\d+)", t)
+    return Decimal(m.group(1)) if m else None

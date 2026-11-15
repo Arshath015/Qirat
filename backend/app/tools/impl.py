@@ -38,6 +38,7 @@ class ExtractSpecIn(BaseModel):
     answering_field: str | None = None  # set when ``text`` is a reply to a question
     asked: list[str] = []  # fields the shop just asked about (context for understanding a short reply)
     suggestion: str | None = None  # a proposal awaiting the customer's answer, in words
+    confirm_fields: list[str] = []  # fields the customer just confirmed with a plain "yes"
 
 
 class ExtractSpecOut(BaseModel):
@@ -61,7 +62,7 @@ def extract_spec(ctx: ToolContext, inp: ExtractSpecIn) -> ExtractSpecOut:
     res: ExtractionResult = extract(inp.text, llm=ctx.llm, settings=ctx.settings, image=image,
                                     existing=inp.existing_spec, language=inp.language,
                                     answering_field=inp.answering_field, reference_images=refs,
-                                    asked=inp.asked, suggestion=inp.suggestion)
+                                    asked=inp.asked, suggestion=inp.suggestion, confirm_fields=inp.confirm_fields)
     return ExtractSpecOut(spec=res.spec, method=res.method.value, events=res.events,
                           accepts_suggestion=res.accepts_suggestion, confidence=res.spec.overall_confidence)
 
@@ -98,6 +99,7 @@ class AskOut(BaseModel):
     composed_by: str | None = None  # "llm" | "template"
     composed_note: str | None = None  # why the template was used, when it was
     suggestion: SuggestionOut | None = None
+    confirming: list[str] = []  # fields asked as "is it X?" because the customer's value was hedged
     confidence: float | None = None
 
 
@@ -130,8 +132,27 @@ def _budget_suggestion(ctx: ToolContext, spec: Spec) -> SuggestionOut | None:
                          total_high=sug.quote.total_high)
 
 
+def _confirm_part(field: str, spec: Spec, lang: str) -> tuple[str, dict]:
+    """A value the customer gave with a hedge is read back to them to confirm (their own value, formatted by code)."""
+    c = _centre(spec)
+    stone = _STONE_WORDS[lang].get(c.type, c.type) if c else ""
+    if field == "karat":
+        return "confirm_karat", {"karat_value": spec.karat.value}
+    if field == "size":
+        return "confirm_size", {"size_value": spec.size.value.number}
+    if field == "stone_carat":
+        return "confirm_stone_carat", {"stone": stone, "carat_value": c.carat_each}
+    if field == "stone_type":
+        return "confirm_stone_type", {"stone": stone}
+    if field == "colour":
+        return "confirm_colour", {"colour": T.COLOURS[lang].get(spec.colour.value, spec.colour.value)}
+    return "confirm_piece_type", {"piece": T.PIECES[lang].get(spec.piece_type.value, spec.piece_type.value)}
+
+
 def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -> tuple[str, dict]:
     """(template name, variables) for one question. Numbers here are constants or engine/customer figures."""
+    if field != "budget_aed" and not spec.is_missing(field):
+        return _confirm_part(field, spec, lang)
     if field == "size":
         return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"), {}
     if field == "karat":
@@ -173,7 +194,8 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     chosen = needed[: inp.max_questions]
     if not chosen:
         return AskOut(questions=[], done=True)
-    suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen else None
+    suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen and inp.spec.is_missing("stone_carat") else None
+    confirming = [f for f in chosen if f != "budget_aed" and not inp.spec.is_missing(f)]
     parts = [_part(f, inp.spec, inp.language, suggestion) for f in chosen]
     if inp.photo_colour:
         parts.insert(0, ("photo_read", {"colour": inp.photo_colour}))
@@ -193,7 +215,7 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
                                body=composed.text, sent_at=ctx.now()))
         ctx.session.flush()
     return AskOut(questions=questions, done=False, message=composed.text, composed_by=composed.by,
-                  composed_note=composed.why, suggestion=suggestion)
+                  composed_note=composed.why, suggestion=suggestion, confirming=confirming)
 
 
 # ---------------------------------------------------------------- get_gold_rate
@@ -439,7 +461,8 @@ def request_approval(ctx: ToolContext, inp: ApprovalIn) -> ApprovalOut:
     row.flags_json = flags
     ctx.session.flush()
     return ApprovalOut(quote_id=row.id, status=row.status, flags=flags,
-                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones", "over_budget", "may_exceed", "implausible", "unsupported")) for f in flags))
+                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones", "over_budget", "may_exceed", "implausible", "unsupported",
+                                                                          "unconfirmed")) for f in flags))
 
 
 # ---------------------------------------------------------------- send_quote

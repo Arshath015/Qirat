@@ -25,6 +25,7 @@ CONF_STATED = 0.9  # literally in the customer's words
 CONF_ANSWER = 1.0  # the customer answered a direct question
 CONF_INFERRED = 0.65  # LLM inferred from context
 CONF_PHOTO = 0.6  # read from the photo
+HEDGE_CAP = 0.5  # a value stated with a hedge ("18 I think?") never rises above this, whatever was parsed: below every ask threshold
 KARAT_ASK_BELOW = 0.75  # karat drives the price: never accept a guess, ask unless it was stated or confirmed
 
 
@@ -51,6 +52,7 @@ class Attr(BaseModel, Generic[T]):
     value: T | None = None
     confidence: float = 0.0
     source: Source | None = None
+    hedged: bool = False  # the customer said it with a hedge; it must be confirmed, not trusted
 
     @property
     def present(self) -> bool:
@@ -109,6 +111,10 @@ class Spec(BaseModel):
                 flags.append(f"missing:{name}")
             elif a.confidence < flag_below:
                 flags.append(f"low_confidence:{name}")
+        for name in FIELDS:
+            a = getattr(self, name)
+            if getattr(a, "present", False) and a.hedged:
+                flags.append(f"unconfirmed:{name}")
         flags += self._implausible()
         if self.photo and self.photo.available:
             if self.photo.visible_stones and not self.stones.present:
@@ -140,6 +146,15 @@ class Spec(BaseModel):
             out.append(f"unsupported_metal:{self.metal.value}")  # automatic pricing covers gold only
         return sorted(set(out))
 
+    def is_missing(self, field: str) -> bool:
+        """True when there is no value at all for a question field (a hedged value is present, not missing)."""
+        if field == "stone_carat":
+            c = next((x for x in self.stones.value or [] if x.role == "center"), None)
+            return c is None or c.carat_each is None
+        if field == "stone_type":
+            return not any(x.role == "center" for x in self.stones.value or [])
+        return not getattr(self, field).present
+
     def needs_question(self, ask_below: float = 0.6) -> list[str]:
         """Required fields that are absent or below the ask threshold."""
         out = []
@@ -155,6 +170,10 @@ class Spec(BaseModel):
         # "make the centre stone smaller" implies a centre stone: we need to know which one before we can size or price it.
         if self.centre_stone_change.present and not (self.stones.present and any(x.role == "center" for x in self.stones.value)):
             out.append("stone_type")
+        # A hedged stone detail ("maybe half a carat?") is asked again as a confirmation.
+        centre = next((x for x in self.stones.value or [] if x.role == "center"), None)
+        if self.stones.present and self.stones.hedged and centre is not None:
+            out.append("stone_carat" if centre.carat_each is not None else "stone_type")
         # A stone without a carat weight cannot be priced per carat (pearls are priced per piece).
         if self.stones.present and any(x.carat_each is None and x.type != "pearl" for x in self.stones.value
                                        if x.role == "center"):
