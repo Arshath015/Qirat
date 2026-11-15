@@ -169,6 +169,7 @@ export default function Chat() {
             <Brand />
             <div className="row">
               <span className="status">{t.online}</span>
+              {session && <button type="button" className="btn sm" onClick={forget} disabled={busy}><Icon name="plus" /> {t.again}</button>}
               {!session && (
                 <div className="lang-toggle" role="group" aria-label="Language">
                   <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>

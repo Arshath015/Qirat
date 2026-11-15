@@ -186,3 +186,48 @@ def trace(ctx: ToolContext, case_id: str) -> list[dict]:
              "reason": r.reason, "input": r.input_json, "output": r.output_json, "confidence": r.confidence,
              "latency_ms": r.latency_ms, "error": r.error, "summary": summarize_step(r.tool, r.output_json, r.error)}
             for r in rows]
+
+
+_FIELD_WORDS = {"piece_type": "the type of piece", "karat": "the gold karat", "size": "the size", "colour": "the gold colour",
+                "stone_type": "the stone type", "stone_carat": "the centre stone size", "side_stone_type": "the side stones' type",
+                "side_stone_carat": "the side stones' size", "budget_aed": "the budget"}
+
+
+def attention_reason(escalation: str | None, price_failure: str | None) -> tuple[str, str]:
+    """(what happened, what to do) in plain words, instead of a raw code like customer_did_not_answer:colour."""
+    if price_failure:
+        if price_failure.startswith("needs_input:"):
+            return ("This request cannot be priced yet. " + price_failure.split(":", 1)[1].strip(),
+                    "Ask the customer for the missing detail, or set it yourself in the quote editor.")
+        return (price_failure, "Fix the cause (for example enter today's gold rate on the Gold rate page); the case resumes.")
+    esc = escalation or ""
+    if esc.startswith("customer_did_not_answer"):
+        fields = [_FIELD_WORDS.get(f, f) for f in esc.partition(":")[2].split(",") if f]
+        return (f"The customer was asked about {', '.join(fields) or 'a required detail'} and did not give a usable answer.",
+                "Contact the customer, or fill the detail in yourself.")
+    if esc == "number_check_blocked":
+        return ("A message did not pass the automatic number check, so nothing was sent to the customer.",
+                "Open the trace to see which number differed.")
+    if esc.startswith("tool_error"):
+        return (f"A step failed ({esc.partition(':')[2] or 'unknown'}).", "Open the trace to see the error.")
+    if esc in ("no_legal_move", "step_limit"):
+        return ("The assistant could not decide the next step.", "Open the trace, then continue the case by hand.")
+    return (esc or "This case needs a person to look at it.", "Open the trace for the details.")
+
+
+def attention_view(ctx, case: Case) -> dict:
+    """What the jeweller sees for a case that needs attention: the reason in words, the request, and what is known so far."""
+    st = case.state_json or {}
+    what, todo = attention_reason(st.get("escalation"), st.get("price_failure"))
+    first = ctx.session.query(Inbox).filter_by(case_id=case.id).order_by(Inbox.id).first()
+    rows, flags = [], []
+    if case.spec_json:
+        try:
+            spec = Spec.model_validate(case.spec_json)
+            rows = [r for r in spec_rows(spec, ctx.settings.flag_below_confidence) if r["value"] is not None]
+            flags = spec.flags
+        except Exception:  # an old or partial snapshot must not hide the case itself
+            rows = []
+    return {"case_id": case.id, "status": "Needs attention", "reason": what, "next_step": todo,
+            "escalation": st.get("escalation"), "price_failure": st.get("price_failure"), "language": case.language,
+            "request": first.body if first else "", "spec_rows": rows, "flags": flags}

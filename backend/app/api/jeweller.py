@@ -20,7 +20,7 @@ from app.pricing.types import KARATS
 from app.tools.impl import GoldRateIn, get_gold_rate
 
 from .deps import CtxDep, Jeweller, JewellerDep
-from .views import quote_detail, trace
+from .views import attention_view, quote_detail, trace
 
 router = APIRouter()
 
@@ -52,8 +52,7 @@ def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
                      "flags": q.flags_json or [], "created_at": q.created_at.isoformat(),
                      "summary": _summary(q.spec_json), "request": _first_message(ctx, q.case_id),
                      "has_photo": bool(((q.spec_json or {}).get("reference_images")))} for q in pending],
-        "needs_attention": [{"case_id": c.id, "escalation": (c.state_json or {}).get("escalation"),
-                             "price_failure": (c.state_json or {}).get("price_failure")} for c in attention],
+        "needs_attention": [attention_view(ctx, c) for c in attention],
     }
 
 

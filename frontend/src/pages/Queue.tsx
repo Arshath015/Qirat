@@ -107,7 +107,24 @@ export default function Queue() {
         <section className="section">
           <h2>Needs attention</h2>
           {attention.map((c) => (
-            <div key={c.case_id} className="notice warn"><Icon name="alert" /><div className="grow"><strong>{c.case_id}</strong> · {c.price_failure ?? c.escalation}</div><Link to={`/jeweller/cases/${c.case_id}/trace`}>View trace</Link></div>
+            <div key={c.case_id} className="card attention" data-testid="attention-case">
+              <div className="body">
+                <div className="row between">
+                  <div><strong>{c.case_id}</strong> <span className="badge warn">Needs attention</span></div>
+                  <Link to={`/jeweller/cases/${c.case_id}/trace`}>View trace</Link>
+                </div>
+                <p style={{ margin: "8px 0 2px" }}><strong>What happened:</strong> {c.reason ?? c.price_failure ?? c.escalation}</p>
+                {c.next_step && <p className="muted small" style={{ margin: "0 0 8px" }}><strong>What to do:</strong> {c.next_step}</p>}
+                {c.request && <p className="small" style={{ margin: "0 0 8px" }}><strong>Customer asked:</strong> {c.request}</p>}
+                {(c.spec_rows ?? []).length > 0 && (
+                  <table className="spec-table small"><thead><tr><th>Detail</th><th>Value</th><th>Source</th></tr></thead><tbody>
+                    {(c.spec_rows as Json[]).map((r) => (
+                      <tr key={r.field as string}><td>{(r.field as string).replace(/_/g, " ")}</td><td>{String(r.value)}</td><td className="muted">{(r.source as string) ?? ""}</td></tr>
+                    ))}
+                  </tbody></table>
+                )}
+              </div>
+            </div>
           ))}
         </section>
       )}
