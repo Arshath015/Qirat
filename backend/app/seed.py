@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import GoldRateLog, PriceBook
 from app.pricing.repo import append_gold_rate, save_price_book_row
+from app.seed_catalog import CATALOG, image_path
 from app.pricing.types import MakingType, PriceBookRow, RowType, StoneRef, StoneUnit
 
 SAMPLE_24K = D("480.00")  # AED per gram, illustrative
@@ -45,34 +46,7 @@ BANDS = {  # piece_type: {size_class: (min_g, max_g)}
     "earrings": {"small": ("2", "4"), "medium": ("4", "7"), "large": ("7", "12")},
     "pendant": {"small": ("1.5", "3"), "medium": ("3", "6"), "large": ("6", "10")},
 }
-STOCK = [  # sku, piece, karat, colour, weight, making rule, stones [(rate id, count, carat)], en, ar, attrs
-    ("SKU-1001", "ring", 18, "rose", "5.250", "pb_mk_ring", [("pb_st_dia_vs", 1, "0.50")],
-     "Rose gold solitaire ring", "خاتم سوليتير ذهب وردي", {"setting": "solitaire"}),
-    ("SKU-1002", "ring", 18, "white", "4.800", "pb_mk_ring", [("pb_st_dia", 1, "0.30")],
-     "White gold diamond ring", "خاتم ألماس ذهب أبيض", {"setting": "prong"}),
-    ("SKU-1003", "ring", 18, "yellow", "6.100", "pb_mk_ring", [("pb_st_ruby", 1, "0.80")],
-     "Yellow gold ruby ring", "خاتم ياقوت ذهب أصفر", {"setting": "halo"}),
-    ("SKU-1004", "ring", 21, "yellow", "7.400", "pb_mk_ring", [],
-     "21K yellow gold band", "خاتم ذهب أصفر عيار ٢١", {}),
-    ("SKU-1005", "ring", 18, "rose", "4.200", "pb_mk_ring", [("pb_st_dia", 1, "0.25")],
-     "Rose gold halo ring", "خاتم هالة ذهب وردي", {"setting": "halo"}),
-    ("SKU-1006", "ring", 14, "white", "3.900", "pb_mk_ring", [("pb_st_sapphire", 1, "0.60")],
-     "White gold sapphire ring", "خاتم ياقوت أزرق ذهب أبيض", {"setting": "bezel"}),
-    ("SKU-2001", "necklace", 22, "yellow", "18.500", "pb_mk_necklace", [],
-     "22K yellow gold chain", "سلسلة ذهب أصفر عيار ٢٢", {}),
-    ("SKU-2002", "necklace", 18, "white", "9.800", "pb_mk_necklace", [("pb_st_dia", 1, "0.40")],
-     "White gold diamond necklace", "عقد ألماس ذهب أبيض", {}),
-    ("SKU-3001", "bracelet", 21, "yellow", "16.200", "pb_mk_bracelet", [],
-     "21K yellow gold bracelet", "سوار ذهب أصفر عيار ٢١", {}),
-    ("SKU-3002", "bangle", 22, "yellow", "26.000", "pb_mk_bangle", [],
-     "22K gold bangle", "إسورة ذهب عيار ٢٢", {}),
-    ("SKU-4001", "earrings", 18, "rose", "3.400", "pb_mk_earrings", [("pb_st_dia", 2, "0.15")],
-     "Rose gold diamond studs", "حلق ألماس ذهب وردي", {}),
-    ("SKU-4002", "earrings", 18, "yellow", "5.200", "pb_mk_earrings", [("pb_st_pearl", 2, None)],
-     "Yellow gold pearl drops", "أقراط لؤلؤ ذهب أصفر", {}),
-    ("SKU-5001", "pendant", 18, "white", "2.600", "pb_mk_pendant", [("pb_st_emerald", 1, "0.45")],
-     "White gold emerald pendant", "دلاية زمرد ذهب أبيض", {}),
-]
+STOCK = CATALOG  # 50 pieces, each with a real product photo: see app/seed_catalog.py
 
 
 def price_book_rows() -> list[PriceBookRow]:
@@ -87,10 +61,10 @@ def price_book_rows() -> list[PriceBookRow]:
             n += 1
             rows.append(PriceBookRow(id=f"pb_wb_{n:02d}", row_type=R.WEIGHT_BAND, piece_type=piece, size_class=size,
                                      weight_min_g=D(lo), weight_max_g=D(hi)))
-    for k, (sku, piece, karat, colour, w, mk, stones, en, ar, attrs) in enumerate(STOCK, start=1):
+    for k, (sku, _photo, piece, karat, colour, w, mk, stones, en, ar, attrs) in enumerate(STOCK, start=1):
         rows.append(PriceBookRow(
             id=f"pb_stk_{k:03d}", row_type=R.STOCK_PIECE, sku=sku, piece_type=piece, karat=karat, colour=colour,
-            weight_g=D(w), making_rule_id=mk, name_en=en, name_ar=ar, attrs=attrs, stock_qty=1,
+            weight_g=D(w), making_rule_id=mk, name_en=en, name_ar=ar, attrs=attrs, stock_qty=1, image_path=image_path(sku),
             stones=[StoneRef(stone_rate_id=s, count=c, carat_each=D(ct) if ct else None) for s, c, ct in stones]))
     return rows
 
