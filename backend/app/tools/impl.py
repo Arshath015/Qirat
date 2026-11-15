@@ -36,12 +36,15 @@ class ExtractSpecIn(BaseModel):
     image_path: str | None = None  # reference photo already stored by the intake layer
     existing_spec: Spec | None = None
     answering_field: str | None = None  # set when ``text`` is a reply to a question
+    asked: list[str] = []  # fields the shop just asked about (context for understanding a short reply)
+    suggestion: str | None = None  # a proposal awaiting the customer's answer, in words
 
 
 class ExtractSpecOut(BaseModel):
     spec: Spec
     method: str
     events: list[str] = []
+    accepts_suggestion: bool = False
     confidence: float | None = None
 
 
@@ -57,9 +60,10 @@ def extract_spec(ctx: ToolContext, inp: ExtractSpecIn) -> ExtractSpecOut:
             image, refs = p.read_bytes(), [str(p)]
     res: ExtractionResult = extract(inp.text, llm=ctx.llm, settings=ctx.settings, image=image,
                                     existing=inp.existing_spec, language=inp.language,
-                                    answering_field=inp.answering_field, reference_images=refs)
+                                    answering_field=inp.answering_field, reference_images=refs,
+                                    asked=inp.asked, suggestion=inp.suggestion)
     return ExtractSpecOut(spec=res.spec, method=res.method.value, events=res.events,
-                          confidence=res.spec.overall_confidence)
+                          accepts_suggestion=res.accepts_suggestion, confidence=res.spec.overall_confidence)
 
 
 # ---------------------------------------------------------------- ask_customer
@@ -69,55 +73,121 @@ class AskIn(BaseModel):
     case_id: str | None = None
     already_asked: list[str] = []
     max_questions: int = 2
+    customer_said: str | None = None  # the customer's latest message, so the wording can respond to it
+    photo_colour: str | None = None  # the metal colour read from their photo, to confirm in the same message
 
 
 class Question(BaseModel):
     field: str
-    text: str
+    text: str  # the deterministic wording for this one question (the fallback)
+
+
+class SuggestionOut(BaseModel):
+    """A budget-fitted centre-stone size proposed to the customer. Every figure is a pricing-engine quote."""
+
+    carat: Decimal
+    stone_type: str
+    total_low: Decimal
+    total_high: Decimal
 
 
 class AskOut(BaseModel):
     questions: list[Question]
     done: bool
+    message: str | None = None  # the single message sent to the customer
+    composed_by: str | None = None  # "llm" | "template"
+    composed_note: str | None = None  # why the template was used, when it was
+    suggestion: SuggestionOut | None = None
     confidence: float | None = None
 
 
-_ASK_ORDER = ("piece_type", "karat", "size", "stone_carat", "colour")
+_ASK_ORDER = ("piece_type", "karat", "size", "stone_type", "stone_carat", "colour")
+_STONE_WORDS = {"en": {"diamond": "diamond", "ruby": "ruby", "sapphire": "sapphire", "emerald": "emerald",
+                       "pearl": "pearl", "moissanite": "moissanite"},
+                "ar": {"diamond": "ألماس", "ruby": "ياقوت", "sapphire": "سفير", "emerald": "زمرد", "pearl": "لؤلؤ",
+                       "moissanite": "موزانيت"}}
 
 
-def _question_text(field: str, spec: Spec, lang: str) -> str:
+def _centre(spec: Spec):
+    return next((s for s in spec.stones.value or [] if s.role == "center"), None)
+
+
+def _budget_suggestion(ctx: ToolContext, spec: Spec) -> SuggestionOut | None:
+    """With a budget, karat, piece and a centre stone of unknown size: the largest standard size that fits the budget."""
+    from app.pricing.suggest import stone_request_for_fit, suggest_centre_carat
+    c = _centre(spec)
+    if not (spec.budget_aed.present and spec.karat.present and spec.piece_type.present and c and c.carat_each is None):
+        return None
+    built = stone_request_for_fit(spec.stones.value, spec.karat.value, spec.piece_type.value)
+    if built is None:
+        return None
+    base, idx = built
+    sug = suggest_centre_carat(base, idx, load_price_book(ctx.session), load_gold_rates(ctx.session), ctx.now(),
+                               spec.budget_aed.value, vat_rate=ctx.settings.vat_rate, max_rate_age=_max_age(ctx))
+    if sug is None:
+        return None
+    return SuggestionOut(carat=sug.carat, stone_type=sug.stone_type, total_low=sug.quote.total_low,
+                         total_high=sug.quote.total_high)
+
+
+def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -> tuple[str, dict]:
+    """(template name, variables) for one question. Numbers here are constants or engine/customer figures."""
     if field == "size":
-        name = "ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"
-        return T.render(name, lang)
+        return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"), {}
     if field == "karat":
-        return T.render("ask_karat", lang, karat_options=T.karat_options(lang))
+        return "ask_karat", {"karat_options": T.karat_options(lang)}
     if field == "stone_carat":
-        stone = next((s.type for s in spec.stones.value or [] if s.role == "center"), "")
-        return T.render("ask_stone_carat", lang, stone=stone)
-    return T.render(f"ask_{field}", lang)
+        stone = _STONE_WORDS[lang].get(suggestion.stone_type if suggestion else (_centre(spec).type if _centre(spec) else ""),
+                                       (_centre(spec).type if _centre(spec) else ""))
+        if suggestion:
+            return "ask_stone_carat_fit", {"budget": spec.budget_aed.value, "stone": stone,
+                                           "suggested_carat": suggestion.carat, "suggested_low": suggestion.total_low,
+                                           "suggested_high": suggestion.total_high}
+        return "ask_stone_carat", {"stone": stone, "carat_options": T.carat_options(lang)}
+    if field == "budget_aed":
+        return "ask_budget", {}
+    return f"ask_{field}", {}
 
 
-@tool("ask_customer", "Ask only for fields that are missing or low-confidence (ring size, karat, ...).", AskIn)
+def _facts(spec: Spec, fields: list[str]) -> dict:
+    from app.spec.extract import describe
+    names = {"piece_type": "the type of piece", "karat": "the gold karat", "size": "the size", "colour": "the gold colour",
+             "stone_type": "which stone the centre stone is", "stone_carat": "the centre stone size in carat",
+             "budget_aed": "an optional budget"}
+    return {"ask_about": [names.get(f, f) for f in fields], "already_understood": describe(spec),
+            "customer_wants_centre_stone": spec.centre_stone_change.value if spec.centre_stone_change.present else None}
+
+
+@tool("ask_customer", "Ask only for fields that are missing or low-confidence, in one natural message.", AskIn)
 def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
+    from app.messages.speak import speak_many
     needed = [f for f in inp.spec.needs_question(ctx.settings.ask_below_confidence) if f not in inp.already_asked]
     order = {f: i for i, f in enumerate(_ASK_ORDER)}
     needed.sort(key=lambda f: order.get(f, 99))
+    # The stone-size question is better with a budget-fitted suggestion, which needs the karat and piece type first.
+    if "stone_carat" in needed and inp.spec.budget_aed.present and ({"karat", "piece_type"} & set(needed)):
+        needed.remove("stone_carat")
     # Budget is optional: only asked together with a required question, never on its own, never repeated.
     if needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked:
         needed.append("budget_aed")
     chosen = needed[: inp.max_questions]
-    qs = []
-    for f in chosen:
-        text = _question_text("budget" if f == "budget_aed" else f, inp.spec, inp.language)
-        res = check_text(text, KARATS)  # questions may only contain the fixed karat options
-        if not res.ok:
-            raise NumberCheckBlocked(res, "message", None)
-        qs.append(Question(field=f, text=text))
-    if inp.case_id and qs:
+    if not chosen:
+        return AskOut(questions=[], done=True)
+    suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen else None
+    parts = [_part(f, inp.spec, inp.language, suggestion) for f in chosen]
+    if inp.photo_colour:
+        parts.insert(0, ("photo_read", {"colour": inp.photo_colour}))
+    questions = [Question(field=f, text=T.render(n, inp.language, **v))
+                 for f, (n, v) in zip(chosen, parts[1:] if inp.photo_colour else parts)]
+    extra = {"budget": inp.spec.budget_aed.value} if inp.spec.budget_aed.present else None
+    composed = speak_many(ctx, parts, inp.language, purpose="ask the customer these questions in one friendly message",
+                          facts=_facts(inp.spec, chosen), customer_said=inp.customer_said, extra_slots=extra)
+    if inp.case_id:
         ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language,
-                               body="\n".join(q.text for q in qs), sent_at=ctx.now()))
+                               body=composed.text, sent_at=ctx.now()))
         ctx.session.flush()
-    return AskOut(questions=qs, done=not chosen, confidence=None)
+    return AskOut(questions=questions, done=False, message=composed.text, composed_by=composed.by,
+                  composed_note=composed.why, suggestion=suggestion)
 
 
 # ---------------------------------------------------------------- get_gold_rate
@@ -372,6 +442,7 @@ class SendIn(BaseModel):
     channel: str = "chat"
     language: str | None = None
     previous_quote_id: str | None = None  # set when this is a re-price update
+    customer_said: str | None = None
 
 
 class SendOut(BaseModel):
@@ -379,6 +450,7 @@ class SendOut(BaseModel):
     message: str | None = None
     pdf_path: str | None = None
     detail: str | None = None
+    composed_by: str | None = None
     confidence: float | None = None
 
 
@@ -398,7 +470,14 @@ def send_quote(ctx: ToolContext, inp: SendIn) -> SendOut:
         prev = ctx.session.get(QuoteRow, inp.previous_quote_id)
         previous = Quote.model_validate(prev.quote_json) if prev else None
     budget = [spec.budget_aed.value] if spec.budget_aed.present else []
-    body = T.quote_message(quote, lang, ref=row.id, piece_type=spec.piece_type.value, previous=previous)
+    from app.messages.speak import speak
+    name, vars = T.quote_vars(quote, lang, ref=row.id, piece_type=spec.piece_type.value, previous=previous)
+    composed = speak(ctx, name, lang, purpose="send the customer their quote" if not previous else
+                     "tell the customer their quote was updated because the gold rate changed",
+                     facts={"kind": quote.kind.value, "is_update": previous is not None,
+                            "estimate_note": quote.kind.value == "range"},
+                     customer_said=inp.customer_said, required=T.QUOTE_REQUIRED[name], **vars)
+    body = composed.text
     # The old totals appear in a re-price message; they are numbers the engine produced earlier.
     extra = [previous.total_low, previous.total_high] if previous else []
     try:
@@ -414,7 +493,7 @@ def send_quote(ctx: ToolContext, inp: SendIn) -> SendOut:
                            sent_at=ctx.now()))
     row.status = "sent"
     ctx.session.flush()
-    return SendOut(status="sent", message=body, pdf_path=pdf_path)
+    return SendOut(status="sent", message=body, pdf_path=pdf_path, composed_by=composed.by)
 
 
 # ---------------------------------------------------------------- create_job_ticket

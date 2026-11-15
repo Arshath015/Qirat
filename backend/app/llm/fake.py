@@ -15,7 +15,7 @@ class FakeLLM(LLMProvider):
         self.text_reply = text_reply
         self.calls: list[dict] = []
 
-    def generate_json(self, system, user, *, model=None, image=None, image_mime="image/jpeg"):
+    def generate_json(self, system, user, *, model=None, image=None, image_mime="image/jpeg", temperature=None):
         self.calls.append({"kind": "json", "system": system, "user": user, "image": image is not None})
         if callable(self.json_replies):
             return self.json_replies(system, user)

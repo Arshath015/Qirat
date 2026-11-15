@@ -72,7 +72,8 @@ class SizeSpec(BaseModel):
     number: Decimal
 
 
-FIELDS = ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed")
+FIELDS = ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed",
+          "centre_stone_change")
 
 
 class Spec(BaseModel):
@@ -89,6 +90,7 @@ class Spec(BaseModel):
     style_notes: Attr[str] = Field(default_factory=Attr)
     engraving: Attr[str] = Field(default_factory=Attr)
     budget_aed: Attr[Decimal] = Field(default_factory=Attr)  # customer-supplied, not agent-generated
+    centre_stone_change: Attr[str] = Field(default_factory=Attr)  # "smaller" | "larger" relative to the reference
     reference_images: list[str] = Field(default_factory=list)
     photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
@@ -150,6 +152,9 @@ class Spec(BaseModel):
             floor = max(ask_below, KARAT_ASK_BELOW) if name == "karat" else ask_below
             if not a.present or a.confidence < floor:
                 out.append(name)
+        # "make the centre stone smaller" implies a centre stone: we need to know which one before we can size or price it.
+        if self.centre_stone_change.present and not (self.stones.present and any(x.role == "center" for x in self.stones.value)):
+            out.append("stone_type")
         # A stone without a carat weight cannot be priced per carat (pearls are priced per piece).
         if self.stones.present and any(x.carat_each is None and x.type != "pearl" for x in self.stones.value
                                        if x.role == "center"):

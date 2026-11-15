@@ -1,14 +1,37 @@
 """Central runtime settings. Every tunable lives here; env vars use the QIRAT_ prefix."""
 from __future__ import annotations
 
+import os
+import re
 from decimal import Decimal
-from functools import lru_cache
+from functools import cached_property, lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"  # backend/.env (gitignored)
+
+
+def load_groq_keys(env_file: Path | None = ENV_FILE) -> list[str]:
+    """GROQ_API_KEY_1..N (and a bare GROQ_API_KEY) from backend/.env and the environment, in numeric order."""
+    found: dict[int, str] = {}
+    pat = re.compile(r"GROQ_API_KEY(?:_(\d+))?")
+    if env_file and env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            name, _, value = line.partition("=")
+            m = pat.fullmatch(name.strip())
+            if m and value.strip():
+                found[int(m.group(1) or 0)] = value.strip().strip(chr(34)).strip(chr(39))
+    for name, value in os.environ.items():
+        m = pat.fullmatch(name)
+        if m and value:
+            found[int(m.group(1) or 0)] = value
+    return [found[i] for i in sorted(found)]
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="QIRAT_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="QIRAT_", env_file=ENV_FILE, extra="ignore")
 
     database_url: str = "sqlite:///./var/qirat.db"
     currency: str = "AED"
@@ -26,11 +49,14 @@ class Settings(BaseSettings):
     llm_provider: str = "fake"  # fake | groq
     llm_primary_model: str = "openai/gpt-oss-120b"
     llm_fallback_model: str = "openai/gpt-oss-20b"
-    llm_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    llm_vision_model: str = "qwen/qwen3.8-27b"  # reads photos; the Llama vision models are gone from this Groq account
     llm_request_timeout_seconds: float = 20.0
     llm_max_retries: int = 2
-    groq_api_key: str | None = None
+    groq_api_key: str | None = None  # legacy single key; GROQ_API_KEY_1..N are preferred (see groq_keys)
+    groq_keys_extra: list[str] = []
     groq_base_url: str = "https://api.groq.com/openai/v1"
+    # Customer-facing wording written by the LLM (numbers still injected by code; falls back to templates).
+    llm_talk: bool = True
     # Preview (never blocks a quote).
     preview_provider: str = "offline_demo"  # offline_demo | comfyui | none
     preview_timeout_seconds: float = 20.0
@@ -57,6 +83,14 @@ class Settings(BaseSettings):
     match_top_n: int = 3
     # Files.
     media_dir: str = "./var/media"
+
+
+    @cached_property
+    def groq_keys(self) -> list[str]:
+        keys = load_groq_keys()
+        if self.groq_api_key and self.groq_api_key not in keys:
+            keys.insert(0, self.groq_api_key)
+        return [*keys, *self.groq_keys_extra]
 
 
 @lru_cache

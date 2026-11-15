@@ -4,6 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from pathlib import Path
 
+from app.messages.quick import quick_replies
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, QuoteRow
 from app.pricing.types import Quote
 from app.spec.schema import Spec
@@ -34,7 +35,8 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
     return {"case_id": case.id, "status": case.status, "language": case.language, "waiting": st.get("waiting"),
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
-            "outcome": st.get("outcome"), "quote_status": st.get("quote_status"), "messages": conversation(ctx, case.id)}
+            "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
+            "quick_replies": quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language), "messages": conversation(ctx, case.id)}
 
 
 def spec_rows(spec: Spec, flag_below: float) -> list[dict]:

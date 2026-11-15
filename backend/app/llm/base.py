@@ -18,7 +18,8 @@ class LLMProvider(ABC):
 
     @abstractmethod
     def generate_json(self, system: str, user: str, *, model: str | None = None,
-                      image: bytes | None = None, image_mime: str = "image/jpeg") -> str:
+                      image: bytes | None = None, image_mime: str = "image/jpeg",
+                      temperature: float | None = None) -> str:
         """Return the raw JSON text of the response (callers parse and validate)."""
 
     @abstractmethod

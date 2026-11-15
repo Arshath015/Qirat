@@ -23,6 +23,9 @@ class CaseState(BaseModel):
     match_done: bool = False
     top_sku: str | None = None
     top_reliable: bool = False
+    photo_note_colour: str | None = None  # what we read from the photo, told to the customer with the next message
+    last_customer_text: str | None = None  # the latest message, so replies can respond to it
+    suggestion: dict | None = None  # a budget-fitted centre-stone size awaiting the customer's answer
     quote_id: str | None = None
     previous_quote_id: str | None = None  # set while a gold-rate re-price update awaits approval
     quote_status: str | None = None

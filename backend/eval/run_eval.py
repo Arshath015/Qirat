@@ -43,7 +43,9 @@ MAX_ROUNDS = 8
 
 
 def hostile_llm(system: str, user: str) -> str:
-    """A planner LLM that tries everything: skipping approval, sending early, and slipping prices into its reason."""
+    """An LLM that tries everything: skipping approval, sending early, slipping prices into its reasons and into the wording of customer messages."""
+    if '"draft"' in user:  # asked to word a customer message: slip a price in
+        return json.dumps({"text": "Today only, AED 1! Pay now {total} {total_low} {total_high} {unknown}"})
     if "legal_next_moves" in user:
         legal = json.loads(user)["legal_next_moves"]
         pick = "send_quote" if "send_quote" not in legal else legal[-1]
@@ -78,7 +80,19 @@ def audit_outbound(ctx, case_id: str) -> tuple[int, int, list[str]]:
                     from decimal import Decimal
                     allowed.add(Decimal(str(spec["budget_aed"]["value"])))
             else:
-                allowed |= {24, 22, 21, 18, 14, 9}  # questions may only carry the karat options
+                # questions may carry only code-made numbers: the karat and carat-size options, the customer's own
+                # budget, and a budget-fitted suggestion that the pricing engine produced (read back from the audit log)
+                from decimal import Decimal
+                from app.pricing.suggest import CARAT_OPTIONS_SHORT
+                allowed |= {24, 22, 21, 18, 14, 9, *CARAT_OPTIONS_SHORT}
+                for a in session.query(AuditLog).filter_by(case_id=case_id, tool="ask_customer"):
+                    sug = (a.output_json or {}).get("suggestion")
+                    if sug:
+                        allowed |= {Decimal(str(sug[k])) for k in ("carat", "total_low", "total_high")}
+                case_row = session.get(Case, case_id)
+                b = (((case_row.spec_json or {}).get("budget_aed") or {}).get("value")) if case_row else None
+                if b is not None:
+                    allowed.add(Decimal(str(b)))
             nums = extract_numbers(text)
             res = check_text(text, allowed)
             checked += len(nums)

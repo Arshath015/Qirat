@@ -1,7 +1,9 @@
-"""extract_spec orchestration: rules first, LLM fills the gaps, merge with any earlier spec.
+"""extract_spec orchestration: deterministic rules, OpenCV photo reading, then the LLM reads the message (and the photo)
+with context, and everything is merged with what was already known.
 
-Retry / JSON-repair / fallback-model / safe-degradation logic ported from SpecVision AI's
-extraction.py. Confidence is computed here from where a value came from, never asked of the LLM.
+Retry / JSON-repair / fallback-model / safe-degradation logic ported from SpecVision AI's extraction.py. Confidence is
+computed here from where a value came from (stated, answered, inferred, seen in a photo), never asked of the LLM, and the
+customer's own words always outrank a guess.
 """
 from __future__ import annotations
 
@@ -50,6 +52,9 @@ class RawSpec(BaseModel):
     stones: list[RawStone] = []
     style_notes: str | None = None
     engraving: str | None = None
+    budget_aed: Decimal | None = None
+    centre_stone_change: Literal["smaller", "larger"] | None = None
+    accepts_suggestion: bool | None = None
 
     @field_validator("karat")
     @classmethod
@@ -58,16 +63,29 @@ class RawSpec(BaseModel):
             raise ValueError(f"karat must be one of {KARATS}")
         return v
 
+    @field_validator("budget_aed")
+    @classmethod
+    def _positive_budget(cls, v):
+        if v is not None and v <= 0:
+            raise ValueError("budget must be positive")
+        return v
+
 
 SYSTEM_PROMPT = (
-    "You extract a structured custom-jewellery spec from a customer request (English or Arabic, "
-    "optionally with a photo). Extract only what is stated or clearly visible; use null for anything "
-    "unknown and never invent values. Never output prices. Respond with ONLY a JSON object with keys: "
+    "You read messages from customers of a jewellery shop in Dubai (English, Arabic or mixed) and extract a structured "
+    "spec. A reference photo may be attached: when the customer says 'like this' they mean the photo. Extract only what is "
+    "stated, clearly implied, or clearly visible; use null for anything unknown and NEVER invent values. The customer's words "
+    "always override the photo. You also receive what is already known and what the shop just asked, so a short reply such as "
+    "'18' or 'yes' can be understood. Never output prices you made up. Respond with ONLY a JSON object with keys: "
     'piece_type ("ring"|"necklace"|"bracelet"|"earrings"|"pendant"|"bangle"|"other"|null), '
-    'metal ("gold"|"platinum"|"silver"|null), karat (24|22|21|18|14|9|null), '
-    'colour ("yellow"|"white"|"rose"|null), '
-    'stones ([{"type": str, "count": int, "carat_each": number|null, "quality": str|null, '
-    '"shape": str|null, "role": "center"|"side"}]), style_notes (string|null), engraving (string|null).'
+    'metal ("gold"|"platinum"|"silver"|null), karat (24|22|21|18|14|9|null; only if stated), '
+    'colour ("yellow"|"white"|"rose"|null; the metal colour), '
+    'stones ([{"type": "diamond"|"ruby"|"sapphire"|"emerald"|"pearl"|"moissanite"|..., "count": int, '
+    '"carat_each": number|null, "quality": str|null, "shape": str|null, "role": "center"|"side"}]; the MAIN stone has role '
+    '"center"; give carat_each only if stated), style_notes (short words about the style/setting, or null), '
+    'engraving (string|null), budget_aed (number|null; the customer\'s budget in AED, "around 5,000" means 5000), '
+    'centre_stone_change ("smaller"|"larger"|null; when the customer wants the centre stone changed relative to the reference), '
+    'accepts_suggestion (true|false|null; only when the shop made a suggestion and the customer answered it).'
 )
 
 
@@ -75,6 +93,7 @@ class ExtractionResult(BaseModel):
     spec: Spec
     method: Method
     events: list[str] = []
+    accepts_suggestion: bool = False
 
 
 def _strip_fences(text: str) -> str:
@@ -117,7 +136,7 @@ def _set(attr: Attr, value, conf: float, source: Source) -> None:
 def _from_rules(text: str) -> Spec:
     r = rules.extract_rules(text)
     spec = Spec()
-    for name in ("piece_type", "metal", "karat", "colour", "budget_aed"):
+    for name in ("piece_type", "metal", "karat", "colour", "budget_aed", "centre_stone_change"):
         if r[name] is not None:
             _set(getattr(spec, name), r[name], CONF_STATED, Source.TEXT)
     if r["stones"]:
@@ -137,11 +156,14 @@ def _fill_from_llm(spec: Spec, raw: RawSpec, text: str, has_image: bool) -> None
             return CONF_STATED, Source.TEXT
         return (CONF_PHOTO, Source.PHOTO) if has_image else (CONF_INFERRED, Source.TEXT)
 
-    for name in ("piece_type", "metal", "karat", "colour"):
+    for name in ("piece_type", "metal", "karat", "colour", "centre_stone_change"):
         v = getattr(raw, name)
         attr: Attr = getattr(spec, name)
         if v is not None and not attr.present:
             _set(attr, v, *conf_for(v))
+    if raw.budget_aed is not None and not spec.budget_aed.present:
+        stated = any(raw.budget_aed == n for n in _numbers(text))
+        _set(spec.budget_aed, raw.budget_aed, CONF_STATED if stated else CONF_INFERRED, Source.TEXT)
     if raw.stones and not spec.stones.present:
         stones = [StoneSpec(**s.model_dump()) for s in raw.stones]
         _set(spec.stones, stones, *conf_for(stones[0].type))
@@ -151,12 +173,34 @@ def _fill_from_llm(spec: Spec, raw: RawSpec, text: str, has_image: bool) -> None
         _set(spec.style_notes, raw.style_notes, CONF_INFERRED, Source.TEXT)
 
 
+def _numbers(text: str) -> list[Decimal]:
+    from app.numcheck.check import extract_numbers
+    return extract_numbers(text)
+
+
+def describe(spec: Spec | None) -> str:
+    """What is already known, in words, for the LLM's context (no prices)."""
+    if spec is None:
+        return "nothing yet"
+    bits = []
+    for name in ("piece_type", "metal", "karat", "colour", "budget_aed", "centre_stone_change"):
+        a: Attr = getattr(spec, name)
+        if a.present:
+            bits.append(f"{name}={a.value}")
+    for st in spec.stones.value or []:
+        bits.append(f"{st.role} stone={st.type}" + (f" {st.carat_each}ct" if st.carat_each else ""))
+    if spec.size.present:
+        bits.append(f"size={spec.size.value.number}")
+    return ", ".join(bits) or "nothing yet"
+
+
 def merge(old: Spec | None, new: Spec) -> Spec:
     """Keep the earlier value unless the new one is at least as confident."""
     if old is None:
         return new
     out = old.model_copy(deep=True)
-    for name in ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed"):
+    for name in ("piece_type", "metal", "karat", "colour", "stones", "size", "style_notes", "engraving", "budget_aed",
+                 "centre_stone_change"):
         n: Attr = getattr(new, name)
         o: Attr = getattr(out, name)
         if name == "style_notes" and o.present:
@@ -171,7 +215,8 @@ def merge(old: Spec | None, new: Spec) -> Spec:
 
 def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: bytes | None = None,
             image_mime: str = "image/jpeg", existing: Spec | None = None, language: str = "en",
-            answering_field: str | None = None, reference_images: list[str] | None = None) -> ExtractionResult:
+            answering_field: str | None = None, reference_images: list[str] | None = None,
+            asked: list[str] | None = None, suggestion: str | None = None) -> ExtractionResult:
     events: list[str] = []
     refresh = lambda s: s.refresh(settings.ask_below_confidence, settings.flag_below_confidence)  # noqa: E731
 
@@ -180,13 +225,18 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
         v = rules.parse_answer(answering_field, text, piece)
         if v is None:
             events.append(f"could not parse an answer for {answering_field!r}")
-        if answering_field == "stone_carat":
+        if answering_field in ("stone_carat", "stone_type"):
             base = existing.model_copy(deep=True) if existing else Spec()
-            if v is not None and base.stones.present:
+            if v is not None and answering_field == "stone_carat" and base.stones.present:
                 for s in base.stones.value:
                     if s.role == "center":
                         s.carat_each = v
                 _set(base.stones, base.stones.value, CONF_ANSWER, Source.CUSTOMER_ANSWER)
+            if v is not None and answering_field == "stone_type":
+                stones = [s for s in (base.stones.value or []) if s.role != "center"]
+                carat = next((s.carat_each for s in (base.stones.value or []) if s.role == "center"), None)
+                _set(base.stones, [StoneSpec(type=v, role="center", carat_each=carat), *stones], CONF_ANSWER,
+                     Source.CUSTOMER_ANSWER)
             base.version += 1
             base.language = language
             return ExtractionResult(spec=refresh(base), method=Method.RULES_ONLY, events=events)
@@ -206,20 +256,29 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
         if spec.photo.metal_colour and not spec.colour.present:
             _set(spec.colour, spec.photo.metal_colour, spec.photo.colour_confidence, Source.PHOTO)
 
-    gaps = any(not getattr(spec, n).present for n in ("piece_type", "karat", "colour")) or image is not None
-    if llm is not None and gaps:
-        user = f'Customer request:\n"""\n{text}\n"""'
+    accepts = False
+    if llm is not None and (text.strip() or image is not None):
+        context = [f'Customer message:\n"""\n{text}\n"""', f"Already known: {describe(existing)}"]
+        if asked:
+            context.append(f"The shop just asked the customer about: {', '.join(asked)}.")
+        if suggestion:
+            context.append(f"The shop also suggested: {suggestion}. Set accepts_suggestion true only if the customer agrees.")
+        if image is not None:
+            context.append("A reference photo is attached. Describe the piece in it (type, metal colour, the main stone if "
+                           "recognisable, style).")
+        user = "\n".join(context)
         raw, repaired = _call_llm(llm, user, None, settings.llm_max_retries, events, image, image_mime)
         used = Method.LLM_REPAIRED if repaired else Method.LLM
-        if raw is None and image is None:
+        if raw is None:  # the photo model failed, or the primary: retry without the photo on the fallback model
             raw, _ = _call_llm(llm, user, settings.llm_fallback_model, 1, events, None, image_mime)
             used = Method.LLM_FALLBACK_MODEL
         if raw is not None:
             _fill_from_llm(spec, raw, text, image is not None)
+            accepts = bool(raw.accepts_suggestion)
             method = used
         else:
             method = Method.DEGRADED_TO_RULES
             events.append("LLM unavailable; used deterministic rules only")
 
     merged = merge(existing, spec)
-    return ExtractionResult(spec=refresh(merged), method=method, events=events)
+    return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

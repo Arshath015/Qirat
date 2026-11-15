@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from app.db.models import AuditLog, Case, Inbox, Outbox, QuoteRow
 from app.llm.base import LLMProvider, LLMProviderError
 from app.messages import templates as T
+from app.spec import rules
 from app.tools.core import REGISTRY, ToolContext, next_id
 
 from . import policy
@@ -74,16 +75,18 @@ def audit(ctx: ToolContext, state: CaseState, tool: str, decided_by: str, reason
 
 
 def post(ctx: ToolContext, state: CaseState, template: str, kind: str = "status", **slots) -> None:
-    """A fixed, digit-free customer message (e.g. 'awaiting approval'); slots are non-numeric words."""
+    """A short status message (e.g. 'awaiting approval'): wording by the LLM when available, else the template."""
+    from app.messages.speak import speak
+    composed = speak(ctx, template, state.language, customer_said=state.last_customer_text, **slots)
     ctx.session.add(Outbox(case_id=state.case_id, channel="chat", kind=kind, language=state.language,
-                           body=T.render(template, state.language, **slots), sent_at=ctx.now()))
+                           body=composed.text, sent_at=ctx.now()))
 
 
 def acknowledge_photo(ctx: ToolContext, state: CaseState) -> None:
     """Tell the customer what was read from their photo, so they can correct it."""
     ph = state.spec.photo if state.spec else None
     if ph and ph.available and ph.metal_colour and state.spec.colour.source and state.spec.colour.source.value == "photo":
-        post(ctx, state, "photo_read", colour=T.COLOURS[state.language].get(ph.metal_colour, ph.metal_colour))
+        state.photo_note_colour = T.COLOURS[state.language].get(ph.metal_colour, ph.metal_colour)
 
 
 # ------------------------------------------------------------------ tool execution
@@ -113,6 +116,9 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
         for q in out.questions:
             state.ask_attempts[q.field] = state.ask_attempts.get(q.field, 0) + 1
         state.pending_fields = [q.field for q in out.questions]
+        if out.questions:
+            state.photo_note_colour = None  # it was said as part of this question
+        state.suggestion = out.suggestion.model_dump(mode="json") if out.suggestion else None
     elif name == "get_gold_rate":
         state.rate_checked = True
         wanted = state.spec.karat.value if state.spec and state.spec.karat.present else None
@@ -132,6 +138,9 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
     elif name == "render_preview":
         state.preview_done = True  # whatever the status: a preview never blocks the quote
     elif name == "request_approval":
+        if state.photo_note_colour:  # nothing was left to ask, so say what we read from the photo now
+            post(ctx, state, "photo_read", colour=state.photo_note_colour)
+            state.photo_note_colour = None
         state.approval_requested, state.quote_status = True, "pending_approval"
         post(ctx, state, "awaiting_approval")
     elif name == "send_quote":
@@ -221,7 +230,7 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
     now = ctx.now()
     lang = language or detect_language(text)
     case_id = next_id(ctx.session, Case, "C", now)
-    state = CaseState(case_id=case_id, language=lang, image_path=image_path)
+    state = CaseState(case_id=case_id, language=lang, image_path=image_path, last_customer_text=text)
     case = Case(id=case_id, customer_id=customer_id, access_token=secrets.token_urlsafe(16), language=lang, status="open", created_at=now, updated_at=now,
                 state_json=state.model_dump(mode="json"),
                 photos_json=[{"path": image_path, "expires_at": (now + timedelta(
@@ -245,17 +254,32 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     if detect_language(text, state.language) == "ar":
         state.language = "ar"
     required = [f for f in state.pending_fields if f not in policy.OPTIONAL_FIELDS]
-    base = {"text": text, "language": state.language, "existing_spec": state.spec, "image_path": image_path}
+    state.last_customer_text = text
+    sug = state.suggestion
+    sug_words = f"a centre stone of about {sug['carat']} carat" if sug else None
+    base = {"text": text, "language": state.language, "existing_spec": state.spec, "image_path": image_path,
+            "asked": list(state.pending_fields), "suggestion": sug_words}
     out = None
-    if len(required) == 1:
+    if sug and "stone_carat" in required and rules.is_affirmative(text):
+        # a plain "yes" to the budget-fitted size we proposed
+        out = run_tool(ctx, state, "extract_spec",
+                       {**base, "text": f"{sug['carat']} carat", "answering_field": "stone_carat"}, "policy",
+                       "accepted the suggested size")
+    elif len(required) == 1 and not image_path:
         out = run_tool(ctx, state, "extract_spec", {**base, "answering_field": required[0]}, "policy",
                        f"answer to {required[0]}")
         if out is not None and any("could not parse" in e for e in out.events):
-            out = None  # not a direct answer: try reading it as a free-form reply
+            out = None  # not a direct answer: read it as a free-form reply (the LLM understands it in context)
     if out is None and not state.escalation:
         out = run_tool(ctx, state, "extract_spec", base, "policy", "customer reply")
+        if (out is not None and sug and out.accepts_suggestion and "stone_carat" in required
+                and not any(s.carat_each for s in (out.spec.stones.value or []) if s.role == "center")):
+            out = run_tool(ctx, state, "extract_spec",
+                           {**base, "existing_spec": out.spec, "text": f"{sug['carat']} carat",
+                            "answering_field": "stone_carat"}, "policy", "the LLM read this as accepting the suggestion")
     if out is not None:
         apply_result(ctx, state, "extract_spec", out)
+    state.suggestion = None
     if image_path and state.spec is not None:  # a photo sent mid-conversation: attach it and start its retention clock
         if image_path not in state.spec.reference_images:
             state.spec.reference_images.append(image_path)

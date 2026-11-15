@@ -103,7 +103,8 @@ def build_args(tool: str, state: CaseState) -> dict:
     spec = state.spec
     if tool == "ask_customer":
         return {"spec": spec, "language": state.language, "case_id": state.case_id,
-                "already_asked": asked_exclusions(state)}
+                "already_asked": asked_exclusions(state), "customer_said": state.last_customer_text,
+                "photo_colour": state.photo_note_colour}
     if tool == "get_gold_rate":
         return {"karat": spec.karat.value if spec and spec.karat.present else None}
     if tool == "match_inventory":
@@ -118,7 +119,8 @@ def build_args(tool: str, state: CaseState) -> dict:
     if tool in ("request_approval", "create_job_ticket", "watch_rate"):
         return {"quote_id": state.quote_id}
     if tool == "send_quote":
-        return {"quote_id": state.quote_id, "language": state.language, "previous_quote_id": state.previous_quote_id}
+        return {"quote_id": state.quote_id, "language": state.language, "previous_quote_id": state.previous_quote_id,
+                "customer_said": state.last_customer_text}
     raise KeyError(tool)
 
 

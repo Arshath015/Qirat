@@ -82,7 +82,9 @@ def process_reminders(ctx: ToolContext) -> list[dict]:
             r.status = "cancelled"
             continue
         case = ctx.session.get(Case, r.case_id)
-        r.draft_body = T.render("follow_up", case.language if case else "en", ref=q.id)
+        from app.messages.speak import speak
+        r.draft_body = speak(ctx, "follow_up", case.language if case else "en", ref=q.id,
+                             purpose="a polite follow-up asking whether the customer has questions about their quote").text
         r.status = "due"
         out.append({"reminder_id": r.id, "quote_id": q.id})
     ctx.session.flush()

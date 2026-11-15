@@ -31,7 +31,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_colour": "Which gold colour would you like: yellow, white or rose?",
         "ask_size_ring": "What is your ring size?",
         "ask_size_length": "What length would you like, in centimetres?",
-        "ask_stone_carat": "What carat weight would you like for the {stone}?",
+        "ask_stone_type": "Which stone is the centre stone: diamond, ruby, sapphire, emerald or something else?",
+        "ask_stone_carat": "What size would you like for the {stone}, in carat? Common sizes are {carat_options}.",
+        "ask_stone_carat_fit": ("To keep your piece around AED {budget}, a {stone} of about {suggested_carat} carat would fit, "
+                                "at an estimated AED {suggested_low} to AED {suggested_high}. Would you like that size, or a different one?"),
         "ask_budget": "Do you have a budget in mind?",
         "received": "Thank you. We have your request and are preparing your quote.",
         "awaiting_approval": "Your quote is being checked by our jeweller. We will send it to you shortly.",
@@ -58,7 +61,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_colour": "ما لون الذهب الذي تريده: أصفر أو أبيض أو وردي؟",
         "ask_size_ring": "ما مقاس الخاتم؟",
         "ask_size_length": "ما الطول الذي تريده بالسنتيمتر؟",
-        "ask_stone_carat": "كم قيراطاً تريد لحجر {stone}؟",
+        "ask_stone_type": "ما نوع الحجر الرئيسي: ألماس أو ياقوت أو سفير أو زمرد أو غير ذلك؟",
+        "ask_stone_carat": "ما الحجم الذي تريده لحجر {stone} بالقيراط؟ الأحجام الشائعة هي {carat_options}.",
+        "ask_stone_carat_fit": ("للبقاء ضمن ميزانيتك البالغة نحو {budget} درهم، يناسبك حجر {stone} بحجم {suggested_carat} قيراط تقريباً، "
+                                "بسعر تقديري من {suggested_low} إلى {suggested_high} درهم. هل يناسبك هذا الحجم أم تفضّل حجماً آخر؟"),
         "ask_budget": "هل لديك ميزانية محددة؟",
         "received": "شكراً لك. استلمنا طلبك ونقوم بإعداد عرض السعر.",
         "awaiting_approval": "عرض السعر قيد المراجعة من الصائغ. سنرسله إليك قريباً.",
@@ -95,31 +101,67 @@ def karat_options(lang: str) -> str:
     return ", ".join(items[:-1]) + sep_last + items[-1] if lang == "en" else "، ".join(items[:-1]) + sep_last + items[-1]
 
 
-def render(name: str, lang: str, **vars) -> str:
-    """Fill a template. Numbers must arrive as Decimal/int (never float) and are formatted here."""
-    lang = lang if lang in TEMPLATES else "en"
+def format_vars(lang: str, **vars) -> dict[str, str]:
+    """Format numbers for display. Numbers must arrive as Decimal/int (never float) so that only code-made values appear."""
     out = {}
     for k, v in vars.items():
         if isinstance(v, float):
             raise TypeError(f"{k}: floats are not allowed in messages; pass Decimal")
         if isinstance(v, Decimal):
-            out[k] = format_amount(v, lang) if k.startswith(("total", "old", "rate")) else format_number(v, lang)
+            if k == "budget" and v == v.to_integral():
+                out[k] = format_amount(v, lang, places=0)  # the customer's own round figure: "5,000"
+            elif k.startswith(("total", "old", "rate", "budget", "suggested_low", "suggested_high")):
+                out[k] = format_amount(v, lang)
+            else:
+                out[k] = format_number(v, lang)
         elif isinstance(v, int) and not isinstance(v, bool):
             out[k] = format_number(v, lang)
         else:
             out[k] = v
-    return TEMPLATES[lang][name].format(**out)
+    return out
 
 
-def quote_message(quote: Quote, lang: str, *, ref: str, piece_type: str | None, previous: Quote | None = None) -> str:
+def carat_options(lang: str) -> str:
+    from app.pricing.suggest import CARAT_OPTIONS_SHORT
+    items = [format_number(c, lang) for c in CARAT_OPTIONS_SHORT]
+    if lang == "ar":
+        return "، ".join(items[:-1]) + " أو " + items[-1]
+    return ", ".join(items[:-1]) + " or " + items[-1]
+
+
+def render(name: str, lang: str, **vars) -> str:
+    """Fill a template."""
+    lang = lang if lang in TEMPLATES else "en"
+    return TEMPLATES[lang][name].format(**format_vars(lang, **vars))
+
+
+def quote_vars(quote: Quote, lang: str, *, ref: str, piece_type: str | None, previous: Quote | None = None):
+    """(template name, variables) for a quote or a re-price update."""
     lang = lang if lang in TEMPLATES else "en"
     piece = PIECES[lang].get(piece_type or "other", PIECES[lang]["other"])
     common = dict(ref=ref, piece=piece, karat=quote.karat, vat_pct=quote.vat_rate * 100, rate=quote.gold_rate_aed_per_g)
     if quote.kind is QuoteKind.EXACT:
         if previous is None:
-            return render("quote_exact", lang, total=quote.total_low, weight=quote.weight_low_g, **common)
-        return render("reprice_exact", lang, total=quote.total_low, old_total=previous.total_low, **common)
+            return "quote_exact", dict(total=quote.total_low, weight=quote.weight_low_g, **common)
+        return "reprice_exact", dict(total=quote.total_low, old_total=previous.total_low, **common)
     rng = dict(total_low=quote.total_low, total_high=quote.total_high, **common)
     if previous is None:
-        return render("quote_range", lang, weight_low=quote.weight_low_g, weight_high=quote.weight_high_g, **rng)
-    return render("reprice_range", lang, old_low=previous.total_low, old_high=previous.total_high, **rng)
+        return "quote_range", dict(weight_low=quote.weight_low_g, weight_high=quote.weight_high_g, **rng)
+    return "reprice_range", dict(old_low=previous.total_low, old_high=previous.total_high, **rng)
+
+
+def quote_message(quote: Quote, lang: str, *, ref: str, piece_type: str | None, previous: Quote | None = None) -> str:
+    name, vars = quote_vars(quote, lang, ref=ref, piece_type=piece_type, previous=previous)
+    return render(name, lang, **vars)
+
+
+QUOTE_MEANINGS = {
+    "ref": "the quote reference", "piece": "the kind of piece (a word)", "karat": "the gold karat (number only)",
+    "vat_pct": "the VAT percentage", "rate": "today's gold rate in AED per gram", "weight": "the piece's weight in grams",
+    "weight_low": "the lowest estimated weight in grams", "weight_high": "the highest estimated weight in grams",
+    "total": "the exact total price in AED including VAT", "total_low": "the lowest estimated total in AED including VAT",
+    "total_high": "the highest estimated total in AED including VAT", "old_total": "the previous exact total in AED",
+    "old_low": "the previous lowest estimate in AED", "old_high": "the previous highest estimate in AED",
+}
+QUOTE_REQUIRED = {"quote_exact": {"total"}, "quote_range": {"total_low", "total_high"},
+                  "reprice_exact": {"total", "old_total"}, "reprice_range": {"total_low", "total_high", "old_low", "old_high"}}

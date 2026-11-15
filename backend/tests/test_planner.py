@@ -121,7 +121,12 @@ def test_preview_failure_never_blocks_the_quote(ctx, db):
 
 # ------------------------------------------------------------------ the LLM planner
 def llm_ctx(ctx, replies):
+    """A planner LLM. Extraction and wording prompts (no legal_next_moves) get an empty JSON object, so only the
+    planner behaviour is under test here."""
     ctx.settings = ctx.settings.model_copy(update={"planner_use_llm": True})
+    if callable(replies):
+        fn = replies
+        replies = lambda system, user: fn(system, user) if "legal_next_moves" in user else "{}"  # noqa: E731
     ctx.llm = FakeLLM(replies)
     return ctx
 

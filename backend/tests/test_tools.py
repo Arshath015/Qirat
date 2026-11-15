@@ -215,7 +215,9 @@ def test_number_mismatch_blocks_send_and_is_logged(ctx, monkeypatch):
     qid, _ = make_quote(ctx, sku="SKU-001")
     call_tool("request_approval", ctx, {"quote_id": qid})
     approve(ctx.session, qid, "j", ctx.now())
-    monkeypatch.setattr(T, "quote_message", lambda *a, **k: "Your total is AED 5,999.00")
+    from app.llm.talk import Composed
+    import app.messages.speak as speak_mod
+    monkeypatch.setattr(speak_mod, "speak", lambda *a, **k: Composed("Your total is AED 5,999.00", "llm"))
     out = call_tool("send_quote", ctx, {"quote_id": qid})
     assert out.status == "blocked"
     assert ctx.session.get(QuoteRow, qid).status == "approved"  # still unsent

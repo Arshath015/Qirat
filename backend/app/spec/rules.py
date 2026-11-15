@@ -117,6 +117,33 @@ def extract_budget(t: str) -> Decimal | None:
     return _num(m.group(1)) if m else None
 
 
+_SMALLER, _LARGER = "smaller|small|smallest|lighter|petite|slim", "bigger|larger|big|large|heavier"
+_AR_SMALLER, _AR_LARGER = "اصغر|صغير|اخف", "اكبر|كبير|اضخم"
+
+
+def extract_centre_stone_change(t: str) -> str | None:
+    """'make the centre stone a bit smaller' -> 'smaller' (also bigger/larger, and Arabic)."""
+    stone = r"(?:centre|center|main|middle|central|solitaire)\s+(?:stone|diamond|gem)"
+    for pat, small, large in ((rf"{stone}[^.,]{{0,30}}?\b({_SMALLER}|{_LARGER})\b", _SMALLER, _LARGER),
+                              (rf"\b({_SMALLER}|{_LARGER})\b[^.,]{{0,20}}?{stone}", _SMALLER, _LARGER),
+                              (rf"(?:الحجر|الفص|الماسه|الالماس)[^.,]{{0,30}}?({_AR_SMALLER}|{_AR_LARGER})", _AR_SMALLER, _AR_LARGER)):
+        m = re.search(pat, t)
+        if m:
+            return "smaller" if re.fullmatch(small, m.group(1)) else "larger"
+    return None
+
+
+_YES = r"(yes|yeah|yep|yup|ok|okay|sure|fine|alright|sounds good|go ahead|that works|perfect|good|please|do it|نعم|ايوه|تمام|موافق|اوك|ماشي|حسنا|طيب|اكيد)"
+
+
+def is_affirmative(text: str) -> bool:
+    """A short 'yes' to a suggestion (English or Arabic). A 'no' anywhere in the first words cancels it."""
+    t = prepare(text).strip(" .!,؟?")
+    if re.search(r"\b(no|not|don'?t|dont|nope|instead|rather)\b|^لا\b", t[:40]):
+        return False
+    return bool(re.match(rf"^{_YES}\b", t))
+
+
 def extract_rules(text: str) -> dict:
     t = prepare(text)
     piece = _earliest(t, PIECE_KEYWORDS)
@@ -128,6 +155,7 @@ def extract_rules(text: str) -> dict:
         "stones": extract_stones(t),
         "size": extract_size(t, piece),
         "budget_aed": extract_budget(t),
+        "centre_stone_change": extract_centre_stone_change(t),
     }
 
 
@@ -155,6 +183,8 @@ def parse_answer(field: str, text: str, piece_type: str | None = None):
         if b is not None:
             return b
         return _num(bare.group(1)) if bare else None
+    if field == "stone_type":
+        return _earliest(t, STONE_KEYWORDS)
     if field == "stone_carat":
         m = re.search(r"(\d+(?:\.\d+)?)", t)
         return Decimal(m.group(1)) if m else None

@@ -1,3 +1,9 @@
+import os
+
+# Hermetic tests: never read the developer's real LLM settings or make a network call.
+os.environ["QIRAT_LLM_PROVIDER"] = "fake"
+os.environ["QIRAT_PLANNER_USE_LLM"] = "false"
+
 from datetime import datetime
 from decimal import Decimal as D
 
