@@ -193,6 +193,8 @@ def test_budget_conversation_end_to_end_with_a_suggestion_and_a_yes(ctx, db):
     assert first.startswith("Certainly.") and "karat" in first.lower() and "ring size" in first.lower()
 
     st = customer_reply(ctx, st.case_id, "18K, ring size 12")
+    assert st.pending_fields == ["stone_type"] and "stone_type" in st.confirming  # the model's "diamond" is only a guess
+    st = customer_reply(ctx, st.case_id, "yes")
     assert st.pending_fields == ["stone_carat"] and st.suggestion
     assert D(st.suggestion["total_high"]) <= D("5000")  # an engine quote that fits the budget
     msg = db.query(Outbox).filter_by(kind="question").order_by(Outbox.id).all()[-1].body

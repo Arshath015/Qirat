@@ -82,9 +82,10 @@ SYSTEM_PROMPT = (
     'piece_type ("ring"|"necklace"|"bracelet"|"earrings"|"pendant"|"bangle"|"other"|null), '
     'metal ("gold"|"platinum"|"silver"|null), karat (24|22|21|18|14|9|null; only if stated), '
     'colour ("yellow"|"white"|"rose"|null; the metal colour), '
-    'stones ([{"type": "diamond"|"ruby"|"sapphire"|"emerald"|"pearl"|"moissanite"|..., "count": int, '
+    'stones ([{"type": "diamond"|"ruby"|"sapphire"|"emerald"|"pearl"|"moissanite"|"unknown", "count": int, '
     '"carat_each": number|null, "quality": str|null, "shape": str|null, "role": "center"|"side"}]; the MAIN stone has role '
-    '"center"; give carat_each only if stated), style_notes (short words about the style/setting, or null), '
+    '"center"; give carat_each only if stated; if the stone TYPE is not stated and not certain from the photo (a pink stone '
+    'could be a ruby, pink sapphire, spinel or tourmaline) use "unknown", never guess), style_notes (short words about the style/setting, or null), '
     'engraving (string|null), budget_aed (number|null; the customer\'s budget in AED, "around 5,000" means 5000), '
     'centre_stone_change ("smaller"|"larger"|null; when the customer wants the centre stone changed relative to the reference), '
     'accepts_suggestion (true|false|null; only when the shop made a suggestion and the customer answered it).'
@@ -212,6 +213,8 @@ def merge_stones(old: Attr, new: Attr) -> Attr:
                 cur = target.count if "count" in target.prov else None
             else:
                 cur = target.carat_each
+            if cur is not None and val == cur and ns.p(f).confidence < CONF_STATED:
+                continue  # the model re-guessing what it already guessed is not new evidence: keep the original provenance
             if cur is None or ns.p(f).confidence >= target.p(f).confidence:
                 if f == "type":
                     target.type = val
@@ -305,6 +308,9 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
     piece = spec.piece_type.value
     clauses = hedge.clause_flags(text, soft=True)
     todo = [f for f in asked if f not in ("budget_aed", "stone_type") and (spec.is_missing(f) or _is_hedged(spec, f))]
+    # a stone size volunteered with a carat word ("0.5 carat") is read even when another question was open; this is
+    # only ever the cued (strict) reading, never a bare number
+    volunteered = ("stone_carat" not in todo and spec.centre_stone() is not None and spec.is_missing("stone_carat"))
     used: set[int] = set()  # a clause that answered one question cannot answer another
 
     def apply(f: str, v, clause_hedged: bool) -> None:
@@ -334,6 +340,14 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
                 break
         else:
             remaining.append(f)
+    if volunteered:
+        for i, (clause, h) in enumerate(clauses):
+            if i not in used:
+                v = rules.parse_answer("stone_carat", clause, piece, strict=True)
+                if v is not None:
+                    used.add(i)
+                    apply("stone_carat", v, h)
+                    break
     # pass 2: a bare number ("18 I think?") is only an answer when exactly one numeric question is still open
     numeric = [f for f in remaining if f in ("karat", "size", "stone_carat")]
     if len(numeric) == 1:

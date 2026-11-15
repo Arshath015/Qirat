@@ -207,8 +207,8 @@ class Spec(BaseModel):
         if field == "stone_carat":
             c = next((x for x in self.stones.value or [] if x.role == "center"), None)
             return c is None or c.carat_each is None
-        if field == "stone_type":
-            return not any(x.role == "center" for x in self.stones.value or [])
+        if field == "stone_type":  # "unknown" is the model saying it cannot tell: that is no answer
+            return not any(x.role == "center" and x.type not in ("", "unknown") for x in self.stones.value or [])
         return not getattr(self, field).present
 
     def needs_question(self, ask_below: float = 0.6) -> list[str]:
@@ -230,7 +230,7 @@ class Spec(BaseModel):
         if centre is not None:
             # a stone TYPE that only the photo or the model suggested is price-driving and easy to get wrong (ruby, pink
             # sapphire, spinel...): it is asked as its own question, never accepted because something else was confirmed
-            if centre.p("type").confidence < ask_below:
+            if centre.p("type").confidence < max(ask_below, KARAT_ASK_BELOW):
                 out.append("stone_type")
             # A stone without a carat weight cannot be priced per carat (pearls are priced per piece); a hedged one is re-asked.
             if centre.type != "pearl" and (centre.carat_each is None or centre.p("carat").confidence < ask_below):

@@ -104,10 +104,21 @@ class AskOut(BaseModel):
 
 
 _ASK_ORDER = ("piece_type", "karat", "size", "stone_type", "stone_carat", "colour")
-_STONE_WORDS = {"en": {"diamond": "diamond", "ruby": "ruby", "sapphire": "sapphire", "emerald": "emerald",
+_STONE_NAMES = {"en": {"diamond": "diamond", "ruby": "ruby", "sapphire": "sapphire", "emerald": "emerald",
                        "pearl": "pearl", "moissanite": "moissanite"},
                 "ar": {"diamond": "ألماس", "ruby": "ياقوت", "sapphire": "سفير", "emerald": "زمرد", "pearl": "لؤلؤ",
                        "moissanite": "موزانيت"}}
+# the phrase used inside a sentence; Arabic carries the word "stone" so every phrase reads as a noun phrase
+_STONE_WORDS = {"en": {**_STONE_NAMES["en"], "": "centre stone"},
+                "ar": {k: f"حجر {v}" for k, v in _STONE_NAMES["ar"].items()} | {"": "الحجر الرئيسي"}}
+
+
+def _stone_phrase(spec: Spec, lang: str) -> str:
+    """Name the stone only once the customer has confirmed its type; until then say "centre stone" (F1.3: the agent
+    must not present its own guess as fact)."""
+    c = _centre(spec)
+    typ = c.type if c and c.p("type").confidence >= 0.75 and c.type != "unknown" else ""
+    return _STONE_WORDS[lang].get(typ, _STONE_WORDS[lang][""])
 
 
 def _centre(spec: Spec):
@@ -135,7 +146,7 @@ def _budget_suggestion(ctx: ToolContext, spec: Spec) -> SuggestionOut | None:
 def _confirm_part(field: str, spec: Spec, lang: str) -> tuple[str, dict]:
     """A value the customer gave with a hedge is read back to them to confirm (their own value, formatted by code)."""
     c = _centre(spec)
-    stone = _STONE_WORDS[lang].get(c.type, c.type) if c else ""
+    stone = _stone_phrase(spec, lang)
     if field == "karat":
         return "confirm_karat", {"karat_value": spec.karat.value}
     if field == "size":
@@ -143,7 +154,8 @@ def _confirm_part(field: str, spec: Spec, lang: str) -> tuple[str, dict]:
     if field == "stone_carat":
         return "confirm_stone_carat", {"stone": stone, "carat_value": c.carat_each}
     if field == "stone_type":
-        return "confirm_stone_type", {"stone": stone}
+        # the guess is offered as a question ("is it a ruby, or a different stone?"), never stated as fact
+        return "confirm_stone_type", {"stone_name": _STONE_NAMES[lang].get(c.type, c.type) if c else ""}
     if field == "colour":
         return "confirm_colour", {"colour": T.COLOURS[lang].get(spec.colour.value, spec.colour.value)}
     return "confirm_piece_type", {"piece": T.PIECES[lang].get(spec.piece_type.value, spec.piece_type.value)}
@@ -158,8 +170,7 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
     if field == "karat":
         return "ask_karat", {"karat_options": T.karat_options(lang)}
     if field == "stone_carat":
-        stone = _STONE_WORDS[lang].get(suggestion.stone_type if suggestion else (_centre(spec).type if _centre(spec) else ""),
-                                       (_centre(spec).type if _centre(spec) else ""))
+        stone = _stone_phrase(spec, lang)
         if suggestion:
             return "ask_stone_carat_fit", {"budget": spec.budget_aed.value, "stone": stone,
                                            "suggested_carat": suggestion.carat, "suggested_low": suggestion.total_low,
@@ -186,7 +197,7 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     order = {f: i for i, f in enumerate(_ASK_ORDER)}
     needed.sort(key=lambda f: order.get(f, 99))
     # The stone-size question is better with a budget-fitted suggestion, which needs the karat and piece type first.
-    if "stone_carat" in needed and inp.spec.budget_aed.present and ({"karat", "piece_type"} & set(needed)):
+    if "stone_carat" in needed and inp.spec.budget_aed.present and ({"karat", "piece_type", "stone_type"} & set(needed)):
         needed.remove("stone_carat")
     # Budget is optional: only asked together with a required question, never on its own, never repeated.
     if needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked:

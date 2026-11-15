@@ -55,7 +55,10 @@ def suggest_centre_carat(base: PriceRequest, centre_index: int, book: Sequence[P
 
 def stone_request_for_fit(spec_stones, karat: int, piece_type: str, size_class: str = "medium") -> tuple[PriceRequest, int] | None:
     """Build the base request (centre stone carat left open) and the index of the centre stone."""
-    stones = [StoneRequest(type=s.type, quality=s.quality, count=s.count, carat_each=s.carat_each) for s in spec_stones]
+    # the same stones that would be priced: not "unknown" ones, and not side stones only the photo shows
+    spec_stones = [s for s in spec_stones if s.type not in ("", "unknown") and not (s.role == "side" and not s.claimed)]
+    stones = [StoneRequest(type=s.type, quality=s.quality, count=s.count, carat_each=s.carat_each, role=s.role)
+              for s in spec_stones]
     idx = next((i for i, s in enumerate(spec_stones) if s.role == "center"), None)
     if idx is None:
         return None
