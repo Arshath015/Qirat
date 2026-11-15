@@ -284,6 +284,11 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
                        f"answer to {required[0]}")
         if out is not None and any("could not parse" in e for e in out.events):
             out = None  # not a direct answer: read it as a free-form reply (the LLM understands it in context)
+        elif out is not None and len(text.split()) > 2:
+            # Only one field is asked per message, so a customer who answers it AND volunteers more ("18K rose gold, size
+            # 7") must not lose the rest: read the whole reply too, on top of the direct answer (which keeps priority).
+            out = run_tool(ctx, state, "extract_spec", {**base, "existing_spec": out.spec}, "policy",
+                           "details volunteered with the answer") or out
     if out is None and not state.escalation:
         out = run_tool(ctx, state, "extract_spec", base, "policy", "customer reply")
         if (out is not None and sug and out.accepts_suggestion and "stone_carat" in required

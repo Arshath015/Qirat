@@ -39,8 +39,8 @@ def test_demo_scenario_asks_exactly_one_question_ring_size(ctx):
 
 def test_budget_is_asked_once_and_only_after_the_required_questions(ctx):
     spec = spec_from(ctx, "gold ring")  # karat missing
-    out = call_tool("ask_customer", ctx, {"spec": spec, "max_questions": 4})
-    assert "budget_aed" not in [q.field for q in out.questions] and out.questions  # required questions first, alone
+    out = call_tool("ask_customer", ctx, {"spec": spec})
+    assert [q.field for q in out.questions] == ["karat"]  # one required question, never the budget next to it
     done = spec_from(ctx, "18K rose gold ring size 12")
     assert call_tool("ask_customer", ctx, {"spec": done}).done  # a complete first message is not held up for a budget
     out = call_tool("ask_customer", ctx, {"spec": done, "budget_ok": True})
@@ -50,10 +50,11 @@ def test_budget_is_asked_once_and_only_after_the_required_questions(ctx):
 
 def test_ask_customer_arabic_and_karat_options_pass_number_check(ctx):
     spec = spec_from(ctx, "خاتم ذهب")
-    out = call_tool("ask_customer", ctx, {"spec": spec, "language": "ar", "max_questions": 3})
-    assert out.questions and any("عيار" in q.text for q in out.questions)
-    en = call_tool("ask_customer", ctx, {"spec": Spec(), "language": "en", "max_questions": 5})
-    karat_q = next(q for q in en.questions if q.field == "karat")
+    out = call_tool("ask_customer", ctx, {"spec": spec, "language": "ar"})
+    assert [q.field for q in out.questions] == ["karat"] and "عيار" in out.questions[0].text
+    en = call_tool("ask_customer", ctx, {"spec": spec_from(ctx, "gold ring"), "language": "en"})
+    karat_q = en.questions[0]
+    assert karat_q.field == "karat"
     assert "24K" in karat_q.text and check_text(karat_q.text, KARATS).ok
 
 

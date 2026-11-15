@@ -73,7 +73,6 @@ class AskIn(BaseModel):
     language: str = "en"
     case_id: str | None = None
     already_asked: list[str] = []
-    max_questions: int = 2
     customer_said: str | None = None  # the customer's latest message, so the wording can respond to it
     photo_colour: str | None = None  # the metal colour read from their photo, to confirm in the same message
     budget_ok: bool = False  # the conversation is already under way and every required question is settled
@@ -233,14 +232,12 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     # Budget is optional: asked once, on its own, only after every required question (karat, size, stones...) is settled.
     if inp.budget_ok and not needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked:
         needed = ["budget_aed"]
-    chosen = needed[: inp.max_questions]
+    # ONE field per message, always. Earlier versions asked up to two due fields in one message (max_questions=2), and a
+    # later patch only separated read-backs from open questions, so "is it 18K, and is the centre stone a diamond?" still
+    # went out as one message and one "yes" could not be told apart from two answers.
+    chosen = needed[:1]
     if not chosen:
         return AskOut(questions=[], done=True)
-    # A read-back ("is it 18K gold?") is a yes/no question and is asked alone (with other read-backs), never in the same
-    # message as an open question: one "yes, diamond" would otherwise answer two things at once (F3-3)
-    readbacks = [f for f in chosen if f != "budget_aed" and _is_confirm(inp.spec, f)]
-    if readbacks:
-        chosen = readbacks
     suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen and inp.spec.is_missing("stone_carat") else None
     confirming = [f for f in chosen if f != "budget_aed" and _is_confirm(inp.spec, f)]
     parts = [_part(f, inp.spec, inp.language, suggestion) for f in chosen]

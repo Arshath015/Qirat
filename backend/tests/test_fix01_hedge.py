@@ -110,20 +110,24 @@ def asked_bodies(db):
 
 def test_case1_hedged_answers_get_a_confirm_question_not_a_quote(ctx, db):
     st = start_case(ctx, CASE1_FIRST)
-    assert set(st.pending_fields) >= {"karat", "size"}
+    assert st.pending_fields == ["karat"]  # one field per message
     st = customer_reply(ctx, st.case_id, CASE1_REPLY)
     assert st.spec.karat.hedged and st.spec.size.hedged and st.spec.size.value.number == D("7")
     assert st.quote_id is None  # nothing is priced off unconfirmed values
-    assert "karat" in st.confirming and "size" in st.confirming
+    assert st.confirming == ["karat"]  # the karat is read back first, alone
     last = asked_bodies(db)[-1]
-    assert "18K" in last and "7" in last and "sure" in last.lower()  # reads their own values back
+    assert "18K" in last and "7" not in last and "sure" in last.lower()  # reads their own value back
+    st = customer_reply(ctx, st.case_id, "yes")
+    assert st.confirming == ["size"] and "7" in asked_bodies(db)[-1]  # then the size, in its own message
 
 
 def test_yes_confirms_exactly_what_was_read_back(ctx, db):
     st = start_case(ctx, CASE1_FIRST)
     st = customer_reply(ctx, st.case_id, CASE1_REPLY)
-    st = customer_reply(ctx, st.case_id, "yes")
+    st = customer_reply(ctx, st.case_id, "yes")  # confirms the karat that was read back, and only that
     assert st.spec.karat.confidence == 1.0 and st.spec.karat.source.value == "customer_answer" and not st.spec.karat.hedged
+    assert st.spec.size.hedged and st.spec.size.confidence < 0.6
+    st = customer_reply(ctx, st.case_id, "yes")  # now the size
     assert st.spec.size.confidence == 1.0 and not st.spec.size.hedged
 
 

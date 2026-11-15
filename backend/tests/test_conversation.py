@@ -188,9 +188,9 @@ def test_budget_conversation_end_to_end_with_a_suggestion_and_a_yes(ctx, db):
         json.dumps({"karat": 18}), json.dumps({"accepts_suggestion": True}),
     ])
     st = start_case(ctx, SENTENCE)
-    assert st.pending_fields == ["karat", "size"]  # not the stone size yet: it needs the karat first
+    assert st.pending_fields == ["karat"]  # one field per message; not the stone size yet: it needs the karat first
     first = db.query(Outbox).filter_by(kind="question").one().body
-    assert first.startswith("Certainly.") and "karat" in first.lower() and "ring size" in first.lower()
+    assert first.startswith("Certainly.") and "karat" in first.lower() and "ring size" not in first.lower()
 
     st = customer_reply(ctx, st.case_id, "18K, ring size 12")
     assert st.pending_fields == ["stone_type"] and "stone_type" in st.confirming  # the model's "diamond" is only a guess

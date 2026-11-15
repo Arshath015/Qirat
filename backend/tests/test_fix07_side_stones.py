@@ -31,9 +31,15 @@ def test_side_only_stones_are_read_without_a_phantom_centre_stone():
 
 def test_case3_arabic_asks_for_the_side_stones_before_any_price(ctx, db, tmp_path):
     st = start_case(ctx, CASE3, image_path=photo(tmp_path))
+    assert st.pending_fields == ["piece_type"]
+    st = customer_reply(ctx, st.case_id, "خاتم")
     st = customer_reply(ctx, st.case_id, CASE3_AR_KARAT)
-    assert "karat" in st.pending_fields  # the hedged "maybe 18?" is not settled, so it is asked again
-    st = customer_reply(ctx, st.case_id, "خاتم، عيار 18")
+    assert st.pending_fields == ["karat"]  # the hedged "maybe 18?" is not settled, so it is read back
+    st = customer_reply(ctx, st.case_id, "نعم")
+    for _ in range(3):  # colour and the side stones, one question at a time
+        if any(f in st.pending_fields for f in ("side_stone_type", "side_stone_carat")):
+            break
+        st = customer_reply(ctx, st.case_id, "ذهب وردي")
     pending = st.pending_fields
     assert any(f in pending for f in ("side_stone_type", "side_stone_carat")), pending
     assert st.price_failure is None and "Carat weight needed" not in str(st.price_failure)

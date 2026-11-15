@@ -79,8 +79,11 @@ def test_arabic_conversation_end_to_end(ctx, db):
 def test_arabic_karat_question_lists_options_in_arabic_digits(ctx):
     from app.tools import call_tool
     from app.spec.schema import Spec
-    out = call_tool("ask_customer", ctx, {"spec": Spec(), "language": "ar", "max_questions": 5})
-    text = next(q.text for q in out.questions if q.field == "karat")
+    from app.spec.extract import extract
+    spec = extract("خاتم", llm=None, settings=ctx.settings).spec  # the piece type is known, so the karat is the next question
+    out = call_tool("ask_customer", ctx, {"spec": spec, "language": "ar"})
+    assert [q.field for q in out.questions] == ["karat"]
+    text = out.questions[0].text
     assert "٢٤" in text and "٩" in text and "24" not in text
     assert check_text(text, [24, 22, 21, 18, 14, 9]).ok
 

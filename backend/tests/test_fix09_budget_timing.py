@@ -20,6 +20,7 @@ def test_the_first_turn_never_asks_for_a_budget(ctx, db):
 
 def test_case3_budget_waits_until_karat_and_stones_are_settled_then_is_asked_once(ctx, db):
     st = start_case(ctx, CASE3_FIRST)
+    st = customer_reply(ctx, st.case_id, "خاتم")
     st = customer_reply(ctx, st.case_id, CASE3_REPLY)  # hedged karat, and "no budget" said in passing
     assert "budget_aed" not in st.pending_fields and "karat" in st.pending_fields
     answers = {"piece_type": "خاتم", "karat": "نعم", "colour": "ذهب وردي", "side_stone_type": "ألماس",
