@@ -54,7 +54,7 @@ export default function History() {
                 return (
                   <tr key={q.quote_id as string}>
                     <td>{when(q.date as string)}</td>
-                    <td><Link to={`/jeweller/quotes/${q.quote_id}`}><strong>{q.quote_id as string}</strong></Link><div className="muted small">{q.case_id as string} · v{q.version as number}</div></td>
+                    <td><Link to={`/jeweller/quotes/${q.quote_id}`}><strong>{q.quote_id as string}</strong></Link><div className="muted small">{q.case_id as string} · v{q.version as number}{q.option ? ` · ${q.option === "stock" ? "stock option" : "custom option"}` : ""}</div></td>
                     <td>{q.summary as string}</td>
                     <td className="num">{range(q.total_low, q.total_high)}</td>
                     <td><span className={`badge dot ${st.tone}`}>{st.label}</span>{q.rejected_reason ? <div className="muted small">{q.rejected_reason as string}</div> : null}</td>

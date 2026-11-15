@@ -286,3 +286,12 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .stock-card figcaption { display: grid; gap: 2px; font-size: 13.5px; }
 .stock-price { font-weight: 650; font-variant-numeric: tabular-nums; }
 .qc-option { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--gold); margin-bottom: 4px; }
+.bundle { margin-bottom: 16px; }
+.bundle-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.bundle-opt { display: grid; gap: 8px; align-content: start; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.bundle-opt.current { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.opt-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.opt-photo { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--surface-2); border-radius: var(--radius-sm); border: 1px solid var(--line); display: grid; place-items: center; }
+.opt-price { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.opt-price small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.opt-pick { display: flex; gap: 8px; align-items: center; font-weight: 600; }

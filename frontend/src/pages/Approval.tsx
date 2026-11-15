@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, aed, Json, jewellerApi, range } from "../api";
+import BundlePanel from "../components/BundlePanel";
 import Icon from "../components/Icon";
 import { useToast } from "../components/Toast";
 
@@ -89,6 +90,12 @@ export default function Approval() {
     setBusy(false);
   }
 
+  function decideBundle(approve: string[], acknowledged: string[], rejectReason?: string) {
+    const b = d!.bundle as Json;
+    void act(() => jewellerApi.decideBundle(b.id as string, { approve, acknowledged, reject_reason: rejectReason }),
+      () => approve.length === 2 ? "Both options approved and sent to the customer" : approve.length === 1 ? `The ${approve[0]} option was approved and sent` : "Neither option was offered");
+  }
+
   function applyEdits() {
     const body: Json = { sku: edit.sku || undefined };
     if (edit.weight !== "") body.confirmed_weight_g = edit.weight; else if (d!.confirmed_weight_g) body.clear_confirmed_weight = true;
@@ -138,6 +145,8 @@ export default function Approval() {
           </div>
         )}
       </div>
+
+      {d.bundle && <BundlePanel key={(d.bundle as Json).id as string + String((d.bundle as Json).status)} bundle={d.bundle as Json} quoteId={d.quote_id as string} busy={busy} onDecide={decideBundle} />}
 
       <div className="approval-grid">
         <div className="stack">
@@ -235,7 +244,7 @@ export default function Approval() {
             <header><h2>Closest stock pieces</h2><span className="muted small">exact prices</span></header>
             <p className="muted small" style={{ margin: 0, padding: "10px 18px 0" }}>
               "Use this piece" switches the quote to that stock item's exact price instead of the custom estimate. It creates a new version that needs your approval.
-              {pending && d.chosen_sku ? <> <button type="button" className="btn ghost sm" disabled={busy} onClick={() => priceAs("__custom__", "Back to the custom estimate")}>Use the custom estimate instead</button></> : null}
+              {pending && !d.bundle && d.chosen_sku ? <> <button type="button" className="btn ghost sm" disabled={busy} onClick={() => priceAs("__custom__", "Back to the custom estimate")}>Use the custom estimate instead</button></> : null}
             </p>
             {matches.length === 0 && <div className="body"><p className="muted">No stock pieces.</p></div>}
             {compare && (photoUrl || compare.image_url) && (
@@ -261,7 +270,7 @@ export default function Approval() {
                 <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}
                   {(m.reasons as string[] | undefined)?.length ? <div style={{ color: "var(--warn)" }}>Differs: {(m.reasons as string[]).join("; ")}</div> : null}
                 </div>
-                {pending ? (
+                {pending && !d.bundle ? (
                   d.chosen_sku === m.sku
                     ? <span className="badge ok" style={{ justifySelf: "end" }}>In use</span>
                     : <button type="button" className="btn sm" style={{ justifySelf: "end" }} disabled={busy || !m.total}
@@ -272,7 +281,7 @@ export default function Approval() {
             ))}
           </section>
 
-          {pending && (
+          {pending && !d.bundle && (
             <details className="card fold">
               <summary><span><Icon name="edit" /> Edit and re-price</span><span className="muted small">creates a new version</span></summary>
               <div className="body" style={{ display: "grid", gap: 14 }}>
@@ -318,7 +327,7 @@ export default function Approval() {
         </div>
       </div>
 
-      {pending && (
+      {pending && !d.bundle && (
         <div className="decision-bar" role="region" aria-label="Decision">
           {ackRequired.length > 0 && (
             <fieldset className="ack" style={{ border: "none", padding: 0, margin: 0, flexBasis: "100%" }}>

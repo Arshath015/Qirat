@@ -117,3 +117,23 @@ Judgement calls made while building, so they can be reviewed in one place.
   for a colour that came from the photo).
 - **F3-2 / Needs attention card:** no flags/confidence column, no photo, no link to a case page, no contact detail.
 - Ring size 14 is accepted with no sanity check (nothing flagged).
+
+## Stock or custom: the customer chooses (planner branch)
+
+After stock matching the customer is asked whether they want **stock options, a custom quote, or both** (three chips; English and
+Arabic). It is its own branch (`planner/stock_choice.py`, `tools/stock.py`, `approval/bundle.py`); the single-quote path is
+untouched and is what runs when the customer does not engage, nothing similar is in stock, or `QIRAT_STOCK_CHOICE_ENABLED=false`
+(the existing test suite runs with it off; the feature's own tests turn it on). Settings: `stock_choice_enabled`,
+`stock_choice_min_score` (0.60), `stock_choice_max_options` (3).
+
+- **custom**: priced as a custom estimate (the stock match is not used). **stock**: the customer sees up to three pieces (catalog
+  photo and exact price, VAT included, from the same matcher and pricing engine) and picks one; that exact piece is priced and the
+  normal flow follows. **both**: they pick a piece, then a custom quote and that piece's exact quote are prepared as one bundle.
+- **Bundle approval**: one entry in the queue ("Custom + stock"). The jeweller approves one, both or neither in a single step
+  (`POST /api/jeweller/bundles/{id}/decide`); the acknowledgement gate is checked for every approved option, all or nothing. A
+  bundled quote cannot be approved, rejected or edited on its own. Whatever is approved is sent (one option: it carries on as an
+  ordinary quote with a job ticket and rate watch; both: the customer accepts one with its own Accept button, the other closes as
+  "superseded", and the job ticket opens for the accepted one).
+- **Not done / limits**: no rate watch or re-pricing while both options wait for the customer to choose (a watch starts only for a
+  single sent option); a bundled quote cannot be edited (re-price) by the jeweller; the new `quote_bundles` table is created by
+  `create_all` (no migration tool in this project).

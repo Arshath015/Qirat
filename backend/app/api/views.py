@@ -7,7 +7,7 @@ from pathlib import Path
 from app.approval.service import ack_required
 from app.api.catalog import catalog_url
 from app.messages.quick import quick_replies
-from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, QuoteBundle, QuoteRow
+from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, PriceBook, QuoteBundle, QuoteRow
 from app.pricing.types import Quote
 from app.spec.schema import Spec
 from app.tools.core import ToolContext
@@ -118,6 +118,28 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
     return rows
 
 
+def bundle_view(ctx: ToolContext, row: QuoteRow) -> dict | None:
+    """The custom + stock pair this quote belongs to, as the approval screen shows it: both options side by side."""
+    from app.approval.bundle import bundle_of, option_of, quote_ids
+    b = bundle_of(ctx.session, row.id)
+    if b is None:
+        return None
+    piece = ctx.session.query(PriceBook).filter(PriceBook.sku == b.stock_sku).first()
+    options = []
+    for opt, qid in quote_ids(b).items():
+        q = ctx.session.get(QuoteRow, qid)
+        flags = list(q.flags_json or [])
+        item = {"option": opt, "quote_id": qid, "status": q.status, "kind": q.kind, "version": q.version,
+                "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"], "flags": flags,
+                "ack_required": ack_required(flags)}
+        if opt == "stock":
+            item.update({"sku": b.stock_sku, "name_en": piece.name_en if piece else None, "name_ar": piece.name_ar if piece else None,
+                         "image_url": catalog_url(piece.image_path if piece else None)})
+        options.append(item)
+    return {"id": b.id, "status": b.status, "this": option_of(b, row.id), "decided_by": b.decided_by,
+            "decided_at": b.decided_at.isoformat() if b.decided_at else None, "options": options}
+
+
 def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
     spec = Spec.model_validate(row.spec_json) if row.spec_json else Spec()
     quote = Quote.model_validate(row.quote_json)
@@ -149,6 +171,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
                     "glb_note": prev.get("glb_note"), "error": prev.get("error"), "provider": prev.get("provider")},
         "versions": versions, "approved_by": row.approved_by, "rejected_reason": row.rejected_reason,
         "job_ticket_id": ticket.id if ticket else None, "conversation": conversation(ctx, row.case_id),
+        "bundle": bundle_view(ctx, row),
     }
 
 

@@ -12,8 +12,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.approval.edit import QuoteEdits, edit_quote
+from app.approval.bundle import bundle_of, decide_bundle, option_of
 from app.approval.service import ApprovalError, approve, reject
-from app.db.models import Case, QuoteRow, Reminder
+from app.db.models import Case, PriceBook, QuoteBundle, QuoteRow, Reminder
 from app.planner.loop import resume
 from app.pricing.repo import append_gold_rate
 from app.pricing.types import KARATS
@@ -42,6 +43,9 @@ def _first_message(ctx, case_id: str) -> str:
 @router.get("/queue")
 def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
     pending = ctx.session.query(QuoteRow).filter_by(status="pending_approval").order_by(QuoteRow.created_at).all()
+    bundles = {b.custom_quote_id: b for b in ctx.session.query(QuoteBundle).filter_by(status="pending")}
+    hidden = {b.stock_quote_id for b in bundles.values()}  # a bundle is ONE decision: it is listed once, under its custom quote
+    pending = [q for q in pending if q.id not in hidden]
     attention = ctx.session.query(Case).filter(Case.status == "needs_attention").all()
     due = ctx.session.query(Reminder).filter_by(status="due").all()
     return {
@@ -51,9 +55,40 @@ def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
                      "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"],
                      "flags": q.flags_json or [], "created_at": q.created_at.isoformat(),
                      "summary": _summary(q.spec_json), "request": _first_message(ctx, q.case_id),
-                     "has_photo": bool(((q.spec_json or {}).get("reference_images")))} for q in pending],
+                     "has_photo": bool(((q.spec_json or {}).get("reference_images"))),
+                     "bundle": _bundle_row(ctx, bundles[q.id]) if q.id in bundles else None} for q in pending],
         "needs_attention": [attention_view(ctx, c) for c in attention],
     }
+
+
+def _bundle_row(ctx, b: QuoteBundle) -> dict:
+    stock = ctx.session.get(QuoteRow, b.stock_quote_id)
+    piece = ctx.session.query(PriceBook).filter(PriceBook.sku == b.stock_sku).first()
+    return {"id": b.id, "stock_quote_id": b.stock_quote_id, "stock_sku": b.stock_sku, "stock_name": piece.name_en if piece else b.stock_sku,
+            "stock_total": stock.quote_json["total_low"] if stock else None}
+
+
+class DecideBody(BaseModel):
+    approve: list[str] = []  # any of "custom", "stock"; the rest are rejected
+    acknowledged: list[str] = []
+    reject_reason: str | None = None
+
+
+@router.post("/bundles/{bundle_id}/decide")
+def decide(bundle_id: str, body: DecideBody, ctx=CtxDep, who: Jeweller = JewellerDep):
+    """Approve one, both or neither of a bundle's two quotes in one step, then let the case carry on (send what was approved)."""
+    b = ctx.session.get(QuoteBundle, bundle_id)
+    if b is None:
+        raise HTTPException(404, "Unknown bundle.")
+    try:
+        decide_bundle(ctx.session, bundle_id, who.name, ctx.now(), approve=body.approve, acknowledged=body.acknowledged,
+                      reject_reason=body.reject_reason)
+    except ApprovalError as e:
+        raise HTTPException(409, str(e))
+    state = resume(ctx, b.case_id)  # sends whichever were approved
+    row = ctx.session.get(QuoteRow, b.custom_quote_id)
+    ctx.session.refresh(row)
+    return {**quote_detail(ctx, row), "case_outcome": state.outcome, "escalation": state.escalation}
 
 
 HISTORY_STATUSES = ("approved", "sent", "accepted", "rejected", "superseded")
@@ -73,7 +108,8 @@ def history(status: str | None = None, limit: int = 200, ctx=CtxDep, who: Jewell
         {"quote_id": q.id, "case_id": q.case_id, "version": q.version, "kind": q.kind, "status": q.status,
          "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"], "summary": _summary(q.spec_json),
          "date": (q.approved_at or q.created_at).isoformat(), "created_at": q.created_at.isoformat(),
-         "decided_by": q.approved_by, "rejected_reason": q.rejected_reason, "supersedes": q.supersedes} for q in rows]}
+         "decided_by": q.approved_by, "rejected_reason": q.rejected_reason, "supersedes": q.supersedes,
+         "option": (lambda b: option_of(b, q.id) if b else None)(bundle_of(ctx.session, q.id))} for q in rows]}
 
 
 def _row(ctx, quote_id: str) -> QuoteRow:
