@@ -16,3 +16,10 @@ Judgement calls made while building, so they can be reviewed in one place.
 - The engine **refuses** (typed exceptions) instead of guessing: missing/stale rate, no weight band, no stone rate, missing carat for a per-carat stone. The planner turns `MissingInputError` into a question for the customer.
 - A jeweller-entered making charge and a jeweller-confirmed weight appear as source ids `jeweller_override` and `jeweller_confirmed_weight`. These are not table rows. VAT's source is `config:vat_rate`.
 - `max_rate_age_hours` defaults to 36 in settings. The engine itself has no default.
+
+## Step 2: number check
+- Allowed numbers for a quote = every Decimal in the pricing `Quote` (lines, subtotals, totals, weights, rate, karat, VAT %) plus numbers inside the engine's own `formula` strings (stone counts, carats, per-gram rates), plus any number the customer supplied (e.g. budget) that the caller declares.
+- Quote messages must also **contain** the total(s); a range quote must show both ends (`require_totals`).
+- Identifiers (`SKU-001`, `gr_000001`, `Q-2026-0042`), ISO dates and clock times are ignored. Numbers written as words are not detected; templates never emit them.
+- Every check is logged to `number_check_log` (ok and blocked), which also feeds the eval report's mismatch count.
+- Arabic output uses Arabic-Indic digits; the check reads both scripts.

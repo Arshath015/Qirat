@@ -56,3 +56,17 @@ class GoldRateLog(Base):
     effective_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class NumberCheckLog(Base):
+    """One row per outgoing message/PDF checked. ok=False rows are blocked sends."""
+
+    __tablename__ = "number_check_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(DateTime)
+    target: Mapped[str] = mapped_column(String(16))  # message | pdf
+    target_ref: Mapped[str | None] = mapped_column(String(64), index=True)  # quote id etc.
+    ok: Mapped[bool] = mapped_column(Boolean, index=True)
+    mismatches_json: Mapped[list | None] = mapped_column(JSON)
+    missing_json: Mapped[list | None] = mapped_column(JSON)
+    excerpt: Mapped[str | None] = mapped_column(Text)
