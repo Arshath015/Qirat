@@ -17,9 +17,11 @@ function JewellerArea() {
     <Routes>
       <Route element={<ConsoleShell onSignOut={signOut} />}>
         <Route index element={<Queue />} />
+        <Route path="approvals" element={<Queue />} />
         <Route path="quotes/:quoteId" element={<Approval />} />
         <Route path="rates" element={<Rates />} />
         <Route path="cases/:caseId/trace" element={<Trace />} />
+        <Route path="*" element={<Navigate to="/jeweller" replace />} />
       </Route>
     </Routes>
   );
