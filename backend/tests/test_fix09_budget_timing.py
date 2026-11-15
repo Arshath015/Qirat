@@ -22,10 +22,13 @@ def test_case3_budget_waits_until_karat_and_stones_are_settled_then_is_asked_onc
     st = start_case(ctx, CASE3_FIRST)
     st = customer_reply(ctx, st.case_id, CASE3_REPLY)  # hedged karat, and "no budget" said in passing
     assert "budget_aed" not in st.pending_fields and "karat" in st.pending_fields
-    st = customer_reply(ctx, st.case_id, "خاتم ذهب وردي عيار 18")
-    assert "budget_aed" not in st.pending_fields  # the side stones are still to be asked
-    for reply in ("ألماس", "0.02 قيراط"):
-        st = customer_reply(ctx, st.case_id, reply)
+    answers = {"piece_type": "خاتم", "karat": "نعم", "colour": "ذهب وردي", "side_stone_type": "ألماس",
+               "side_stone_carat": "0.02 قيراط"}
+    for _ in range(8):  # answer everything that is asked
+        if st.pending_fields == ["budget_aed"]:
+            break
+        assert "budget_aed" not in st.pending_fields, st.pending_fields  # never next to a required question
+        st = customer_reply(ctx, st.case_id, "، ".join(answers[f] for f in st.pending_fields))
     assert st.pending_fields == ["budget_aed"]  # everything required is settled: now, once, on its own
     st = customer_reply(ctx, st.case_id, "ما عندي ميزانية")
     assert "budget_aed" not in st.pending_fields and st.ask_attempts["budget_aed"] == 1

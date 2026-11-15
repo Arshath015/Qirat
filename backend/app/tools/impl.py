@@ -236,6 +236,11 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     chosen = needed[: inp.max_questions]
     if not chosen:
         return AskOut(questions=[], done=True)
+    # A read-back ("is it 18K gold?") is a yes/no question and is asked alone (with other read-backs), never in the same
+    # message as an open question: one "yes, diamond" would otherwise answer two things at once (F3-3)
+    readbacks = [f for f in chosen if f != "budget_aed" and _is_confirm(inp.spec, f)]
+    if readbacks:
+        chosen = readbacks
     suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen and inp.spec.is_missing("stone_carat") else None
     confirming = [f for f in chosen if f != "budget_aed" and _is_confirm(inp.spec, f)]
     parts = [_part(f, inp.spec, inp.language, suggestion) for f in chosen]

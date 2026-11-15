@@ -398,7 +398,11 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
 def _take_side_type_answer(new: Spec, existing: Spec | None, asked: list[str]) -> str | None:
     """While the side stones' TYPE is the open question, a stone word in the reply answers it. Rules would read that word as
     a brand-new centre stone; drop that phantom (no carat, nothing else) so the request keeps its real shape."""
-    if "side_stone_type" not in asked or existing is None or existing.centre_stone() is not None:
+    if existing is None or existing.centre_stone() is not None:
+        return None
+    # asked about, or volunteered ("yes, diamond") while the only stones on the request are side stones of unknown type
+    if "side_stone_type" not in asked and not any(
+            s.type in ("", "unknown") for s in existing.claimed_side_stones()):
         return None
     phantom = new.centre_stone()
     if phantom is None or phantom.carat_each is not None:

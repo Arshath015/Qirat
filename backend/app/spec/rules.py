@@ -37,9 +37,9 @@ METAL_KEYWORDS = {"gold": [r"\bgold\b", "ذهب"], "platinum": [r"\bplatinum\b",
 COLOUR_KEYWORDS = {"yellow": [r"\byellow\b", "اصفر"], "white": [r"\bwhite\b", "ابيض"],
                    "rose": [r"\brose\b", r"\bpink gold\b", "وردي", "روز"]}
 STONE_KEYWORDS = {
-    "diamond": [r"\bdiamonds?\b", "الماس"],
-    "ruby": [r"\bruby\b", r"\brubies\b", "ياقوت احمر", "روبي"],
-    "sapphire": [r"\bsapphires?\b", "ياقوت ازرق", "سفير"],
+    "diamond": [r"\bdiamonds?\b", "الماس", "(?<![ء-ي])ماس(?![ء-ي])"],
+    "ruby": [r"\bruby\b", r"\brubies\b", "ياقوت احمر", "روبي", r"ياقوت(?!\s*(ازرق|احمر))"],  # a bare ياقوت is a ruby
+    "sapphire": [r"\bsapphires?\b", "ياقوت ازرق", "سفير", "صفير", "سفاير"],
     "emerald": [r"\bemeralds?\b(?!\s*-?\s*cut)", "زمرد"],
     "pearl": [r"\bpearls?\b", "لؤلؤ"],
     "moissanite": [r"\bmoissanite\b", "موزانيت"],
@@ -189,6 +189,13 @@ def is_affirmative(text: str) -> bool:
     if re.search(r"\b(no|not|don'?t|dont|nope|instead|rather)\b|^لا\b", t[:40]):
         return False
     return bool(re.match(rf"^{_YES}\b", t))
+
+
+def has_more_than_yes(text: str) -> bool:
+    """True when a message that starts with a yes also says something else ("نعم، ألماس", "yes diamonds")."""
+    t = prepare(text).strip(" .!,؟?،")
+    rest = re.sub(rf"^{_YES}\b[\s,.!؟?،]*", "", t)
+    return len(re.sub(r"[^\w]", "", rest)) >= 2
 
 
 def extract_rules(text: str) -> dict:

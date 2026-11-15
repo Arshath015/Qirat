@@ -268,6 +268,12 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         # a plain "yes" to "just to be sure, is it 18K?": confirm exactly what was read back
         out = run_tool(ctx, state, "extract_spec", {**base, "confirm_fields": confirmed}, "policy",
                        "confirmed " + ", ".join(confirmed))
+        rest = [f for f in state.pending_fields if f not in confirmed]
+        if out is not None and rules.has_more_than_yes(text):
+            # "yes, diamond": the yes confirms what was read back; the rest of the message is read as a normal reply
+            out2 = run_tool(ctx, state, "extract_spec", {**base, "existing_spec": out.spec, "asked": rest}, "policy",
+                            "the rest of a yes-plus-answer reply")
+            out = out2 or out
     elif sug and "stone_carat" in required and rules.is_affirmative(text):
         # a plain "yes" to the budget-fitted size we proposed
         out = run_tool(ctx, state, "extract_spec",
