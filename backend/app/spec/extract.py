@@ -36,7 +36,7 @@ class Method(str, Enum):
 class RawStone(BaseModel):
     model_config = {"extra": "forbid"}
     type: str
-    count: int = 1
+    count: int | None = None  # None = the model did not say; never a silent 1
     carat_each: Decimal | None = None
     quality: str | None = None
     shape: str | None = None
@@ -172,11 +172,16 @@ def _fill_from_llm(spec: Spec, raw: RawSpec, text: str, has_image: bool) -> None
             _set(spec.budget_aed, raw.budget_aed, CONF_STATED, Source.TEXT)
     if raw.stones:  # per role: what the text already gave wins, the model only adds a role that is still missing
         have = {s.role for s in spec.stones.value or []}
-        add = [StoneSpec(**s.model_dump()) for s in raw.stones if s.role not in have]
+        wanted = [s for s in raw.stones if s.role not in have]
+        add = [StoneSpec(**{**s.model_dump(), "count": s.count or 1}) for s in wanted]
         if add:
             conf, src = conf_for(add[0].type)
-            for s in add:
+            stated = {int(n) for n in _numbers(text) if n == int(n)}
+            for s, r in zip(add, wanted):
                 s.stamp(conf, src.value)
+                # a count is the customer's only if their words contain it; the model's guess (or its default of 1) is not
+                if r.count is None or r.count not in stated:
+                    s.prov.pop("count", None)
             _set_stones(spec, [*(spec.stones.value or []), *add], spec.stones.confidence or conf,
                         spec.stones.source or src, stamp=False)
     if raw.engraving and not spec.engraving.present:
@@ -240,6 +245,10 @@ def add_photo_side_stones(spec: Spec) -> None:
     if not (ph and ph.available and ph.visible_stones):
         return
     stones = list(spec.stones.value or [])
+    for s in stones:
+        if s.role == "side" and not s.count_known:  # the customer said "pave" but not how many: the photo's count, as such
+            s.count = ph.visible_stones
+            s.set_field("count", 0.4, Source.PHOTO.value)
     if any(s.role == "side" for s in stones):
         return
     side = StoneSpec(type="unknown", count=ph.visible_stones, role="side")
@@ -251,16 +260,19 @@ def add_photo_side_stones(spec: Spec) -> None:
         _set(spec.stones, stones, 0.4, Source.PHOTO)
 
 
-def record_stone_count_change(spec: Spec) -> None:
+def record_stone_count_change(spec: Spec, text: str = "") -> None:
     """The customer asked for N side stones and the photo shows a different number: that is a modification request, not a
     reading of the photo. Keep it in its own field (source customer_modification) and stamp the stone's count with the same
     source, so the jeweller sees both "photo: 5" and "customer wants: 3" instead of a photo-sourced 3."""
     ph = spec.photo
     if not (ph and ph.available and ph.visible_stones):
         return
+    # only a count the customer's OWN words state counts as a request: not a default, a model guess, or a number that only
+    # appeared in one of our own questions (F2-1: a placeholder "1" was read back as "the customer wants 1 stone")
+    said = {s.count for s in (rules.extract_rules(text)["stones"] or []) if s.role == "side"} if text else set()
     for s in spec.claimed_side_stones():
         p = s.p("count")
-        if p.source in (None, "photo") or s.count == ph.visible_stones or s.count is None:
+        if p.source in (None, "photo") or s.count == ph.visible_stones or s.count is None or s.count not in said:
             continue
         if p.source != Source.JEWELLER_EDIT.value:
             s.set_field("count", p.confidence, Source.CUSTOMER_MODIFICATION.value, p.hedged)
@@ -528,5 +540,5 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
             if hedge.message_hedged(text):
                 target.set_field("type", HEDGE_CAP, Source.CUSTOMER_ANSWER.value, True)
     _answer_asked_fields(merged, text, asked or [], events)
-    record_stone_count_change(merged)
+    record_stone_count_change(merged, text)
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

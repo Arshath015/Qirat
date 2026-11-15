@@ -88,6 +88,12 @@ class StoneSpec(BaseModel):
     def set_field(self, field: str, confidence: float, source: str, hedged: bool = False) -> None:
         self.prov[field] = Prov(confidence=confidence, source=source, hedged=hedged)
 
+    @property
+    def count_known(self) -> bool:
+        """A centre stone is one stone. A side stone's count is known only once someone (photo, customer, jeweller) gave it:
+        the model's default of 1 is a placeholder, and no question may print it as if it were a figure."""
+        return self.role != "side" or "count" in self.prov
+
     def stamp(self, confidence: float, source: str) -> None:
         """Give every detail that has a value the same provenance (used when a stone is first read)."""
         for f in ("type", "count", "carat"):
@@ -205,6 +211,8 @@ class Spec(BaseModel):
             if getattr(a, "present", False) and a.hedged:
                 flags.append(f"unconfirmed:{name}")
         flags += self._implausible()
+        if any(s.role == "side" and s.claimed and not s.count_known for s in self.stones.value or []):
+            flags.append("side_stones:count_unknown")  # said to be there, number never given: not priced as a figure
         if self.photo and self.photo.available:
             if self.photo.visible_stones and not self.stones.present:
                 flags.append("photo:stones_visible")  # the photo shows stones the customer did not mention

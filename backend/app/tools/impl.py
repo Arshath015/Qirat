@@ -178,16 +178,22 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
     """(template name, variables) for one question. Numbers here are constants or engine/customer figures."""
     if field in ("side_stone_type", "side_stone_carat"):
         s = _side(spec, field)
-        n = s.count if s else 0
+        # never print a number nobody gave: until a count exists the question is asked about "the side stones"
+        counted = bool(s and s.count_known)
+        n = s.count if counted else None
+        known = bool(s and s.type not in ("", "unknown") and s.p("type").confidence >= 0.75)
+        g = "" if counted else "_generic"
         if not spec.is_missing(field) and not (field == "side_stone_carat" and s and s.carat_each is None):
             if field == "side_stone_type":
-                return "confirm_side_stone_type", {"count": n, "stone_name": _STONE_NAMES[lang].get(s.type, s.type)}
-            return "confirm_side_stone_carat", {"count": n, "carat_value": s.carat_each}
+                v = {"stone_name": _STONE_NAMES[lang].get(s.type, s.type)}
+                return f"confirm_side_stone_type{g}", ({"count": n, **v} if counted else v)
+            v = {"carat_value": s.carat_each}
+            return f"confirm_side_stone_carat{g}", ({"count": n, **v} if counted else v)
         if field == "side_stone_type":
-            return "ask_side_stone_type", {"count": n}
-        known = s and s.type not in ("", "unknown") and s.p("type").confidence >= 0.75
-        return "ask_side_stone_carat", {"count": n, "stone": _STONE_WORDS[lang].get(s.type, "") if known else
-                                        _STONE_WORDS[lang][""]}
+            return ("ask_side_stone_type", {"count": n}) if counted else ("ask_side_stone_type_generic", {})
+        if counted and known:
+            return "ask_side_stone_carat", {"count": n, "stone": _STONE_WORDS[lang].get(s.type, "")}
+        return "ask_side_stone_carat_generic", {}
     if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
         return _confirm_part(field, spec, lang)
     if field == "size":
