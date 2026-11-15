@@ -22,8 +22,29 @@ class Settings(BaseSettings):
     flag_below_confidence: float = 0.75
     # Privacy.
     retention_days: int = 30
-    # Preview.
+    # LLM (one provider behind app.llm.base.LLMProvider; swap via QIRAT_LLM_PROVIDER).
+    llm_provider: str = "fake"  # fake | groq
+    llm_primary_model: str = "openai/gpt-oss-120b"
+    llm_fallback_model: str = "openai/gpt-oss-20b"
+    llm_vision_model: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    llm_request_timeout_seconds: float = 20.0
+    llm_max_retries: int = 2
+    groq_api_key: str | None = None
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    # Preview (never blocks a quote).
+    preview_provider: str = "offline_demo"  # offline_demo | comfyui | none
     preview_timeout_seconds: float = 20.0
+    comfyui_base_url: str = "http://127.0.0.1:8188"
+    comfyui_checkpoint: str = "sd_xl_base_1.0.safetensors"
+    comfyui_denoise_strength: float = 0.75
+    comfyui_steps: int = 28
+    comfyui_cfg_scale: float = 7.0
+    comfyui_poll_interval_seconds: float = 1.5
+    # Matching.
+    match_auto_select_threshold: float = 0.72
+    match_top_n: int = 3
+    # Files.
+    media_dir: str = "./var/media"
 
 
 @lru_cache

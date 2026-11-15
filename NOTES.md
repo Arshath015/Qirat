@@ -23,3 +23,15 @@ Judgement calls made while building, so they can be reviewed in one place.
 - Identifiers (`SKU-001`, `gr_000001`, `Q-2026-0042`), ISO dates and clock times are ignored. Numbers written as words are not detected; templates never emit them.
 - Every check is logged to `number_check_log` (ok and blocked), which also feeds the eval report's mismatch count.
 - Arabic output uses Arabic-Indic digits; the check reads both scripts.
+
+## Step 3: tools
+- Ten tools in `backend/app/tools/impl.py`, registered in `REGISTRY`; `call_tool(name, ctx, args)` validates the input model. Every output carries `confidence` for the trace view.
+- **Ported from SpecVision AI** (copied, not imported; the source repo is untouched): LLM provider interface and Groq adapter, extraction retry/repair/fallback/degrade logic, the weighted matching scorer, the ComfyUI client, the offline demo GLB (`backend/data/fixtures/offline_demo_ring.glb`). Vocabulary and schemas were rewritten for the jewellery spec (AED, karats 9-24, more piece types).
+- Spec extraction = deterministic EN/AR rules first (confidence 0.9, literal in text), the LLM only fills gaps (0.65 inferred, 0.6 from a photo), a customer's direct answer is 1.0. The LLM never reports its own confidence.
+- A centre stone with no carat weight is a question (`stone_carat`), not a guess. **Side stones with no carat are left out of the price and flagged** (`side_stones_unpriced`, plus an assumption line on the quote) so the jeweller prices them at approval.
+- Custom-piece size class: bracelet/necklace length (<=16cm small, <=19 medium, else large); rings default to `medium`. Ring-size units are ambiguous in the UAE (US/UK/EU all appear), so the spec stores the number as `ring_size_ae`; the jeweller confirms.
+- Budget is optional and asked at most once, only after required fields are settled.
+- `send_quote` refuses unless the quote is `approved`; it runs the number check on the message and on the PDF text, and a block leaves the quote `approved` and unsent. "Sent" means written to `outbox` (the chat UI reads it; WhatsApp later).
+- Preview: offline demo is an SVG illustration (no GPU needed). Timeouts abandon the worker thread (threads cannot be killed) and the quote carries on. A failed or timed-out preview becomes a flag for the jeweller.
+- Message templates contain **no literal digits** (a test enforces it); numbers are injected by code and formatted per language. Karat options for the karat question come from the `KARATS` constant.
+- 3D: only the bundled demo GLB is wired (labelled "not manufacturing CAD"). Meshy was not ported.

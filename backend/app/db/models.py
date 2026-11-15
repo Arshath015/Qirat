@@ -29,6 +29,7 @@ class PriceBook(Base):
     weight_max_g: Mapped[Decimal | None] = mapped_column(Numeric(8, 3))
     size_class: Mapped[str | None] = mapped_column(String(16))
     stones_json: Mapped[list | None] = mapped_column(JSON)
+    attrs_json: Mapped[dict | None] = mapped_column(JSON)
     stock_qty: Mapped[int | None] = mapped_column(Integer)
     image_path: Mapped[str | None] = mapped_column(String(300))
     making_type: Mapped[str | None] = mapped_column(String(16))
@@ -70,3 +71,104 @@ class NumberCheckLog(Base):
     mismatches_json: Mapped[list | None] = mapped_column(JSON)
     missing_json: Mapped[list | None] = mapped_column(JSON)
     excerpt: Mapped[str | None] = mapped_column(Text)
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(32))  # personal data: purged after retention
+    phone_expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    language: Mapped[str] = mapped_column(String(4), default="en")
+    profile_json: Mapped[dict | None] = mapped_column(JSON)  # ring size, taste, summary
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Case(Base):
+    """One customer request, start to finish. state_json holds the planner's working state."""
+
+    __tablename__ = "cases"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    customer_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    language: Mapped[str] = mapped_column(String(4), default="en")
+    status: Mapped[str] = mapped_column(String(24), default="open", index=True)
+    spec_json: Mapped[dict | None] = mapped_column(JSON)
+    state_json: Mapped[dict | None] = mapped_column(JSON)
+    photos_json: Mapped[list | None] = mapped_column(JSON)  # [{path, expires_at}]
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class QuoteRow(Base):
+    __tablename__ = "quotes"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # Q-2026-0001
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    kind: Mapped[str] = mapped_column(String(8))  # exact | range
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True)
+    quote_json: Mapped[dict] = mapped_column(JSON)
+    spec_json: Mapped[dict | None] = mapped_column(JSON)  # snapshot used for pricing
+    request_json: Mapped[dict | None] = mapped_column(JSON)  # PriceRequest, for re-pricing
+    flags_json: Mapped[list | None] = mapped_column(JSON)
+    preview_json: Mapped[dict | None] = mapped_column(JSON)
+    supersedes: Mapped[str | None] = mapped_column(String(32))
+    approved_by: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    rejected_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Outbox(Base):
+    """Everything sent to a customer (chat now, WhatsApp later). The chat UI reads from here."""
+
+    __tablename__ = "outbox"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    quote_id: Mapped[str | None] = mapped_column(String(32))
+    channel: Mapped[str] = mapped_column(String(16), default="chat")
+    kind: Mapped[str] = mapped_column(String(16))  # quote | reprice | reminder | question
+    language: Mapped[str] = mapped_column(String(4))
+    body: Mapped[str] = mapped_column(Text)
+    pdf_path: Mapped[str | None] = mapped_column(String(300))
+    sent_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class JobTicket(Base):
+    __tablename__ = "job_tickets"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # JT-2026-0001
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    quote_id: Mapped[str] = mapped_column(String(32), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    spec_json: Mapped[dict] = mapped_column(JSON)
+    reference_images_json: Mapped[list | None] = mapped_column(JSON)
+    target_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(8, 3))
+    drawing_path: Mapped[str | None] = mapped_column(String(300))  # optional CAD drawing hook
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Reminder(Base):
+    __tablename__ = "reminders"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(String(32), index=True)
+    quote_id: Mapped[str | None] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16), default="follow_up")
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    status: Mapped[str] = mapped_column(String(12), default="pending")  # pending | sent | cancelled
+    done_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class RateWatch(Base):
+    """Re-price a quote when its karat's gold rate moves more than threshold_pct from the baseline."""
+
+    __tablename__ = "rate_watches"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quote_id: Mapped[str] = mapped_column(String(32), index=True)
+    case_id: Mapped[str] = mapped_column(String(32))
+    karat: Mapped[int] = mapped_column(Integer)
+    baseline_rate_id: Mapped[str] = mapped_column(String(32))
+    baseline_rate: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    threshold_pct: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+    status: Mapped[str] = mapped_column(String(12), default="active")  # active | triggered | cancelled
+    created_at: Mapped[datetime] = mapped_column(DateTime)

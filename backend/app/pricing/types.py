@@ -54,6 +54,7 @@ class PriceBookRow(BaseModel):
     weight_max_g: Decimal | None = None
     size_class: str | None = None
     stones: list[StoneRef] = Field(default_factory=list)
+    attrs: dict = Field(default_factory=dict)  # stock matching attributes: setting, style, centre shape...
     stock_qty: int | None = None
     image_path: str | None = None
     making_type: MakingType | None = None

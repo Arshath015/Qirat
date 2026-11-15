@@ -1,0 +1,477 @@
+"""The ten tools. Each is a typed function ``(ctx, input) -> output`` wrapping existing code.
+
+Outputs carry ``confidence`` (or None where the step is deterministic bookkeeping) so the trace view
+can show it. No tool writes a number into free text: customer-facing text comes from
+app.messages.templates, and every outgoing message passes the number check.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel
+
+from app.approval.service import ApprovalError
+from app.db.models import Case, JobTicket, Outbox, QuoteRow, RateWatch, Reminder
+from app.inventory.match import MatchResult, match
+from app.messages import templates as T
+from app.numcheck.check import NumberCheckBlocked, check_text, guard
+from app.preview.render import PreviewResult, render_preview as _render_preview
+from app.pricing import engine
+from app.pricing.repo import load_gold_rates, load_price_book
+from app.pricing.types import (
+    GoldRateRow, MissingInputError, PriceRequest, PricingError, Quote, QuoteKind, StoneRequest,
+)
+from app.spec.extract import ExtractionResult, extract
+from app.spec.schema import KARATS, Spec
+
+from .core import ToolContext, next_id, tool
+
+
+# ---------------------------------------------------------------- extract_spec
+class ExtractSpecIn(BaseModel):
+    text: str = ""
+    language: str = "en"
+    image_path: str | None = None  # reference photo already stored by the intake layer
+    existing_spec: Spec | None = None
+    answering_field: str | None = None  # set when ``text`` is a reply to a question
+
+
+class ExtractSpecOut(BaseModel):
+    spec: Spec
+    method: str
+    events: list[str] = []
+    confidence: float | None = None
+
+
+@tool("extract_spec", "Turn the customer's text and/or photo into a structured spec with per-field confidence.",
+      ExtractSpecIn)
+def extract_spec(ctx: ToolContext, inp: ExtractSpecIn) -> ExtractSpecOut:
+    image = None
+    refs: list[str] = []
+    if inp.image_path:
+        from pathlib import Path
+        p = Path(inp.image_path)
+        if p.is_file():
+            image, refs = p.read_bytes(), [str(p)]
+    res: ExtractionResult = extract(inp.text, llm=ctx.llm, settings=ctx.settings, image=image,
+                                    existing=inp.existing_spec, language=inp.language,
+                                    answering_field=inp.answering_field, reference_images=refs)
+    return ExtractSpecOut(spec=res.spec, method=res.method.value, events=res.events,
+                          confidence=res.spec.overall_confidence)
+
+
+# ---------------------------------------------------------------- ask_customer
+class AskIn(BaseModel):
+    spec: Spec
+    language: str = "en"
+    case_id: str | None = None
+    already_asked: list[str] = []
+    max_questions: int = 2
+
+
+class Question(BaseModel):
+    field: str
+    text: str
+
+
+class AskOut(BaseModel):
+    questions: list[Question]
+    done: bool
+    confidence: float | None = None
+
+
+_ASK_ORDER = ("piece_type", "karat", "size", "stone_carat", "colour")
+
+
+def _question_text(field: str, spec: Spec, lang: str) -> str:
+    if field == "size":
+        name = "ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"
+        return T.render(name, lang)
+    if field == "karat":
+        return T.render("ask_karat", lang, karat_options=T.karat_options(lang))
+    if field == "stone_carat":
+        stone = next((s.type for s in spec.stones.value or [] if s.role == "center"), "")
+        return T.render("ask_stone_carat", lang, stone=stone)
+    return T.render(f"ask_{field}", lang)
+
+
+@tool("ask_customer", "Ask only for fields that are missing or low-confidence (ring size, karat, ...).", AskIn)
+def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
+    needed = [f for f in inp.spec.needs_question(ctx.settings.ask_below_confidence) if f not in inp.already_asked]
+    order = {f: i for i, f in enumerate(_ASK_ORDER)}
+    needed.sort(key=lambda f: order.get(f, 99))
+    if not needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked and inp.spec.piece_type.present:
+        # Budget is optional: only asked once the required fields are settled and never repeated.
+        needed = ["budget_aed"]
+    chosen = needed[: inp.max_questions]
+    qs = []
+    for f in chosen:
+        text = _question_text("budget" if f == "budget_aed" else f, inp.spec, inp.language)
+        res = check_text(text, KARATS)  # questions may only contain the fixed karat options
+        if not res.ok:
+            raise NumberCheckBlocked(res, "message", None)
+        qs.append(Question(field=f, text=text))
+    if inp.case_id and qs:
+        ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language,
+                               body="\n".join(q.text for q in qs), sent_at=ctx.now()))
+        ctx.session.flush()
+    return AskOut(questions=qs, done=not chosen, confidence=None)
+
+
+# ---------------------------------------------------------------- get_gold_rate
+class GoldRateIn(BaseModel):
+    karat: int | None = None
+
+
+class RateOut(BaseModel):
+    id: str
+    karat: int
+    rate_aed_per_g: Decimal
+    effective_at: str
+    source: str
+    age_hours: float
+    stale: bool
+
+
+class GoldRateOut(BaseModel):
+    rates: list[RateOut]
+    confidence: float | None = 1.0
+
+
+def latest_rates(ctx: ToolContext, karat: int | None = None) -> list[GoldRateRow]:
+    rows = load_gold_rates(ctx.session)
+    now = ctx.now()
+    out = []
+    for k in KARATS if karat is None else (karat,):
+        eligible = [r for r in rows if r.karat == k and r.effective_at <= now]
+        if eligible:
+            out.append(max(eligible, key=lambda r: (r.effective_at, r.id)))
+    return out
+
+
+@tool("get_gold_rate", "Read today's gold rate per karat from the rate log (and whether it is stale).", GoldRateIn)
+def get_gold_rate(ctx: ToolContext, inp: GoldRateIn) -> GoldRateOut:
+    now, limit = ctx.now(), ctx.settings.max_rate_age_hours
+    rates = []
+    for r in latest_rates(ctx, inp.karat):
+        age = (now - r.effective_at).total_seconds() / 3600
+        rates.append(RateOut(id=r.id, karat=r.karat, rate_aed_per_g=r.rate_aed_per_g,
+                             effective_at=r.effective_at.isoformat(), source=r.source, age_hours=round(age, 2),
+                             stale=limit is not None and age > limit))
+    return GoldRateOut(rates=rates)
+
+
+# ---------------------------------------------------------------- match_inventory
+class MatchIn(BaseModel):
+    spec: Spec
+
+
+class PricedCandidate(BaseModel):
+    sku: str
+    name_en: str | None
+    name_ar: str | None
+    match_score: float
+    reliable: bool
+    total: Decimal | None  # exact price from the pricing engine, None if it could not be priced
+    quote: Quote | None
+    price_error: str | None = None
+    image_path: str | None = None
+
+
+class MatchOut(BaseModel):
+    match: MatchResult
+    candidates: list[PricedCandidate]
+    confidence: float | None = None
+
+
+@tool("match_inventory", "Score the spec against stock and return the three closest pieces with exact prices.",
+      MatchIn)
+def match_inventory(ctx: ToolContext, inp: MatchIn) -> MatchOut:
+    book, rates, now = load_price_book(ctx.session), load_gold_rates(ctx.session), ctx.now()
+    res = match(inp.spec, book, on=now.date(), threshold=ctx.settings.match_auto_select_threshold,
+                top_n=ctx.settings.match_top_n)
+    age = _max_age(ctx)
+    cands = []
+    for c in res.candidates:
+        quote, err = None, None
+        try:
+            quote = engine.price(PriceRequest(sku=c.sku), book, rates, now, vat_rate=ctx.settings.vat_rate,
+                                 currency=ctx.settings.currency, max_rate_age=age)
+        except PricingError as e:
+            err = str(e)
+        cands.append(PricedCandidate(sku=c.sku, name_en=c.name_en, name_ar=c.name_ar, match_score=c.match_score,
+                                     reliable=c.reliable, total=quote.total_low if quote else None, quote=quote,
+                                     price_error=err, image_path=c.image_path))
+    return MatchOut(match=res, candidates=cands,
+                    confidence=res.candidates[0].match_score if res.candidates else 0.0)
+
+
+def _max_age(ctx: ToolContext):
+    h = ctx.settings.max_rate_age_hours
+    return None if h is None else timedelta(hours=h)
+
+
+# ---------------------------------------------------------------- price_quote
+class PriceQuoteIn(BaseModel):
+    case_id: str
+    spec: Spec
+    sku: str | None = None  # price a specific stock piece exactly
+    confirmed_weight_g: Decimal | None = None
+    making_override_aed: Decimal | None = None
+
+
+class PriceQuoteOut(BaseModel):
+    status: Literal["ok", "needs_input", "refused"]
+    quote_id: str | None = None
+    quote: Quote | None = None
+    version: int | None = None
+    error: str | None = None
+    missing: str | None = None
+    confidence: float | None = None
+
+
+def spec_to_request(spec: Spec, sku: str | None, confirmed_weight_g, making_override_aed) -> PriceRequest:
+    size_class = "medium"
+    if spec.size.present and spec.size.value.kind == "length_cm":
+        n = spec.size.value.number
+        size_class = "small" if n <= 16 else "medium" if n <= 19 else "large"
+    stones = []
+    for s in spec.stones.value or []:
+        stones.append(StoneRequest(type=s.type, quality=s.quality, count=s.count, carat_each=s.carat_each))
+    return PriceRequest(sku=sku, karat=spec.karat.value, piece_type=spec.piece_type.value, size_class=size_class,
+                        stones=stones, confirmed_weight_g=confirmed_weight_g, making_override_aed=making_override_aed)
+
+
+def price_request_to_quote(ctx: ToolContext, req: PriceRequest) -> tuple[Quote, list[str]]:
+    """Run the engine. Side stones that cannot be priced (no carat given) are left out and flagged,
+    never guessed; a centre stone without a carat raises MissingInputError."""
+    book, rates = load_price_book(ctx.session), load_gold_rates(ctx.session)
+    notes: list[str] = []
+    try:
+        q = engine.price(req, book, rates, ctx.now(), vat_rate=ctx.settings.vat_rate,
+                         currency=ctx.settings.currency, max_rate_age=_max_age(ctx))
+    except MissingInputError:
+        # A missing centre-stone carat is a question for the customer; side stones are left out and flagged.
+        if not req.stones or req.stones[0].carat_each is None:
+            raise
+        priced = [s for s in req.stones if s.carat_each is not None]
+        if len(priced) == len(req.stones):
+            raise
+        req = req.model_copy(update={"stones": priced})
+        notes.append("side_stones_unpriced")
+        q = engine.price(req, book, rates, ctx.now(), vat_rate=ctx.settings.vat_rate,
+                         currency=ctx.settings.currency, max_rate_age=_max_age(ctx))
+        q.assumptions.append("Side stones are not included; the jeweller will price them.")
+    return q, notes
+
+
+@tool("price_quote", "Compute the price with the pricing engine (exact for stock, a range for custom).", PriceQuoteIn)
+def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
+    req = spec_to_request(inp.spec, inp.sku, inp.confirmed_weight_g, inp.making_override_aed)
+    try:
+        quote, notes = price_request_to_quote(ctx, req)
+    except MissingInputError as e:
+        return PriceQuoteOut(status="needs_input", error=str(e),
+                             missing="stone_carat" if "arat" in str(e) else "input")
+    except PricingError as e:
+        return PriceQuoteOut(status="refused", error=str(e))
+
+    now = ctx.now()
+    for old in ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id,
+                                                   QuoteRow.status.in_(["draft", "pending_approval"])):
+        old.status = "superseded"
+    version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id).count() + 1
+    qid = next_id(ctx.session, QuoteRow, "Q", now)
+    flags = [*inp.spec.flags, *notes]
+    ctx.session.add(QuoteRow(
+        id=qid, case_id=inp.case_id, version=version, kind=quote.kind.value, status="draft",
+        quote_json=quote.model_dump(mode="json"), spec_json=inp.spec.model_dump(mode="json"),
+        request_json=req.model_dump(mode="json"), flags_json=flags, created_at=now))
+    ctx.session.flush()
+    return PriceQuoteOut(status="ok", quote_id=qid, quote=quote, version=version,
+                         confidence=inp.spec.overall_confidence)
+
+
+# ---------------------------------------------------------------- render_preview
+class PreviewIn(BaseModel):
+    case_id: str
+    spec: Spec
+    quote_id: str | None = None
+    timeout_seconds: float | None = None
+
+
+class PreviewOut(BaseModel):
+    preview: PreviewResult
+    confidence: float | None = None
+
+
+@tool("render_preview", "Render an illustration (and demo 3D model). Has a timeout and never blocks a quote.",
+      PreviewIn)
+def render_preview(ctx: ToolContext, inp: PreviewIn) -> PreviewOut:
+    from pathlib import Path
+    ref = None
+    for p in inp.spec.reference_images:
+        if Path(p).is_file():
+            ref = Path(p).read_bytes()
+            break
+    res = _render_preview(inp.spec, settings=ctx.settings, media_dir=ctx.media_dir, case_id=inp.case_id,
+                          reference=ref, timeout=inp.timeout_seconds)
+    if inp.quote_id:
+        row = ctx.session.get(QuoteRow, inp.quote_id)
+        if row is not None:
+            row.preview_json = res.model_dump(mode="json")
+            ctx.session.flush()
+    return PreviewOut(preview=res, confidence=None)
+
+
+# ---------------------------------------------------------------- request_approval
+class ApprovalIn(BaseModel):
+    quote_id: str
+
+
+class ApprovalOut(BaseModel):
+    quote_id: str
+    status: str
+    flags: list[str]
+    needs_close_look: bool
+    confidence: float | None = None
+
+
+@tool("request_approval", "Put the quote in the jeweller's approval queue. Nothing is sent until it is approved.",
+      ApprovalIn)
+def request_approval(ctx: ToolContext, inp: ApprovalIn) -> ApprovalOut:
+    row = ctx.session.get(QuoteRow, inp.quote_id)
+    if row is None:
+        raise ApprovalError(f"Unknown quote {inp.quote_id}.")
+    if row.status not in ("draft", "pending_approval"):
+        raise ApprovalError(f"Quote {inp.quote_id} is {row.status}; it cannot be (re)submitted.")
+    row.status = "pending_approval"
+    flags = list(row.flags_json or [])
+    if row.preview_json and row.preview_json.get("status") not in (None, "ok"):
+        flags.append(f"preview:{row.preview_json['status']}")
+    row.flags_json = flags
+    ctx.session.flush()
+    return ApprovalOut(quote_id=row.id, status=row.status, flags=flags,
+                       needs_close_look=any(f.startswith(("low_confidence", "missing", "side_stones")) for f in flags))
+
+
+# ---------------------------------------------------------------- send_quote
+class SendIn(BaseModel):
+    quote_id: str
+    channel: str = "chat"
+    language: str | None = None
+    previous_quote_id: str | None = None  # set when this is a re-price update
+
+
+class SendOut(BaseModel):
+    status: Literal["sent", "blocked", "not_approved"]
+    message: str | None = None
+    pdf_path: str | None = None
+    detail: str | None = None
+    confidence: float | None = None
+
+
+@tool("send_quote", "Send the approved quote (message + PDF). Refuses unless approved and the number check passes.",
+      SendIn)
+def send_quote(ctx: ToolContext, inp: SendIn) -> SendOut:
+    row = ctx.session.get(QuoteRow, inp.quote_id)
+    if row is None or row.status != "approved":
+        return SendOut(status="not_approved",
+                       detail=f"Quote {inp.quote_id} is {row.status if row else 'unknown'}; only approved quotes are sent.")
+    quote = Quote.model_validate(row.quote_json)
+    spec = Spec.model_validate(row.spec_json) if row.spec_json else Spec()
+    case = ctx.session.get(Case, row.case_id)
+    lang = inp.language or (case.language if case else None) or spec.language or "en"
+    previous = None
+    if inp.previous_quote_id:
+        prev = ctx.session.get(QuoteRow, inp.previous_quote_id)
+        previous = Quote.model_validate(prev.quote_json) if prev else None
+    budget = [spec.budget_aed.value] if spec.budget_aed.present else []
+    body = T.quote_message(quote, lang, ref=row.id, piece_type=spec.piece_type.value, previous=previous)
+    # The old totals appear in a re-price message; they are numbers the engine produced earlier.
+    extra = [previous.total_low, previous.total_high] if previous else []
+    try:
+        guard(ctx.session, body, quote, target="message", ref=row.id, customer_numbers=[*budget, *extra])
+        pdf_path = None
+        if ctx.pdf_renderer is not None:
+            pdf_path, pdf_text = ctx.pdf_renderer(ctx, row, quote, lang)
+            guard(ctx.session, pdf_text, quote, target="pdf", ref=row.id, customer_numbers=[*budget, *extra])
+    except NumberCheckBlocked as e:
+        return SendOut(status="blocked", detail=str(e))
+    ctx.session.add(Outbox(case_id=row.case_id, quote_id=row.id, channel=inp.channel,
+                           kind="reprice" if previous else "quote", language=lang, body=body, pdf_path=pdf_path,
+                           sent_at=ctx.now()))
+    row.status = "sent"
+    ctx.session.flush()
+    return SendOut(status="sent", message=body, pdf_path=pdf_path)
+
+
+# ---------------------------------------------------------------- create_job_ticket
+class TicketIn(BaseModel):
+    quote_id: str
+    notes: str | None = None
+
+
+class TicketOut(BaseModel):
+    ticket_id: str
+    quote_id: str
+    status: str
+    confidence: float | None = None
+
+
+@tool("create_job_ticket", "Open the workshop job with the spec and reference images (needs an approved quote).",
+      TicketIn)
+def create_job_ticket(ctx: ToolContext, inp: TicketIn) -> TicketOut:
+    row = ctx.session.get(QuoteRow, inp.quote_id)
+    if row is None or row.status not in ("approved", "sent"):
+        raise ApprovalError(f"Quote {inp.quote_id} must be approved before a job ticket is opened.")
+    existing = ctx.session.query(JobTicket).filter(JobTicket.quote_id == row.id).first()
+    if existing:
+        return TicketOut(ticket_id=existing.id, quote_id=row.id, status=existing.status)
+    quote = Quote.model_validate(row.quote_json)
+    spec = row.spec_json or {}
+    tid = next_id(ctx.session, JobTicket, "JT", ctx.now())
+    ctx.session.add(JobTicket(
+        id=tid, case_id=row.case_id, quote_id=row.id, status="open", spec_json=spec,
+        reference_images_json=spec.get("reference_images") or [],
+        target_weight_g=quote.weight_low_g if quote.kind is QuoteKind.EXACT else None,
+        notes=inp.notes, created_at=ctx.now()))
+    ctx.session.flush()
+    return TicketOut(ticket_id=tid, quote_id=row.id, status="open")
+
+
+# ---------------------------------------------------------------- watch_rate
+class WatchIn(BaseModel):
+    quote_id: str
+    threshold_pct: Decimal | None = None
+    follow_up_days: int = 2
+
+
+class WatchOut(BaseModel):
+    watch_id: int
+    reminder_id: int | None
+    baseline_rate: Decimal
+    threshold_pct: Decimal
+    confidence: float | None = None
+
+
+@tool("watch_rate", "Watch the gold rate for this quote's karat and set a follow-up reminder.", WatchIn)
+def watch_rate(ctx: ToolContext, inp: WatchIn) -> WatchOut:
+    row = ctx.session.get(QuoteRow, inp.quote_id)
+    if row is None:
+        raise ApprovalError(f"Unknown quote {inp.quote_id}.")
+    quote = Quote.model_validate(row.quote_json)
+    existing = ctx.session.query(RateWatch).filter(RateWatch.quote_id == row.id, RateWatch.status == "active").first()
+    if existing:
+        return WatchOut(watch_id=existing.id, reminder_id=None, baseline_rate=existing.baseline_rate,
+                        threshold_pct=existing.threshold_pct)
+    pct = inp.threshold_pct if inp.threshold_pct is not None else ctx.settings.reprice_threshold_pct
+    now = ctx.now()
+    w = RateWatch(quote_id=row.id, case_id=row.case_id, karat=quote.karat, baseline_rate_id=quote.gold_rate_id,
+                  baseline_rate=quote.gold_rate_aed_per_g, threshold_pct=pct, created_at=now)
+    r = Reminder(case_id=row.case_id, quote_id=row.id, kind="follow_up", due_at=now + timedelta(days=inp.follow_up_days))
+    ctx.session.add_all([w, r])
+    ctx.session.flush()
+    return WatchOut(watch_id=w.id, reminder_id=r.id, baseline_rate=w.baseline_rate, threshold_pct=pct)

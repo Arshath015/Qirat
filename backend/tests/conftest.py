@@ -42,8 +42,42 @@ def book():
         PriceBookRow(id="pb_wb_brace_m", row_type=R.WEIGHT_BAND, piece_type="bracelet", size_class="medium",
                      weight_min_g=D("10.0"), weight_max_g=D("12.0")),
         PriceBookRow(id="pb_stk_001", row_type=R.STOCK_PIECE, sku="SKU-001", piece_type="ring", karat=18,
+                     colour="rose", name_en="Rose gold solitaire ring", name_ar="خاتم سوليتير ذهب وردي",
+                     attrs={"setting": "solitaire"}, stock_qty=1,
                      weight_g=D("5.250"), making_rule_id="pb_mk_ring",
                      stones=[StoneRef(stone_rate_id="pb_st_dia_vs", count=1, carat_each=D("0.5"))]),
+        PriceBookRow(id="pb_stk_003", row_type=R.STOCK_PIECE, sku="SKU-003", piece_type="ring", karat=18,
+                     colour="white", name_en="White gold diamond ring", weight_g=D("4.500"),
+                     making_rule_id="pb_mk_ring", stock_qty=2,
+                     stones=[StoneRef(stone_rate_id="pb_st_dia", count=1, carat_each=D("0.3"))]),
+        PriceBookRow(id="pb_stk_004", row_type=R.STOCK_PIECE, sku="SKU-004", piece_type="ring", karat=14,
+                     colour="yellow", name_en="Yellow gold ruby ring", weight_g=D("3.800"),
+                     making_rule_id="pb_mk_ring", stock_qty=1,
+                     stones=[StoneRef(stone_rate_id="pb_st_ruby", count=1)]),
         PriceBookRow(id="pb_stk_002", row_type=R.STOCK_PIECE, sku="SKU-002", piece_type="necklace", karat=22,
+                     colour="yellow", stock_qty=1,
                      weight_g=D("20.000"), making_override_aed=D("500")),
     ]
+
+
+@pytest.fixture
+def db(book, rates):
+    from app.db import models  # noqa: F401
+    from app.db.base import Base, make_engine, make_session_factory
+    from app.pricing.repo import append_gold_rate, save_price_book_row
+    engine = make_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with make_session_factory(engine)() as s:
+        for r in book:
+            save_price_book_row(s, r)
+        for r in rates:
+            append_gold_rate(s, r.karat, r.rate_aed_per_g, effective_at=r.effective_at)
+        s.flush()
+        yield s
+
+
+@pytest.fixture
+def ctx(db, now, tmp_path):
+    from app.config import Settings
+    from app.tools.core import ToolContext
+    return ToolContext(session=db, settings=Settings(), llm=None, now=lambda: now, media_dir=tmp_path)

@@ -12,7 +12,7 @@ from app.db.models import GoldRateLog, PriceBook
 
 from .types import GoldRateRow, PriceBookRow, StoneRef
 
-_PB_FIELDS = [c for c in PriceBookRow.model_fields if c != "stones"]
+_PB_FIELDS = [c for c in PriceBookRow.model_fields if c not in ("stones", "attrs")]
 
 
 def load_price_book(session: Session) -> list[PriceBookRow]:
@@ -20,12 +20,14 @@ def load_price_book(session: Session) -> list[PriceBookRow]:
     for r in session.scalars(select(PriceBook)):
         data = {f: getattr(r, f) for f in _PB_FIELDS}
         data["stones"] = [StoneRef(**s) for s in (r.stones_json or [])]
+        data["attrs"] = r.attrs_json or {}
         out.append(PriceBookRow(**data))
     return out
 
 
 def save_price_book_row(session: Session, row: PriceBookRow) -> None:
-    data = row.model_dump(exclude={"stones"})
+    data = row.model_dump(exclude={"stones", "attrs"})
+    data["attrs_json"] = row.attrs or None
     data["row_type"] = row.row_type.value
     for k in ("making_type", "stone_unit"):
         if data[k] is not None:
