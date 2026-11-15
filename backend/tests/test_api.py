@@ -262,6 +262,8 @@ def test_photo_can_be_sent_in_a_reply_with_consent_and_the_jeweller_can_view_it(
     r = client.post(f"/api/cases/{case['case_id']}/reply", data={"text": "size 12", "consent": "true"}, headers=hdr,
                     files={"image": ("a.png", png, "image/png")})
     assert r.status_code == 200
+    r = client.post(f"/api/cases/{case['case_id']}/reply", data={"text": "no budget in mind"}, headers=hdr)  # the one optional question
+    assert r.status_code == 200
     qid = pending_quote(client)
     ref = client.get(f"/api/jeweller/quotes/{qid}", headers=JW).json()["spec"]["reference_images"]
     assert len(ref) == 1

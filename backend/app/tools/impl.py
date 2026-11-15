@@ -76,6 +76,7 @@ class AskIn(BaseModel):
     max_questions: int = 2
     customer_said: str | None = None  # the customer's latest message, so the wording can respond to it
     photo_colour: str | None = None  # the metal colour read from their photo, to confirm in the same message
+    budget_ok: bool = False  # the conversation is already under way and every required question is settled
 
 
 class Question(BaseModel):
@@ -223,9 +224,9 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     # The stone-size question is better with a budget-fitted suggestion, which needs the karat and piece type first.
     if "stone_carat" in needed and inp.spec.budget_aed.present and ({"karat", "piece_type", "stone_type"} & set(needed)):
         needed.remove("stone_carat")
-    # Budget is optional: only asked together with a required question, never on its own, never repeated.
-    if needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked:
-        needed.append("budget_aed")
+    # Budget is optional: asked once, on its own, only after every required question (karat, size, stones...) is settled.
+    if inp.budget_ok and not needed and not inp.spec.budget_aed.present and "budget_aed" not in inp.already_asked:
+        needed = ["budget_aed"]
     chosen = needed[: inp.max_questions]
     if not chosen:
         return AskOut(questions=[], done=True)

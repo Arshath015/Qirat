@@ -146,6 +146,8 @@ def test_hedged_value_proceeds_to_the_jeweller_flagged_after_the_asks_are_used_u
     assert st.spec.size.hedged and "size" in st.pending_fields
     for reply in ("not sure", "dunno"):
         st = customer_reply(ctx, st.case_id, reply)
+    assert st.pending_fields == ["budget_aed"]  # Fix 9: the optional budget comes last, alone, once
+    st = customer_reply(ctx, st.case_id, "no budget in mind")
     # F1.5: this used to escalate as customer_did_not_answer:size with no quote; now the jeweller gets it, flagged
     assert st.escalation is None and st.waiting == "jeweller" and st.quote_status == "pending_approval"
     flags = db.get(QuoteRow, st.quote_id).flags_json

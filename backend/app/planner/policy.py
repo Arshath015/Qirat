@@ -31,7 +31,19 @@ def outstanding_questions(state: CaseState, ask_below: float) -> list[str]:
     if state.spec is None:
         return []
     excl = set(asked_exclusions(state))
-    return [f for f in state.spec.needs_question(ask_below) if f not in excl]
+    qs = [f for f in state.spec.needs_question(ask_below) if f not in excl]
+    if not qs and budget_due(state) and not exhausted_required(state, ask_below):
+        return ["budget_aed"]
+    return qs
+
+
+def budget_due(state: CaseState) -> bool:
+    """The one optional question. Never on the first turn and never next to a required question: it is asked once, on its
+    own, after the required fields are settled, and only when the customer has already been answering questions (a request
+    that arrives complete goes straight to a quote; the jeweller can still ask about budget)."""
+    return (state.spec is not None and state.quote_id is None and not state.spec.budget_aed.present
+            and state.ask_attempts.get("budget_aed", 0) == 0
+            and any(n >= 1 for f, n in state.ask_attempts.items() if f != "budget_aed"))
 
 
 def exhausted_required(state: CaseState, ask_below: float) -> list[str]:
@@ -105,7 +117,7 @@ def build_args(tool: str, state: CaseState) -> dict:
     if tool == "ask_customer":
         return {"spec": spec, "language": state.language, "case_id": state.case_id,
                 "already_asked": asked_exclusions(state), "customer_said": state.last_customer_text,
-                "photo_colour": state.photo_note_colour}
+                "photo_colour": state.photo_note_colour, "budget_ok": budget_due(state)}
     if tool == "get_gold_rate":
         return {"karat": spec.karat.value if spec and spec.karat.present else None}
     if tool == "match_inventory":

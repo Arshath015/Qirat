@@ -37,14 +37,15 @@ def test_demo_scenario_asks_exactly_one_question_ring_size(ctx):
     assert ctx.session.query(Outbox).filter_by(kind="question").count() == 1
 
 
-def test_budget_is_asked_only_alongside_a_required_question_and_once(ctx):
-    done = spec_from(ctx, "18K rose gold ring size 12")
-    assert call_tool("ask_customer", ctx, {"spec": done}).done  # nothing required: budget not asked alone
+def test_budget_is_asked_once_and_only_after_the_required_questions(ctx):
     spec = spec_from(ctx, "gold ring")  # karat missing
     out = call_tool("ask_customer", ctx, {"spec": spec, "max_questions": 4})
-    assert [q.field for q in out.questions] == ["karat", "size", "colour", "budget_aed"]
-    out2 = call_tool("ask_customer", ctx, {"spec": spec, "already_asked": ["budget_aed"], "max_questions": 4})
-    assert "budget_aed" not in [q.field for q in out2.questions]
+    assert "budget_aed" not in [q.field for q in out.questions] and out.questions  # required questions first, alone
+    done = spec_from(ctx, "18K rose gold ring size 12")
+    assert call_tool("ask_customer", ctx, {"spec": done}).done  # a complete first message is not held up for a budget
+    out = call_tool("ask_customer", ctx, {"spec": done, "budget_ok": True})
+    assert [q.field for q in out.questions] == ["budget_aed"]  # nothing required left: the budget, on its own
+    assert call_tool("ask_customer", ctx, {"spec": done, "budget_ok": True, "already_asked": ["budget_aed"]}).done
 
 
 def test_ask_customer_arabic_and_karat_options_pass_number_check(ctx):
@@ -60,7 +61,7 @@ def test_extract_then_answer_flow(ctx):
     spec = spec_from(ctx, "18K rose gold ring")
     spec2 = call_tool("extract_spec", ctx, {"text": "14", "existing_spec": spec, "answering_field": "size"}).spec
     assert spec2.size.value.number == D("14")
-    assert call_tool("ask_customer", ctx, {"spec": spec2, "already_asked": ["budget_aed"]}).done
+    assert call_tool("ask_customer", ctx, {"spec": spec2, "already_asked": ["budget_aed"]}).done  # budget asked once already
 
 
 # ------------------------------------------------------------------ gold rate
