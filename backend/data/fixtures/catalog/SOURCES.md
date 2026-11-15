@@ -30,10 +30,10 @@ each photo shows. They are not real stock, and a photo cannot show karat or cara
 
 | SKU | Pexels photo | Piece |
 |---|---|---|
-| SKU-1001 | [30162861](https://www.pexels.com/photo/30162861/) | Rose gold solitaire ring |
+| SKU-1001 | [14466164](https://www.pexels.com/photo/14466164/) | Rose gold solitaire ring |
 | SKU-1002 | [15491853](https://www.pexels.com/photo/15491853/) | White gold diamond eternity band |
 | SKU-1003 | [15351791](https://www.pexels.com/photo/15351791/) | Yellow gold ruby ring |
-| SKU-1004 | [38781489](https://www.pexels.com/photo/38781489/) | 21K yellow gold band |
+| SKU-1004 | [38781489](https://www.pexels.com/photo/38781489/) | 22K yellow gold band with emerald accents |
 | SKU-1005 | [2849742](https://www.pexels.com/photo/2849742/) | Rose gold halo ring |
 | SKU-1006 | [32806535](https://www.pexels.com/photo/32806535/) | White gold sapphire ring |
 | SKU-1007 | [19132380](https://www.pexels.com/photo/19132380/) | Rose gold pink sapphire halo cocktail ring |

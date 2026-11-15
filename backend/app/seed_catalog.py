@@ -11,10 +11,10 @@ R, N, BR, BG, E, P = "pb_mk_ring", "pb_mk_necklace", "pb_mk_bracelet", "pb_mk_ba
 
 CATALOG = [
     # ---- rings
-    ("SKU-1001", 30162861, "ring", 18, "rose", "5.250", R, [(DV, 1, "0.50")], "Rose gold solitaire ring", "خاتم سوليتير ذهب وردي", {"setting": "solitaire"}),
+    ("SKU-1001", 14466164, "ring", 18, "rose", "5.250", R, [(DV, 1, "0.50")], "Rose gold solitaire ring", "خاتم سوليتير ذهب وردي", {"setting": "solitaire"}),
     ("SKU-1002", 15491853, "ring", 18, "white", "5.400", R, [(D, 9, "0.10")], "White gold diamond eternity band", "خاتم عدة ألماس ذهب أبيض", {"setting": "channel", "style": "eternity"}),
     ("SKU-1003", 15351791, "ring", 18, "yellow", "6.100", R, [(RB, 1, "0.80")], "Yellow gold ruby ring", "خاتم ياقوت ذهب أصفر", {"setting": "halo"}),
-    ("SKU-1004", 38781489, "ring", 21, "yellow", "7.400", R, [], "21K yellow gold band", "خاتم ذهب أصفر عيار ٢١", {}),
+    ("SKU-1004", 38781489, "ring", 22, "yellow", "7.400", R, [(EM, 2, "0.03")], "22K yellow gold band with emerald accents", "خاتم ذهب أصفر عيار ٢٢ بلمسات زمرد", {}),
     ("SKU-1005", 2849742, "ring", 18, "rose", "4.200", R, [(D, 1, "0.25")], "Rose gold halo ring", "خاتم هالة ذهب وردي", {"setting": "halo"}),
     ("SKU-1006", 32806535, "ring", 18, "white", "3.900", R, [(SP, 1, "0.60")], "White gold sapphire ring", "خاتم ياقوت أزرق ذهب أبيض", {"setting": "bezel"}),
     ("SKU-1007", 19132380, "ring", 18, "rose", "7.800", R, [(SP, 1, "1.20"), (D, 24, "0.01")], "Rose gold pink sapphire halo cocktail ring", "خاتم كوكتيل ياقوت وردي ذهب وردي", {"setting": "halo"}),

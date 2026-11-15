@@ -114,3 +114,80 @@ def test_the_quote_detail_gives_each_match_its_photo_url(client, monkeypatch):
     qid = pending_quote(client)
     d = client.get(f"/api/jeweller/quotes/{qid}", headers=JW).json()
     assert d["matches"] and all("image_url" in m for m in d["matches"])
+
+
+# --------------------------------------------------------------------------- spec vs photo consistency
+import hashlib  # noqa: E402
+import json  # noqa: E402
+
+from app.seed_catalog import CATALOG  # noqa: E402
+
+CAT = ROOT / "data/fixtures/catalog"
+PID = {row[0]: row[1] for row in CATALOG}
+STONE_OF = {"pb_st_ruby": "ruby", "pb_st_sapphire": "sapphire", "pb_st_emerald": "emerald"}
+
+
+def colour_shares(sku: str) -> dict:
+    """Rough colour content of the piece in its catalog photo (the backdrop is one plain colour, so the piece is easy to isolate).
+    Calibrated on the current images: if the photos are re-processed, re-check these numbers."""
+    im = cv2.imread(str(CAT / f"{sku}.jpg"))
+    fg = np.abs(im.astype(int) - np.array(BACKDROP[::-1])).max(axis=2) > 30
+    hsv = cv2.cvtColor(im, cv2.COLOR_BGR2HSV).astype(int)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    n = max(int(fg.sum()), 1)
+    warm = (fg & (s > 60) & (v > 50) & (((h >= 17) & (h <= 34)) | (h <= 16) | (h >= 168)) & (s < 150)).sum() / n
+    return {
+        "warm": warm, "white": (fg & (s < 35) & (v > 110)).sum() / n,
+        "ruby": (fg & (s > 150) & (v > 60) & ((h <= 5) | (h >= 172))).sum() / n,
+        "sapphire": (fg & (s > 110) & (v > 40) & (h >= 100) & (h <= 130)).sum() / n,
+        "emerald": (fg & (s > 90) & (v > 40) & (h >= 40) & (h <= 90)).sum() / n,
+    }
+
+
+def test_the_manifest_says_which_pexels_photo_each_raw_file_is():
+    """Catches the class of bug where a SKU's photo id was changed (or a file swapped) but the raw file was not re-fetched, or
+    the other way round: the raw file on disk must be exactly the Pexels photo the catalog row names."""
+    manifest = json.loads((CAT / "manifest.json").read_text(encoding="utf-8"))
+    assert set(manifest) == set(PID)
+    for sku, pid in PID.items():
+        assert manifest[sku]["pexels_id"] == pid, f"{sku}: the catalog says photo {pid}, the raw file was fetched for {manifest[sku]['pexels_id']}"
+        raw = (CAT / "raw" / f"{sku}.jpg").read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == manifest[sku]["raw_sha256"], f"{sku}: raw file changed since it was fetched"
+    sources = (CAT / "SOURCES.md").read_text(encoding="utf-8")
+    assert all(f"[{pid}](https://www.pexels.com/photo/{pid}/)" in sources for pid in PID.values())
+
+
+# The metal of this photo is tiny or dark (a necklace on a black mannequin bust), so its colour share says nothing.
+METAL_COLOUR_NOT_MEASURABLE = {"SKU-2003"}
+
+
+@pytest.mark.parametrize("row", STOCK, ids=lambda r: r.sku)
+def test_the_spec_is_consistent_with_what_its_own_photo_shows(row):
+    c = colour_shares(row.sku)
+    # metal: a white-gold piece has almost no warm metal, a yellow/rose one has a clear share of it
+    if row.sku not in METAL_COLOUR_NOT_MEASURABLE:
+        warm_ratio = c["warm"] / max(c["warm"] + c["white"], 1e-9)
+        if row.colour == "white":
+            assert warm_ratio <= 0.22, f"{row.sku}: specced white gold but the photo is {warm_ratio:.0%} warm metal"
+        else:
+            assert warm_ratio >= 0.17, f"{row.sku}: specced {row.colour} gold but the photo is only {warm_ratio:.0%} warm metal"
+    # stones: a coloured main stone shows its colour; a piece with no such stone does not (accent stones are too small to judge)
+    main = {}
+    for s in row.stones:
+        kind = STONE_OF.get(s.stone_rate_id)
+        if kind and (s.carat_each or 0) >= 0.1:
+            main[kind] = True
+    pink = "pink" in (row.name_en or "").lower()
+    if "ruby" in main:
+        assert c["ruby"] >= 0.003, f"{row.sku}: specced with a ruby, the photo shows no red stone ({c['ruby']:.3f})"
+    if "sapphire" in main and not pink:
+        assert c["sapphire"] >= 0.02, f"{row.sku}: specced with a sapphire, the photo shows no blue stone ({c['sapphire']:.3f})"
+    if "emerald" in main:
+        assert c["emerald"] >= 0.01, f"{row.sku}: specced with an emerald, the photo shows no green stone ({c['emerald']:.3f})"
+    has = {STONE_OF[s.stone_rate_id] for s in row.stones if s.stone_rate_id in STONE_OF}
+    if "ruby" not in has and not pink:
+        assert c["ruby"] < 0.02, f"{row.sku}: the photo shows a red stone ({c['ruby']:.3f}) but the spec has no ruby"
+    if "sapphire" not in has:
+        assert c["sapphire"] < 0.03, f"{row.sku}: the photo shows a blue stone ({c['sapphire']:.3f}) but the spec has no sapphire"
+    if "emerald" not in has:
+        assert c["emerald"] < 0.01, f"{row.sku}: the photo shows a green stone ({c['emerald']:.3f}) but the spec has no emerald"
