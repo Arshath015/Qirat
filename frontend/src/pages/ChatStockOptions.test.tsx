@@ -89,4 +89,24 @@ it("when two options were sent each card says what it is and is accepted on its 
   expect(calls.find((c) => c.method === "POST")!.url).toContain("?quote_id=Q-2026-0002");  // says WHICH option
   expect(await screen.findByText("Quote accepted")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Accept this quote/ })).toBeNull();
+  // the option that was not chosen says so, instead of just losing its button
+  const custom = (await screen.findByText("Made to your exact spec")).closest(".quote-card") as HTMLElement;
+  expect(within(custom).getByText("No longer available")).toBeTruthy();
+  expect(custom.className).toContain("unavailable");
+  const stock = screen.getByText("From our stock: Rose gold halo ring").closest(".quote-card") as HTMLElement;
+  expect(within(stock).queryByText("No longer available")).toBeNull();
+  expect(within(stock).getByText("Quote accepted")).toBeTruthy();
+});
+
+it("shows the unavailable label in Arabic, and not on an ordinary quote card", async () => {
+  const view = { ...base, language: "ar", waiting: "customer", pending_fields: [], quote_status: "accepted", quick_replies: [],
+    messages: [quoteMsg("Q-2026-0001", "custom", "superseded"), quoteMsg("Q-2026-0002", "stock", "accepted", { piece: "Rose gold halo ring" })] };
+  stub(view);
+  mount();
+  expect(await screen.findByText("لم يعد متاحاً")).toBeTruthy();
+  cleanup();
+  stub({ ...base, waiting: "customer", pending_fields: [], quote_status: "sent", quick_replies: [], messages: [quoteMsg("Q-2026-0003", "", "sent", { option: undefined })] });
+  mount();
+  await screen.findByText(/Estimated total/);
+  expect(screen.queryByText("No longer available")).toBeNull();
 });

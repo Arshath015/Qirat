@@ -295,3 +295,5 @@ pre { background: var(--surface-2); border: 1px solid var(--line); border-radius
 .opt-price { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .opt-price small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .opt-pick { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.quote-card.unavailable { opacity: 0.6; }
+.quote-card.unavailable .qc-total { text-decoration: line-through; text-decoration-color: var(--muted); }

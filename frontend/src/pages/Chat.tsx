@@ -14,7 +14,7 @@ const COPY = {
     consentNeeded: "Please tick the box to let the shop keep your photo.",
     waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", online: "Online",
     privacy: "Photos are private and deleted after the retention period", checked: "Every quote is checked by a jeweller", live: "Priced at today's gold rate",
-    drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", download: "Download PDF", again: "Start a new request",
+    drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", unavailable: "No longer available", download: "Download PDF", again: "Start a new request",
     choose: "Choose this piece", exactPrice: "Exact price, VAT included", optCustom: "Made to your exact spec", optStock: "From our stock",
     quote: "Your quote", updated: "Updated quote", estimate: "Estimated total", total: "Total incl. VAT", aed: "AED", hint: "Enter to send · Shift+Enter for a new line",
     examples: ["Like this photo, but with a smaller centre stone. Budget around AED 5,000", "An 18K rose gold solitaire ring with a 0.5 carat diamond", "A 22K yellow gold bangle, 20 cm"],
@@ -26,7 +26,7 @@ const COPY = {
     consentNeeded: "يرجى تحديد المربع للسماح للمحل بالاحتفاظ بصورتك.",
     waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", online: "متصل",
     privacy: "الصور خاصة وتُحذف بعد فترة الاحتفاظ", checked: "الصائغ يراجع كل عرض", live: "التسعير بسعر الذهب اليوم",
-    drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", download: "تنزيل PDF", again: "بدء طلب جديد",
+    drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", unavailable: "لم يعد متاحاً", download: "تنزيل PDF", again: "بدء طلب جديد",
     choose: "اختر هذه القطعة", exactPrice: "السعر النهائي شاملاً الضريبة", optCustom: "مصنوعة حسب مواصفاتك", optStock: "من مخزوننا",
     quote: "عرض السعر", updated: "عرض محدّث", estimate: "الإجمالي التقديري", total: "الإجمالي شاملاً الضريبة", aed: "درهم", hint: "Enter للإرسال",
     examples: ["مثل هذه الصورة لكن بحجر مركزي أصغر. ميزانيتي نحو ٥٠٠٠ درهم", "خاتم سوليتير ذهب وردي عيار ١٨ بألماسة ٠٫٥ قيراط", "إسورة ذهب أصفر عيار ٢٢ بطول ٢٠ سم"],
@@ -63,10 +63,12 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
 
 function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; canAccept: boolean; accepted: boolean; onAccept: () => void }) {
   const q = m.quote as Json;
+  // the other option of a custom + stock pair once the customer has chosen: still shown, but clearly not available any more
+  const unavailable = q.status === "superseded" && !!q.option;
   return (
-    <div className="quote-card">
+    <div className={`quote-card${unavailable ? " unavailable" : ""}`}>
       {q.option && <div className="qc-option">{q.option === "stock" ? `${t.optStock}: ${q.piece}` : t.optCustom}</div>}
-      <div className="qc-head"><span>{m.kind === "reprice" ? t.updated : t.quote} · {q.ref}</span>{accepted && <span className="badge ok">{t.accepted}</span>}</div>
+      <div className="qc-head"><span>{m.kind === "reprice" ? t.updated : t.quote} · {q.ref}</span>{accepted && <span className="badge ok">{t.accepted}</span>}{unavailable && <span className="badge">{t.unavailable}</span>}</div>
       <div className="qc-total">
         <div className="qc-label">{q.kind === "exact" ? t.total : t.estimate}</div>
         <div className="qc-amount"><small>{t.aed}</small>{range(q.total_low, q.total_high)}</div>
