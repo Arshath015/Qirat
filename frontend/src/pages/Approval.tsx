@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, aed, Json, jewellerApi, range } from "../api";
 import BundlePanel from "../components/BundlePanel";
@@ -50,17 +50,21 @@ export default function Approval() {
   const [photoNote, setPhotoNote] = useState("");
   const [edit, setEdit] = useState<Json>({ sku: "", weight: "", making: "", karat: "", colour: "", ringSize: "" });
   const toast = useToast();
+  // The quote this page is showing. A response for any other quote (a slow load of the one visited before, or an answer about a
+  // different quote) must never replace it: that looked like the page navigating to another quote on its own.
+  const viewing = useRef("");
 
   const load = useCallback(async (id: string) => {
     try {
       const q = await jewellerApi.quote(id);
+      if (viewing.current !== id) return;
       setD(q);
       setEdit({ sku: q.chosen_sku ?? CUSTOM, weight: q.confirmed_weight_g ?? "", making: q.making_override_aed ?? "", karat: "", colour: "", ringSize: "" });
       setError("");
-    } catch (e) { setError(e instanceof ApiError ? e.message : "Could not load the quote."); }
+    } catch (e) { if (viewing.current === id) setError(e instanceof ApiError ? e.message : "Could not load the quote."); }
   }, []);
 
-  useEffect(() => { void load(quoteId); }, [quoteId, load]);
+  useEffect(() => { viewing.current = quoteId; void load(quoteId); }, [quoteId, load]);
 
   const photoPath = d?.spec?.reference_images?.[0] as string | undefined;
   useEffect(() => {
@@ -84,15 +88,24 @@ export default function Approval() {
   const st = STATUS[d.status] ?? { label: d.status, tone: "" };
   const flags = d.flags as string[];
 
-  async function act(fn: () => Promise<Json>, done: (r: Json) => string) {
+  /** Run a jeweller action. The page stays on the same quote and shows its new state (for example "sent" after approving);
+   *  only an edit, which creates a new version on purpose, moves to the quote it returns (``switches``). */
+  async function act(fn: () => Promise<Json>, done: (r: Json) => string, switches = false) {
     setBusy(true);
-    try { const r = await fn(); setD(r); setError(""); toast(done(r)); } catch (e) { setError(e instanceof ApiError ? e.message : "Action failed."); }
+    try {
+      const r = await fn();
+      if (switches) { viewing.current = r.quote_id as string; setD(r); }
+      else if (r.quote_id === viewing.current) setD(r);
+      else await load(viewing.current);  // the answer was about another quote: show this one's real state instead
+      setError("");
+      toast(done(r));
+    } catch (e) { setError(e instanceof ApiError ? e.message : "Action failed."); }
     setBusy(false);
   }
 
   function decideBundle(approve: string[], acknowledged: string[], rejectReason?: string) {
     const b = d!.bundle as Json;
-    void act(() => jewellerApi.decideBundle(b.id as string, { approve, acknowledged, reject_reason: rejectReason }),
+    void act(() => jewellerApi.decideBundle(b.id as string, { approve, acknowledged, reject_reason: rejectReason, quote_id: d!.quote_id as string }),
       () => approve.length === 2 ? "Both options approved and sent to the customer" : approve.length === 1 ? `The ${approve[0]} option was approved and sent` : "Neither option was offered");
   }
 
@@ -104,13 +117,13 @@ export default function Approval() {
     if (edit.colour) body.colour = edit.colour;
     if (edit.ringSize !== "") body.ring_size = edit.ringSize;
     void act(async () => { const r = await jewellerApi.edit(d!.quote_id, body); window.history.replaceState(null, "", `/jeweller/quotes/${r.quote_id}`); return r; },
-      (r) => `Re-priced as ${r.quote_id} (version ${r.version})`);
+      (r) => `Re-priced as ${r.quote_id} (version ${r.version})`, true);
   }
 
   /** Switch the quote to one stock piece's exact price (or back to the custom estimate). Re-prices at once: a new version, which needs its own approval. */
   function priceAs(sku: string, label: string) {
     void act(async () => { const r = await jewellerApi.edit(d!.quote_id, { sku }); window.history.replaceState(null, "", `/jeweller/quotes/${r.quote_id}`); return r; },
-      (r) => `${label}: new version ${r.quote_id} needs your approval`);
+      (r) => `${label}: new version ${r.quote_id} needs your approval`, true);
   }
 
   return (

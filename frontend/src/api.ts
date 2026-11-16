@@ -51,7 +51,7 @@ export const customerApi = {
 
 export const jewellerApi = {
   queue() { return request("/api/jeweller/queue", {}, jw()); },
-  decideBundle(id: string, body: { approve: string[]; acknowledged: string[]; reject_reason?: string }) {
+  decideBundle(id: string, body: { approve: string[]; acknowledged: string[]; reject_reason?: string; quote_id?: string }) {
     return request(`/api/jeweller/bundles/${id}/decide`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());
   },
   history(status?: string) { return request(`/api/jeweller/history${status ? `?status=${status}` : ""}`, {}, jw()); },

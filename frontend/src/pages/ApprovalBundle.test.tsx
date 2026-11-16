@@ -61,7 +61,7 @@ it("approves both options in one step", async () => {
   mount();
   fireEvent.click(await screen.findByRole("button", { name: /Approve both and send/ }));
   await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/api/jeweller/bundles/B-2026-0001/decide"))).toBe(true));
-  expect(bodyOf("/decide")).toEqual({ approve: ["custom", "stock"], acknowledged: [] });
+  expect(bodyOf("/decide")).toEqual({ approve: ["custom", "stock"], acknowledged: [], quote_id: "Q-2026-0001" });
   expect(await screen.findByText(/Decided by Salim/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Approve both/ })).toBeNull();
 });
@@ -85,7 +85,7 @@ it("cannot approve with nothing ticked, and Offer neither sends an empty approva
   fireEvent.change(screen.getByLabelText("Reason for not offering"), { target: { value: "not viable" } });
   fireEvent.click(screen.getByRole("button", { name: /Offer neither/ }));
   await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/decide"))).toBe(true));
-  expect(bodyOf("/decide")).toEqual({ approve: [], acknowledged: [], reject_reason: "not viable" });
+  expect(bodyOf("/decide")).toEqual({ approve: [], acknowledged: [], reject_reason: "not viable", quote_id: "Q-2026-0001" });
 });
 
 it("asks for each unconfirmed price-driving flag of the options being approved before the button works", async () => {
@@ -99,7 +99,7 @@ it("asks for each unconfirmed price-driving flag of the options being approved b
   expect(approve.disabled).toBe(false);
   fireEvent.click(approve);
   await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/decide"))).toBe(true));
-  expect(bodyOf("/decide")).toEqual({ approve: ["custom", "stock"], acknowledged: ["unconfirmed:karat"] });
+  expect(bodyOf("/decide")).toEqual({ approve: ["custom", "stock"], acknowledged: ["unconfirmed:karat"], quote_id: "Q-2026-0001" });
 });
 
 it("shows the decided bundle's two statuses and no decision buttons", async () => {

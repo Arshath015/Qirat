@@ -72,6 +72,7 @@ class DecideBody(BaseModel):
     approve: list[str] = []  # any of "custom", "stock"; the rest are rejected
     acknowledged: list[str] = []
     reject_reason: str | None = None
+    quote_id: str | None = None  # the quote the jeweller is looking at: the response shows THAT quote, not always the custom one
 
 
 @router.post("/bundles/{bundle_id}/decide")
@@ -86,7 +87,8 @@ def decide(bundle_id: str, body: DecideBody, ctx=CtxDep, who: Jeweller = Jewelle
     except ApprovalError as e:
         raise HTTPException(409, str(e))
     state = resume(ctx, b.case_id)  # sends whichever were approved
-    row = ctx.session.get(QuoteRow, b.custom_quote_id)
+    shown = body.quote_id if body.quote_id in (b.custom_quote_id, b.stock_quote_id) else b.custom_quote_id
+    row = ctx.session.get(QuoteRow, shown)
     ctx.session.refresh(row)
     return {**quote_detail(ctx, row), "case_outcome": state.outcome, "escalation": state.escalation}
 

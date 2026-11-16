@@ -124,3 +124,17 @@ def test_history_tags_which_option_each_quote_was(client):
     decide(client, entry["bundle"]["id"], approve=["custom", "stock"])
     items = client.get("/api/jeweller/history", headers=JW).json()["items"]
     assert sorted(i["option"] for i in items) == ["custom", "stock"]
+
+
+def test_the_decision_answers_with_the_quote_the_jeweller_is_looking_at(client):
+    """The old response was always the custom quote: approving from the stock quote's page swapped the page to a different quote."""
+    _, entry, _ = make_bundle(client)
+    stock_id = entry["bundle"]["stock_quote_id"]
+    r = decide(client, entry["bundle"]["id"], approve=["custom", "stock"], quote_id=stock_id)
+    assert r.status_code == 200 and r.json()["quote_id"] == stock_id and r.json()["status"] == "sent"
+
+
+def test_the_decision_answers_with_the_custom_quote_by_default_and_ignores_a_foreign_quote_id(client):
+    _, entry, _ = make_bundle(client)
+    r = decide(client, entry["bundle"]["id"], approve=["stock"], quote_id="Q-2099-0001")
+    assert r.status_code == 200 and r.json()["quote_id"] == entry["quote_id"]
