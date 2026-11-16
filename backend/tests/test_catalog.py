@@ -100,10 +100,14 @@ def test_the_catalog_photo_endpoint_serves_only_catalog_files(client):
 
 
 def test_catalog_url_only_for_files_that_exist():
+    import re
+
     from app.api.catalog import catalog_url
-    assert catalog_url("data/fixtures/catalog/SKU-1001.jpg") == "/api/catalog/SKU-1001.jpg"
-    assert catalog_url("data\fixtures\catalog\SKU-1001.jpg") == "/api/catalog/SKU-1001.jpg"  # a Windows-style stored path
+    url = catalog_url("data/fixtures/catalog/SKU-1001.jpg")
+    assert re.fullmatch(r"/api/catalog/SKU-1001\.jpg\?v=[0-9a-f]+-[0-9a-f]+", url)
+    assert catalog_url("data" + chr(92) + "fixtures" + chr(92) + "catalog" + chr(92) + "SKU-1001.jpg") == url  # a Windows-style stored path
     assert catalog_url(None) is None and catalog_url("data/fixtures/catalog/SKU-0000.jpg") is None
+
 
 
 def test_the_quote_detail_gives_each_match_its_photo_url(client, monkeypatch):
