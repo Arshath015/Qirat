@@ -6,7 +6,7 @@ import Icon from "./Icon";
 export function Brand({ sub = "Custom orders" }: { sub?: string }) {
   return (
     <Link to="/" className="brand" aria-label="Qirat home">
-      <span className="mark" aria-hidden="true">Q</span>
+      <span className="mark" aria-hidden="true"><Icon name="gem" /></span>
       <span><span className="name">Qirat</span><span className="sub">{sub}</span></span>
     </Link>
   );
@@ -22,7 +22,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   }
   return (
     <div className="auth">
-      <form className="card" onSubmit={submit}>
+      <form className="card auth-card" onSubmit={submit}>
         <Brand sub="Jeweller console" />
         <div>
           <h1>Sign in</h1>
@@ -35,12 +35,13 @@ export function SignIn({ onDone }: { onDone: () => void }) {
           <input type="password" required value={token} onChange={(e) => setToken(e.target.value)} autoComplete="current-password" />
         </label>
         <button type="submit" className="btn primary">Sign in</button>
+        <Link to="/" className="muted small" style={{ textAlign: "center" }}>Back to home</Link>
       </form>
     </div>
   );
 }
 
-const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock"; end?: boolean }[] = [
+const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock" | "grid"; end?: boolean }[] = [
   { to: "/jeweller", label: "Approvals", icon: "clipboard", end: true },
   { to: "/jeweller/history", label: "History", icon: "clock" },
   { to: "/jeweller/rates", label: "Gold rate", icon: "coin" },
@@ -57,10 +58,15 @@ export function ConsoleShell({ onSignOut }: { onSignOut: () => void }): ReactNod
     return () => { live = false; clearInterval(t); };
   }, []);
 
+  const name = jewellerAuth.name || "jeweller";
+  const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "J";
+  const today = new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+
   return (
     <div className="console">
       <aside className="sidebar" aria-label="Jeweller navigation">
-        <Brand sub="Jeweller console" />
+        <Brand sub="Jeweller dashboard" />
+        <div className="nav-label">Workspace</div>
         <nav className="nav">
           {LINKS.map((l) => (
             <NavLink key={l.to} to={l.to} end={l.end}>
@@ -69,12 +75,21 @@ export function ConsoleShell({ onSignOut }: { onSignOut: () => void }): ReactNod
             </NavLink>
           ))}
         </nav>
+        <Link to="/chat" className="side-promo">
+          <Icon name="chat" />
+          <span><strong>Customer chat</strong><small>See what the customer sees</small></span>
+        </Link>
         <div className="who">
-          <span className="muted">Signed in as <strong>{jewellerAuth.name || "jeweller"}</strong></span>
-          <button type="button" className="btn sm" onClick={onSignOut}><Icon name="logout" /> Sign out</button>
+          <span className="avatar-md" aria-hidden="true">{initials}</span>
+          <span className="who-text"><strong>{name}</strong><small>Jeweller</small></span>
+          <button type="button" className="btn sm ghost-light" onClick={onSignOut} aria-label="Sign out"><Icon name="logout" /> Sign out</button>
         </div>
       </aside>
-      <div>
+      <div className="console-main">
+        <header className="topbar">
+          <div><div className="topbar-hello">Welcome back, {name}</div><div className="topbar-date">{today}</div></div>
+          <Link to="/" className="btn sm outline-royal"><Icon name="arrow" /> Home</Link>
+        </header>
         <nav className="mobile-nav" aria-label="Jeweller navigation">
           {LINKS.map((l) => <NavLink key={l.to} to={l.to} end={l.end}>{l.label}</NavLink>)}
           <a href="#signout" onClick={(e) => { e.preventDefault(); onSignOut(); }}>Sign out</a>

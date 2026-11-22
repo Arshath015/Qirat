@@ -1,6 +1,6 @@
 import { DragEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { aed, ApiError, customerApi, Json, range } from "../api";
-import { Brand } from "../components/Console";
 import Icon from "../components/Icon";
 import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
 
@@ -8,24 +8,26 @@ const KEY = "qirat.case";
 
 const COPY = {
   en: {
-    placeholder: "Describe the piece you have in mind…", send: "Send", note: "Your earlier request is no longer available here, so we started a new one.",
+    placeholder: "Message", send: "Send", note: "Your earlier request is no longer available here, so we started a new one.",
     title: "Design your piece", sub: "Describe it, or send a photo and tell us what to change. We price it at today's gold rate, and a jeweller checks every quote before you receive it.",
     consent: "I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.",
     consentNeeded: "Please tick the box to let the shop keep your photo.",
-    waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", online: "Online",
+    waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", online: "online", typing: "typing…", business: "Qirat Jewellers",
     privacy: "Photos are private and deleted after the retention period", checked: "Every quote is checked by a jeweller", live: "Priced at today's gold rate",
+    encrypted: "Messages and calls are end-to-end encrypted. No one outside of this chat can read them.", today: "Today", home: "Back to home",
     drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", unavailable: "No longer available", download: "Download PDF", again: "Start a new request",
     choose: "Choose this piece", exactPrice: "Exact price, VAT included", optCustom: "Made to your exact spec", optStock: "From our stock",
     quote: "Your quote", updated: "Updated quote", estimate: "Estimated total", total: "Total incl. VAT", aed: "AED", hint: "Enter to send · Shift+Enter for a new line",
     examples: ["Like this photo, but with a smaller centre stone. Budget around AED 5,000", "An 18K rose gold solitaire ring with a 0.5 carat diamond", "A 22K yellow gold bangle, 20 cm"],
   },
   ar: {
-    placeholder: "صف القطعة التي تريدها…", send: "إرسال", note: "لم يعد طلبك السابق متاحاً هنا، لذلك بدأنا طلباً جديداً.",
+    placeholder: "اكتب رسالة", send: "إرسال", note: "لم يعد طلبك السابق متاحاً هنا، لذلك بدأنا طلباً جديداً.",
     title: "صمّم قطعتك", sub: "صف القطعة أو أرسل صورة وأخبرنا بما تريد تغييره. نسعّرها بسعر الذهب اليوم ويراجع الصائغ كل عرض قبل أن يصلك.",
     consent: "أوافق على أن يحتفظ المحل بصورتي لإعداد هذا العرض وأن يحذفها بعد فترة الاحتفاظ.",
     consentNeeded: "يرجى تحديد المربع للسماح للمحل بالاحتفاظ بصورتك.",
-    waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", online: "متصل",
+    waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", online: "متصل", typing: "يكتب…", business: "قيراط للمجوهرات",
     privacy: "الصور خاصة وتُحذف بعد فترة الاحتفاظ", checked: "الصائغ يراجع كل عرض", live: "التسعير بسعر الذهب اليوم",
+    encrypted: "الرسائل والمكالمات مشفّرة من طرف إلى طرف. لا يمكن لأحد خارج هذه المحادثة قراءتها.", today: "اليوم", home: "العودة إلى الرئيسية",
     drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", unavailable: "لم يعد متاحاً", download: "تنزيل PDF", again: "بدء طلب جديد",
     choose: "اختر هذه القطعة", exactPrice: "السعر النهائي شاملاً الضريبة", optCustom: "مصنوعة حسب مواصفاتك", optStock: "من مخزوننا",
     quote: "عرض السعر", updated: "عرض محدّث", estimate: "الإجمالي التقديري", total: "الإجمالي شاملاً الضريبة", aed: "درهم", hint: "Enter للإرسال",
@@ -45,7 +47,7 @@ function clock(ts: string): string {
 
 function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Copy; enabled: boolean; onPick: (name: string) => void }) {
   return (
-    <div className="stock-grid" role="list" aria-label="Stock pieces">
+    <div className="stock-grid wa-carousel" role="list" aria-label="Stock pieces">
       {options.map((o) => (
         <figure key={o.sku as string} className="stock-card" role="listitem">
           {o.image_url ? <img src={o.image_url as string} alt={o.name as string} loading="lazy" /> : <div className="stock-noimg" aria-hidden="true" />}
@@ -54,7 +56,7 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
             <span className="stock-price"><small>{t.aed}</small> {aed(o.price as string)}</span>
             <span className="muted small">{t.exactPrice}</span>
           </figcaption>
-          <button type="button" className="btn sm" disabled={!enabled} onClick={() => onPick(o.name as string)}>{t.choose}</button>
+          <button type="button" className="wa-linkbtn" disabled={!enabled} onClick={() => onPick(o.name as string)}>{t.choose}</button>
         </figure>
       ))}
     </div>
@@ -74,10 +76,14 @@ function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; 
         <div className="qc-amount"><small>{t.aed}</small>{range(q.total_low, q.total_high)}</div>
       </div>
       <p className="qc-text">{m.body}</p>
-      <div className="qc-actions">
-        {m.pdf_url && <a className="btn sm" href={m.pdf_url} target="_blank" rel="noreferrer"><Icon name="download" /> {t.download}</a>}
-        {canAccept && <button type="button" className="btn sm primary" onClick={onAccept}><Icon name="check" /> {t.accept}</button>}
-      </div>
+      {m.pdf_url && (
+        <a className="wa-doc" href={m.pdf_url as string} target="_blank" rel="noreferrer">
+          <span className="wa-doc-icon" aria-hidden="true"><Icon name="file" /></span>
+          <span className="wa-doc-text"><strong>{q.ref}.pdf</strong><small>{t.download}</small></span>
+          <Icon name="download" />
+        </a>
+      )}
+      {canAccept && <div className="qc-actions"><button type="button" className="wa-linkbtn" onClick={onAccept}><Icon name="check" /> {t.accept}</button></div>}
     </div>
   );
 }
@@ -191,34 +197,42 @@ export default function Chat() {
 
   const quick = ((view?.quick_replies ?? []) as Json[]).filter(() => view?.waiting === "customer");
   const finished = !!view?.finished;
+  const hasContent = !!text.trim() || !!file;
 
   return (
-    <div className="chat-page" dir={uiLang === "ar" ? "rtl" : "ltr"}>
-      <div className="chat-shell">
+    <div className="wa-stage" dir={uiLang === "ar" ? "rtl" : "ltr"}>
+      <Link to="/" className="wa-home"><Icon name="back" /> Qirat demo</Link>
+      <div className="wa-phone">
+        <div className="wa-status" aria-hidden="true"><span>9:41</span><span className="wa-status-icons"><i className="sig" /><i className="wifi" /><i className="batt" /></span></div>
         <div
-          className={`card chat-card dropzone${over ? " over" : ""}`}
+          className={`wa-screen dropzone${over ? " over" : ""}`}
           data-hint={t.drop}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
           onDrop={onDrop}
         >
-          <div className="chat-head">
-            <Brand />
-            <div className="row">
-              <span className="status">{t.online}</span>
-              {session && <button type="button" className="btn sm" onClick={forget} disabled={busy}><Icon name="plus" /> {t.again}</button>}
-              {!session && (
-                <div className="lang-toggle" role="group" aria-label="Language">
-                  <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
-                  <button type="button" aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>عربي</button>
-                </div>
-              )}
+          <header className="wa-head">
+            <Link to="/" className="wa-iconbtn" aria-label={t.home}><Icon name="back" /></Link>
+            <span className="wa-avatar" aria-hidden="true"><Icon name="gem" /></span>
+            <div className="wa-title">
+              <strong>{t.business} <span className="wa-verified" aria-hidden="true"><Icon name="check" /></span></strong>
+              <span>{busy ? t.typing : t.online}</span>
             </div>
-          </div>
+            {!session && (
+              <div className="lang-toggle" role="group" aria-label="Language">
+                <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
+                <button type="button" aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>عربي</button>
+              </div>
+            )}
+            <span className="wa-head-icons" aria-hidden="true"><Icon name="video" /><Icon name="phone" /></span>
+            {session && <button type="button" className="wa-iconbtn" onClick={forget} disabled={busy} aria-label={t.again} title={t.again}><Icon name="plus" /></button>}
+          </header>
 
-          <div className="chat-log" aria-live="polite">
-            {messages.length === 0 && (
-              <div className="welcome">
+          <div className="wa-log chat-log" aria-live="polite">
+            <div className="wa-notice"><Icon name="lock" /> <span>{t.encrypted}</span></div>
+            {messages.length === 0 ? (
+              <div className="welcome wa-intro">
+                <span className="wa-intro-avatar" aria-hidden="true"><Icon name="gem" /></span>
                 <h1>{t.title}</h1>
                 <p>{t.sub}</p>
                 <div className="examples">
@@ -230,39 +244,48 @@ export default function Chat() {
                   <span><Icon name="shield" /> {t.privacy}</span><span><Icon name="check" /> {t.checked}</span><span><Icon name="coin" /> {t.live}</span>
                 </div>
               </div>
-            )}
-            {messages.map((m, i) => (
-              <div key={i} className={`msg ${m.direction}${m.sending ? " sending" : ""}`} aria-busy={m.sending ? true : undefined}>
-                {m.direction === "out" && <span className="avatar" aria-hidden="true">Q</span>}
-                {m.quote ? (
-                  <QuoteCard m={m} t={t}
-                    canAccept={(m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
-                    accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
-                ) : (
-                  <div className="bubble">{m.body}{m.has_image && <div className="muted small" style={{ marginTop: 4 }}><Icon name="image" /> photo</div>}
-                    {m.options && <StockOptions options={m.options as Json[]} t={t} enabled={canPick && i === lastOptionsIdx && !busy} onPick={(name) => void send(name)} />}
+            ) : <div className="wa-day"><span>{t.today}</span></div>}
+            {messages.map((m, i) => {
+              const mine = m.direction === "in";
+              return (
+                <div key={i} className={`msg ${m.direction}${m.sending ? " sending" : ""}${m.quote ? " has-card" : ""}`} aria-busy={m.sending ? true : undefined}>
+                  <div className="bubble">
+                    {m.quote ? (
+                      <QuoteCard m={m} t={t}
+                        canAccept={(m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
+                        accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
+                    ) : (
+                      <>
+                        <span className="wa-text">{m.body}</span>
+                        {m.has_image && <div className="wa-photo-tag"><Icon name="image" /> photo</div>}
+                        {m.options && <StockOptions options={m.options as Json[]} t={t} enabled={canPick && i === lastOptionsIdx && !busy} onPick={(name) => void send(name)} />}
+                      </>
+                    )}
+                    <span className="wa-meta">
+                      <time>{m.sending ? "" : clock(m.ts)}</time>
+                      {mine && <Icon name={m.sending ? "check" : "ticks"} className={`wa-ticks${m.sending ? "" : " read"}`} />}
+                    </span>
                   </div>
-                )}
-                <span className="time">{m.sending ? "" : clock(m.ts)}</span>
-              </div>
-            ))}
-            {view?.waiting === "jeweller" && !finished && <p className="muted small" style={{ textAlign: "center" }}><Icon name="clock" /> {t.waiting}</p>}
-            {busy && <div className="msg out"><span className="avatar" aria-hidden="true">Q</span><div className="bubble typing" aria-label="Typing"><span /><span /><span /></div></div>}
+                </div>
+              );
+            })}
+            {view?.waiting === "jeweller" && !finished && <p className="wa-system"><Icon name="clock" /> {t.waiting}</p>}
+            {busy && <div className="msg out"><div className="bubble typing" aria-label="Typing"><span /><span /><span /></div></div>}
             <div ref={end} />
           </div>
 
           {finished ? (
-            <div className="composer"><button type="button" className="btn" onClick={forget}>{t.again}</button></div>
+            <div className="wa-composer"><button type="button" className="wa-pillbtn" onClick={forget}>{t.again}</button></div>
           ) : (
             <>
               {quick.length > 0 && (
-                <div className="chips" role="group" aria-label="Quick replies">
+                <div className="chips wa-chips" role="group" aria-label="Quick replies">
                   {quick.map((q, i) => (
                     <button key={`${q.field}-${i}`} type="button" disabled={busy} className={`chip-btn${q.value === "yes" || q.value === "نعم" ? " primary" : ""}`} onClick={() => void send(q.value as string)}>{q.label}</button>
                   ))}
                 </div>
               )}
-              <form className="composer" onSubmit={submit}>
+              <form className="wa-composer" onSubmit={submit}>
                 {file && <PhotoDrop file={file} onChange={setFile} onError={setError} disabled={busy} />}
                 {file && (
                   <label className="consent">
@@ -270,23 +293,26 @@ export default function Chat() {
                     <span>{t.consent}</span>
                   </label>
                 )}
-                <div className="composer-box">
-                  {!file && <PhotoDrop file={file} onChange={setFile} onError={setError} disabled={busy} />}
-                  <textarea
-                    value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={1} aria-label="Your message" placeholder={t.placeholder}
-                    onPaste={(e) => {
-                      const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
-                      if (!f) return;
-                      e.preventDefault();
-                      const problem = validatePhoto(f);
-                      if (problem) setError(problem); else { setError(""); setFile(f); }
-                    }}
-                  />
-                  <button type="submit" className="btn primary icon-only" aria-label={t.send} disabled={busy || (!text.trim() && !file) || (!!file && !consent)}><Icon name="send" /></button>
+                {notice && <p role="status" className="wa-note">{notice}</p>}
+                {error && <p role="alert" className="wa-error">{error}</p>}
+                <div className="wa-row">
+                  <div className="wa-pill">
+                    <span className="wa-emoji" aria-hidden="true"><Icon name="smile" /></span>
+                    <textarea
+                      value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={1} aria-label="Your message" placeholder={t.placeholder}
+                      onPaste={(e) => {
+                        const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
+                        if (!f) return;
+                        e.preventDefault();
+                        const problem = validatePhoto(f);
+                        if (problem) setError(problem); else { setError(""); setFile(f); }
+                      }}
+                    />
+                    {!file && <PhotoDrop file={file} onChange={setFile} onError={setError} disabled={busy} />}
+                    <span className="wa-emoji wa-cam" aria-hidden="true"><Icon name="camera" /></span>
+                  </div>
+                  <button type="submit" className="wa-send" aria-label={t.send} disabled={busy || !hasContent || (!!file && !consent)}><Icon name={hasContent ? "send" : "mic"} /></button>
                 </div>
-                {notice && <p role="status" className="muted small" style={{ marginTop: 8 }}>{notice}</p>}
-                {error && <p role="alert" className="error small" style={{ marginTop: 8 }}>{error}</p>}
-                <div className="hint-row"><span>{t.hint}</span><span>JPEG · PNG · WebP · 8 MB</span></div>
               </form>
             </>
           )}

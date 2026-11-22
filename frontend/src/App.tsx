@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/Toast";
 import Approval from "./pages/Approval";
 import Chat from "./pages/Chat";
 import History from "./pages/History";
+import Landing from "./pages/Landing";
 import Queue from "./pages/Queue";
 import Rates from "./pages/Rates";
 import Trace from "./pages/Trace";
@@ -33,7 +34,8 @@ export default function App() {
   return (
     <ToastProvider>
       <Routes>
-        <Route path="/" element={<Chat />} />
+        <Route path="/" element={<Landing />} />
+        <Route path="/chat" element={<Chat />} />
         <Route path="/jeweller/*" element={<JewellerArea />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

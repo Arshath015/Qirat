@@ -54,7 +54,7 @@ it("renders Arabic conversations right-to-left with Arabic interface text", asyn
   const { container } = mount();
   expect(await screen.findByText("ما مقاس الخاتم؟")).toBeTruthy();
   expect(container.querySelector('[dir="rtl"]')).not.toBeNull();
-  expect(screen.getByLabelText("Your message").getAttribute("placeholder")).toBe("صف القطعة التي تريدها…");
+  expect(screen.getByLabelText("Your message").getAttribute("placeholder")).toBe("اكتب رسالة");
 });
 
 it("starts with a welcome screen and example requests that fill the message box", () => {
