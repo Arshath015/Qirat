@@ -495,3 +495,13 @@ pre { background: #0f0a0c; border: 1px solid var(--line); border-radius: var(--r
 .portal-cta { padding-top: 22px; }
 .landing-hero { margin-top: clamp(24px, 7vh, 70px); }
 .landing { justify-content: flex-start; }
+
+/* the Qirat logo replaces the gem tiles: the artwork itself, with a soft glow, no box */
+.logo { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; filter: drop-shadow(0 4px 10px rgba(227, 197, 152, 0.28)); }
+.brand .mark { width: 44px; height: 44px; border: 0; background: none; box-shadow: none; border-radius: 0; }
+.crest { width: 62px; height: 62px; border: 0; background: none; box-shadow: none; border-radius: 0; }
+.crest .logo { filter: drop-shadow(0 6px 18px rgba(227, 197, 152, 0.4)); }
+.wa-avatar, .wa-intro-avatar { background: radial-gradient(circle at 50% 35%, #3d0c18, #12060a 75%); border: 1px solid rgba(227, 197, 152, 0.35); box-shadow: none; padding: 5px; }
+.wa-avatar .logo, .wa-intro-avatar .logo { filter: none; }
+.wa-intro-avatar { width: 74px; height: 74px; padding: 8px; box-shadow: 0 10px 26px -10px rgba(176, 26, 47, 0.8); }
+.landing-name { margin-inline-start: 2px; }

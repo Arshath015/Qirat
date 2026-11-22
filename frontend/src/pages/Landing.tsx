@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import Icon from "../components/Icon";
+import Logo from "../components/Logo";
 
 /** The first page: two doors, one for the customer (a WhatsApp conversation) and one for the jeweller (the dashboard). */
 export default function Landing() {
@@ -7,7 +8,7 @@ export default function Landing() {
     <main className="landing">
       <div className="landing-glow" aria-hidden="true" />
       <header className="landing-brand">
-        <span className="crest" aria-hidden="true"><Icon name="gem" /></span>
+        <span className="crest" aria-hidden="true"><Logo /></span>
         <span className="landing-name">Qirat</span>
         <span className="landing-tag">Jewellers · Dubai</span>
       </header>

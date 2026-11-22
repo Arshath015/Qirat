@@ -2,6 +2,7 @@ import { DragEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useSta
 import { Link } from "react-router-dom";
 import { aed, ApiError, customerApi, Json, range } from "../api";
 import Icon from "../components/Icon";
+import Logo from "../components/Logo";
 import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
 
 const KEY = "qirat.case";
@@ -213,7 +214,7 @@ export default function Chat() {
         >
           <header className="wa-head">
             <Link to="/" className="wa-iconbtn" aria-label={t.home}><Icon name="back" /></Link>
-            <span className="wa-avatar" aria-hidden="true"><Icon name="gem" /></span>
+            <span className="wa-avatar" aria-hidden="true"><Logo /></span>
             <div className="wa-title">
               <strong>{t.business} <span className="wa-verified" aria-hidden="true"><Icon name="check" /></span></strong>
               <span>{busy ? t.typing : t.online}</span>
@@ -232,7 +233,7 @@ export default function Chat() {
             <div className="wa-notice"><Icon name="lock" /> <span>{t.encrypted}</span></div>
             {messages.length === 0 ? (
               <div className="welcome wa-intro">
-                <span className="wa-intro-avatar" aria-hidden="true"><Icon name="gem" /></span>
+                <span className="wa-intro-avatar" aria-hidden="true"><Logo /></span>
                 <h1>{t.title}</h1>
                 <p>{t.sub}</p>
                 <div className="examples">

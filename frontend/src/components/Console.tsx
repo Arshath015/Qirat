@@ -2,11 +2,12 @@ import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { jewellerApi, jewellerAuth } from "../api";
 import Icon from "./Icon";
+import Logo from "./Logo";
 
 export function Brand({ sub = "Custom orders" }: { sub?: string }) {
   return (
     <Link to="/" className="brand" aria-label="Qirat home">
-      <span className="mark" aria-hidden="true"><Icon name="gem" /></span>
+      <span className="mark" aria-hidden="true"><Logo /></span>
       <span><span className="name">Qirat</span><span className="sub">{sub}</span></span>
     </Link>
   );
