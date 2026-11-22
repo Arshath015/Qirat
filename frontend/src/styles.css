@@ -488,3 +488,10 @@ pre { background: #0f0a0c; border: 1px solid var(--line); border-radius: var(--r
 .toast.ok .icon { color: #7ee2a8; } .toast.bad .icon { color: #ffb0a8; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+.landing-cards { margin-top: clamp(28px, 7vh, 64px); max-width: 860px; }
+.portal { padding: 30px 30px 24px; gap: 10px; }
+.portal h2 { font-size: 1.8rem; }
+.portal p { font-size: 1rem; }
+.portal-cta { padding-top: 22px; }
+.landing-hero { margin-top: clamp(24px, 7vh, 70px); }
+.landing { justify-content: flex-start; }
