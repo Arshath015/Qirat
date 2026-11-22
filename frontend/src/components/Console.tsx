@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { DEFAULT_JEWELLER, jewellerApi, jewellerAuth } from "../api";
+import { DEFAULT_JEWELLER, DEMO_MODE, jewellerApi, jewellerAuth } from "../api";
 import Icon from "./Icon";
 import Logo from "./Logo";
 
@@ -83,7 +83,7 @@ export function ConsoleShell({ onSignOut }: { onSignOut: () => void }): ReactNod
         <div className="who">
           <span className="avatar-md" aria-hidden="true">{initials}</span>
           <span className="who-text"><strong>{name}</strong><small>Jeweller</small></span>
-          <button type="button" className="btn sm ghost-light" onClick={onSignOut} aria-label="Sign out"><Icon name="logout" /> Sign out</button>
+          {!DEMO_MODE && <button type="button" className="btn sm ghost-light" onClick={onSignOut} aria-label="Sign out"><Icon name="logout" /> Sign out</button>}
         </div>
       </aside>
       <div className="console-main">
@@ -93,7 +93,7 @@ export function ConsoleShell({ onSignOut }: { onSignOut: () => void }): ReactNod
         </header>
         <nav className="mobile-nav" aria-label="Jeweller navigation">
           {LINKS.map((l) => <NavLink key={l.to} to={l.to} end={l.end}>{l.label}</NavLink>)}
-          <a href="#signout" onClick={(e) => { e.preventDefault(); onSignOut(); }}>Sign out</a>
+          {!DEMO_MODE && <a href="#signout" onClick={(e) => { e.preventDefault(); onSignOut(); }}>Sign out</a>}
         </nav>
         <main className="main"><Outlet /></main>
       </div>

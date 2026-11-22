@@ -5,9 +5,16 @@ const TOKEN_KEY = "qirat.jeweller.token";
 const NAME_KEY = "qirat.jeweller.name.v2";
 export const DEFAULT_JEWELLER = "Arshath";
 
+/** Demo mode (the default): the dashboard opens straight away with the demo token, no sign-in page. Build with
+ *  VITE_REQUIRE_SIGNIN=true to bring the sign-in page back (the token is then typed in, as for a real deployment). */
+export const DEMO_MODE = import.meta.env.VITE_REQUIRE_SIGNIN !== "true";
+const DEMO_TOKEN = import.meta.env.VITE_DEMO_TOKEN || "dev-token";
+
 export const jewellerAuth = {
   get token() {
-    try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; }
+    let stored = "";
+    try { stored = localStorage.getItem(TOKEN_KEY) ?? ""; } catch { /* storage blocked */ }
+    return stored || (DEMO_MODE ? DEMO_TOKEN : "");
   },
   get name() {
     try { return localStorage.getItem(NAME_KEY) || DEFAULT_JEWELLER; } catch { return DEFAULT_JEWELLER; }

@@ -22,10 +22,10 @@ python -m venv .venv ; .venv\Scripts\pip install -e "backend[dev,pdf]"      # or
 cd backend
 python -m app.seed                                   # sample price book and gold rates (NOT real prices)
 uvicorn app.api.main:create_app --factory --port 8000
-cd ..\frontend ; npm install ; npm run dev   # http://localhost:5173: first page with two cards; /chat = WhatsApp mock (customer); /jeweller = dashboard (token dev-token)
+cd ..\frontend ; npm install ; npm run dev   # http://localhost:5173: first page with two cards; /chat = WhatsApp mock (customer); /jeweller = dashboard (opens directly in demo mode, no sign-in)
 ```
 
-Jeweller sign-in uses `QIRAT_JEWELLER_TOKEN` (default `dev-token`: **change it**). Config is in `backend/app/config.py`
+The demo opens the dashboard without a sign-in page (the frontend sends the demo token `dev-token`). For a real deployment set `QIRAT_JEWELLER_TOKEN` (**change it**) and build the frontend with `VITE_REQUIRE_SIGNIN=true` to bring the sign-in page back. Config is in `backend/app/config.py`
 (env prefix `QIRAT_`): LLM provider (`fake` or `groq` + `QIRAT_GROQ_API_KEY`), `QIRAT_RETENTION_DAYS`,
 `QIRAT_REPRICE_THRESHOLD_PCT`, preview provider (`offline_demo` or `comfyui`), `QIRAT_PLANNER_USE_LLM`, and more.
 With no LLM configured everything still works from the deterministic rules and templates.
