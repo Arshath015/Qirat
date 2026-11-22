@@ -7,8 +7,8 @@ specks, gives the edge a clean 1-2 px anti-aliased falloff using the artwork's o
 writes (into frontend/public):
 
     logo.png              512 px, transparent: the main logo (header crest, chat avatar, first page)
-    favicon.ico           16, 32 and 48 px on a dark maroon tile
-    favicon-32.png, apple-touch-icon.png (180), icon-192.png, icon-512.png   on the same tile (readable on light and dark tabs)
+    favicon.ico           16, 32 and 48 px transparent, no background
+    favicon-32.png, apple-touch-icon.png (180), icon-192.png, icon-512.png   transparent
 """
 from __future__ import annotations
 
@@ -57,8 +57,13 @@ def crop_square(im: Image.Image, pad: float = 0.04) -> Image.Image:
 
 
 def tile(logo: Image.Image, size: int, fill: float) -> Image.Image:
-    """The logo on a rounded dark tile (an icon must read on a light browser tab as well as a dark one)."""
-    s = size * 4  # draw large, then shrink: smooth corners
+    """The logo alone on a transparent square (no background tile)."""
+    s = size * 4
+    if True:
+        base = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+        mark = logo.resize((int(s * fill), int(s * fill)), Image.LANCZOS)
+        base.alpha_composite(mark, ((s - mark.width) // 2, (s - mark.height) // 2))
+        return base.resize((size, size), Image.LANCZOS)  # draw large, then shrink: smooth corners
     base = Image.new("RGBA", (s, s))
     px = base.load()
     for y in range(s):
@@ -78,9 +83,9 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     logo = crop_square(clean(Image.open(SRC)))
     logo.resize((512, 512), Image.LANCZOS).save(OUT / "logo.png", optimize=True)
-    for size, name, fill in ((32, "favicon-32.png", 0.84), (180, "apple-touch-icon.png", 0.74), (192, "icon-192.png", 0.74), (512, "icon-512.png", 0.74)):
+    for size, name, fill in ((32, "favicon-32.png", 0.96), (180, "apple-touch-icon.png", 0.92), (192, "icon-192.png", 0.92), (512, "icon-512.png", 0.92)):
         tile(logo, size, fill).save(OUT / name, optimize=True)
-    ico = [tile(logo, s, 0.84 if s <= 32 else 0.78) for s in (16, 32, 48)]
+    ico = [tile(logo, s, 0.96) for s in (16, 32, 48)]
     ico[2].save(OUT / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)], append_images=ico[:2])
     print("wrote", ", ".join(sorted(p.name for p in OUT.iterdir())))
 

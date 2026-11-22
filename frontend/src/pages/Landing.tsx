@@ -7,10 +7,10 @@ export default function Landing() {
   return (
     <main className="landing">
       <div className="landing-glow" aria-hidden="true" />
-      <header className="landing-brand">
+      <header className="landing-brand" role="img" aria-label="Qirat">
+        {/* the logo is the Q; only "irat" is typed beside it */}
         <span className="crest" aria-hidden="true"><Logo /></span>
-        <span className="landing-name">Qirat</span>
-        <span className="landing-tag">Jewellers · Dubai</span>
+        <span className="landing-name" aria-hidden="true">irat</span>
       </header>
 
       <section className="landing-hero">

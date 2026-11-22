@@ -4,11 +4,10 @@ import { jewellerApi, jewellerAuth } from "../api";
 import Icon from "./Icon";
 import Logo from "./Logo";
 
-export function Brand({ sub = "Custom orders" }: { sub?: string }) {
+export function Brand({ sub = "Custom orders" }: { sub?: string }) {  // the logo alone; `sub` names the area for screen readers
   return (
-    <Link to="/" className="brand" aria-label="Qirat home">
+    <Link to="/" className="brand" aria-label={`Qirat ${sub}, home`}>
       <span className="mark" aria-hidden="true"><Logo /></span>
-      <span><span className="name">Qirat</span><span className="sub">{sub}</span></span>
     </Link>
   );
 }

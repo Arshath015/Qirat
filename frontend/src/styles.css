@@ -505,3 +505,12 @@ pre { background: #0f0a0c; border: 1px solid var(--line); border-radius: var(--r
 .wa-avatar .logo, .wa-intro-avatar .logo { filter: none; }
 .wa-intro-avatar { width: 74px; height: 74px; padding: 8px; box-shadow: 0 10px 26px -10px rgba(176, 26, 47, 0.8); }
 .landing-name { margin-inline-start: 2px; }
+
+/* front page wordmark: the logo is the Q, "irat" is set beside it on the ring's baseline */
+.landing-brand { align-items: flex-end; gap: 0; }
+.crest { width: 96px; height: 96px; }
+.landing-name { font: 400 3.6rem/1 var(--serif); letter-spacing: 0.02em; color: #fff; margin: 0 0 12px -6px; }
+.landing-tag { display: none; }
+.sidebar .brand { padding: 2px 6px 10px; }
+.brand .mark { width: 54px; height: 54px; }
+@media (max-width: 760px) { .crest { width: 76px; height: 76px; } .landing-name { font-size: 2.9rem; margin-bottom: 9px; } }
