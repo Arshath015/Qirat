@@ -39,7 +39,7 @@ def test_every_icon_exists_at_its_stated_size():
 
 def test_index_html_links_the_icons_and_the_manifest_names_them():
     html = INDEX.read_text(encoding="utf-8")
-    for href in ("/favicon.ico", "/favicon-32.png", "/apple-touch-icon.png", "/site.webmanifest"):
+    for href in ("/favicon.ico?v=2", "/favicon-32.png?v=2", "/apple-touch-icon.png?v=2", "/site.webmanifest"):
         assert f'href="{href}"' in html, href
     manifest = json.loads((PUB / "site.webmanifest").read_text(encoding="utf-8"))
     assert [i["src"] for i in manifest["icons"]] == ["/icon-192.png", "/icon-512.png"]
