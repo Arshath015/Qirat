@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { jewellerApi, jewellerAuth } from "../api";
+import { DEFAULT_JEWELLER, jewellerApi, jewellerAuth } from "../api";
 import Icon from "./Icon";
 import Logo from "./Logo";
 
@@ -17,7 +17,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(jewellerAuth.name);
   function submit(e: FormEvent) {
     e.preventDefault();
-    jewellerAuth.set(token.trim(), name.trim() || "jeweller");
+    jewellerAuth.set(token.trim(), name.trim() || DEFAULT_JEWELLER);
     onDone();
   }
   return (
@@ -41,9 +41,10 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
-const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock" | "grid"; end?: boolean }[] = [
+const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock" | "grid" | "cube"; end?: boolean }[] = [
   { to: "/jeweller", label: "Approvals", icon: "clipboard", end: true },
   { to: "/jeweller/history", label: "History", icon: "clock" },
+  { to: "/jeweller/stock", label: "Stock", icon: "cube" },
   { to: "/jeweller/rates", label: "Gold rate", icon: "coin" },
 ];
 
@@ -58,7 +59,7 @@ export function ConsoleShell({ onSignOut }: { onSignOut: () => void }): ReactNod
     return () => { live = false; clearInterval(t); };
   }, []);
 
-  const name = jewellerAuth.name || "jeweller";
+  const name = jewellerAuth.name;
   const initials = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "J";
   const today = new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 

@@ -2,14 +2,15 @@
 export type Json = Record<string, any>;
 
 const TOKEN_KEY = "qirat.jeweller.token";
-const NAME_KEY = "qirat.jeweller.name";
+const NAME_KEY = "qirat.jeweller.name.v2";
+export const DEFAULT_JEWELLER = "Arshath";
 
 export const jewellerAuth = {
   get token() {
     try { return localStorage.getItem(TOKEN_KEY) ?? ""; } catch { return ""; }
   },
   get name() {
-    try { return localStorage.getItem(NAME_KEY) ?? ""; } catch { return ""; }
+    try { return localStorage.getItem(NAME_KEY) || DEFAULT_JEWELLER; } catch { return DEFAULT_JEWELLER; }
   },
   set(token: string, name: string) {
     try { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(NAME_KEY, name); } catch { /* storage blocked */ }
@@ -35,7 +36,7 @@ async function request<T = Json>(path: string, init: RequestInit = {}, headers: 
 
 const jw = (): Record<string, string> => ({
   Authorization: `Bearer ${jewellerAuth.token}`,
-  "X-Jeweller-Name": jewellerAuth.name || "jeweller",
+  "X-Jeweller-Name": jewellerAuth.name,
 });
 
 export const customerApi = {
@@ -77,6 +78,20 @@ export const jewellerApi = {
     const res = await fetch(`/api/jeweller/uploads/${encodeURIComponent(name)}`, { headers: jw() });
     if (!res.ok) throw new ApiError(res.status, "Photo not available (it may have been removed after the retention period).");
     return URL.createObjectURL(await res.blob());
+  },
+  stock() { return request("/api/jeweller/stock", {}, jw()); },
+  stockOptions() { return request("/api/jeweller/stock/options", {}, jw()); },
+  addPiece(body: Json) {
+    return request("/api/jeweller/stock", { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());
+  },
+  editPiece(sku: string, body: Json) {
+    return request(`/api/jeweller/stock/${encodeURIComponent(sku)}`, { method: "PUT", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());
+  },
+  removePiece(sku: string) { return request(`/api/jeweller/stock/${encodeURIComponent(sku)}`, { method: "DELETE" }, jw()); },
+  pieceImage(sku: string, file: File) {
+    const form = new FormData();
+    form.set("image", file);
+    return request(`/api/jeweller/stock/${encodeURIComponent(sku)}/image`, { method: "POST", body: form }, jw());
   },
   trace(caseId: string) { return request(`/api/jeweller/cases/${caseId}/trace`, {}, jw()); },
 };
