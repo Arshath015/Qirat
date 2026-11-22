@@ -22,7 +22,7 @@ python -m venv .venv ; .venv\Scripts\pip install -e "backend[dev,pdf]"      # or
 cd backend
 python -m app.seed                                   # sample price book and gold rates (NOT real prices)
 uvicorn app.api.main:create_app --factory --port 8000
-cd ..\frontend ; npm install ; npm run dev           # http://localhost:5173  (customer chat)  /jeweller (approvals)
+cd ..\frontend ; npm install ; npm run dev   # http://localhost:5173: first page with two cards; /chat = WhatsApp mock (customer); /jeweller = dashboard (token dev-token)
 ```
 
 Jeweller sign-in uses `QIRAT_JEWELLER_TOKEN` (default `dev-token`: **change it**). Config is in `backend/app/config.py`
@@ -75,7 +75,7 @@ backend/app/inventory  stock matching (ported from SpecVision AI)
 backend/app/tools      the ten typed tools    backend/app/planner  legal moves, loop, audit log
 backend/app/approval   approve / reject / edit + re-price      backend/app/watcher  rate watch, reminders, accept
 backend/app/docs       quote PDF               backend/app/privacy  retention purge
-backend/app/api        FastAPI (customer chat, jeweller)       frontend/  React: chat, approval screen, trace view
+backend/app/api        FastAPI (customer chat, jeweller)       frontend/  React: landing, WhatsApp-style chat, jeweller dashboard
 ```
 
 ## Before you launch (open items from the brief, not done by code)

@@ -137,3 +137,16 @@ untouched and is what runs when the customer does not engage, nothing similar is
 - **Not done / limits**: no rate watch or re-pricing while both options wait for the customer to choose (a watch starts only for a
   single sent option); a bundled quote cannot be edited (re-price) by the jeweller; the new `quote_bundles` table is created by
   `create_all` (no migration tool in this project).
+
+## Demo pages and look
+
+- `/` the first page: two cards, the customer's WhatsApp chat (`/chat`) and the jeweller dashboard (`/jeweller`).
+- `/chat` is styled as a WhatsApp business conversation inside a phone frame (full screen on a phone): green header with the shop's
+  verified profile, "typing...", chat wallpaper, green/white bubbles with ticks, quick replies as WhatsApp reply buttons, stock
+  pieces as a product carousel, the quote as a document message with its PDF and an Accept button, right-to-left in Arabic.
+- `/jeweller` is a CRM-style dashboard: royal navy/purple sidebar with gold accents, gradient KPI cards, a top bar, refined tables.
+  Sign in with the access token (dev: `dev-token`).
+- The palette lives in the tokens at the top of `frontend/src/styles.css` (royal navy and purple, gold gradient). Fonts (Inter and
+  DM Serif Display) load from Google Fonts when online and fall back to system fonts offline.
+- Seed gold rates are stamped when you run `python -m app.seed`; a rate older than 36 hours is refused by the pricing engine, so
+  reseed (or enter a rate on the Gold rate page) before a demo.
