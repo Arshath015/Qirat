@@ -144,9 +144,9 @@ untouched and is what runs when the customer does not engage, nothing similar is
 - `/chat` is styled as a WhatsApp business conversation inside a phone frame (full screen on a phone): green header with the shop's
   verified profile, "typing...", chat wallpaper, green/white bubbles with ticks, quick replies as WhatsApp reply buttons, stock
   pieces as a product carousel, the quote as a document message with its PDF and an Accept button, right-to-left in Arabic.
-- `/jeweller` is a CRM-style dashboard: royal navy/purple sidebar with gold accents, gradient KPI cards, a top bar, refined tables.
+- `/jeweller` is a CRM-style dashboard in black, maroon and royal red with a glitter finish and champagne accents: gradient sidebar, KPI cards, a top bar, refined dark tables.
   Sign in with the access token (dev: `dev-token`).
-- The palette lives in the tokens at the top of `frontend/src/styles.css` (royal navy and purple, gold gradient). Fonts (Inter and
+- The palette lives in the tokens at the top of `frontend/src/styles.css` (black, maroon and royal red, a glitter overlay, champagne accents). Fonts (Inter and
   DM Serif Display) load from Google Fonts when online and fall back to system fonts offline.
 - Seed gold rates are stamped when you run `python -m app.seed`; a rate older than 36 hours is refused by the pricing engine, so
   reseed (or enter a rate on the Gold rate page) before a demo.

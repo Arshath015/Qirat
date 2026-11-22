@@ -83,7 +83,7 @@ export default function Queue() {
                     <td><strong>{q.summary}</strong>{q.has_photo && <> <Icon name="image" label="has a photo" /></>}<div className="muted small">{q.request}</div></td>
                     <td className="num"><strong>{range(q.total_low, q.total_high)}</strong>
                       {q.bundle ? <div className="muted small">or {aed((q.bundle as Json).stock_total as string)} for {(q.bundle as Json).stock_name as string}</div> : null}</td>
-                    <td>{(q.flags as string[]).length ? (q.flags as string[]).map((f) => <span key={f} className={`badge ${flagTone(f)}`} style={{ margin: "1px 4px 1px 0" }}>{flagLabel(f)}</span>) : <span className="muted">none</span>}</td>
+                    <td>{(q.flags as string[]).filter((f) => !f.startsWith("bundle:")).length ? (q.flags as string[]).filter((f) => !f.startsWith("bundle:")).map((f) => <span key={f} className={`badge ${flagTone(f)}`} style={{ margin: "1px 4px 1px 0" }}>{flagLabel(f)}</span>) : <span className="muted">none</span>}</td>
                     <td className="muted">{ago(q.created_at)}</td>
                   </tr>
                 ))}
