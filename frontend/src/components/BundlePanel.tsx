@@ -33,27 +33,28 @@ export default function BundlePanel({ bundle, quoteId, busy, onDecide }: {
   const needed = Array.from(new Set(options.filter((o) => selected[o.option as string]).flatMap((o) => o.ack_required as string[])));
   const ready = needed.every((f) => acked.includes(f));
   const stock = options.find((o) => o.option === "stock");
+  const karats = bundle.kind === "karats";  // the same piece in two karats: no stock piece, each option is named by its karat
 
   return (
-    <section className="card bundle" aria-label="Custom and stock options">
+    <section className="card bundle" aria-label={karats ? "Karat options" : "Custom and stock options"}>
       <header>
-        <h2>Custom and stock options</h2>
+        <h2>{karats ? `${options.map((o) => o.label).join(" and ")} options` : "Custom and stock options"}</h2>
         <span className={`badge dot ${pending ? "warn" : "ok"}`}>{pending ? "Decide together" : `Decided${bundle.decided_by ? ` by ${bundle.decided_by}` : ""}`}</span>
       </header>
       <div className="body">
         <p className="muted small" style={{ marginTop: 0 }}>
-          The customer asked to compare a custom piece with a piece from stock. {pending
+          {karats ? "The customer asked to see the same piece in two karats." : "The customer asked to compare a custom piece with a piece from stock."} {pending
             ? "Approve one, both or neither: whatever you approve is sent to the customer, and if both are sent they choose."
             : "This decision has been made."}
         </p>
         <div className="bundle-options">
           {options.map((o) => {
             const st = STATUS[o.status as string] ?? { label: o.status as string, tone: "" };
-            const isStock = o.option === "stock";
+            const isStock = o.option === "stock" && !karats;
             return (
               <article key={o.quote_id as string} className={`bundle-opt${o.quote_id === quoteId ? " current" : ""}`} data-option={o.option as string}>
                 <div className="opt-head">
-                  <strong>{isStock ? `Stock piece: ${(o.name_en as string) ?? o.sku}` : "Custom estimate"}</strong>
+                  <strong>{isStock ? `Stock piece: ${(o.name_en as string) ?? o.sku}` : karats ? `${o.label as string} gold` : "Custom estimate"}</strong>
                   <span className={`badge dot ${st.tone}`}>{st.label}</span>
                 </div>
                 {isStock && (o.image_url ? <img src={o.image_url as string} alt={`Stock piece ${o.sku}`} className="opt-photo" /> : <div className="opt-photo empty muted small">No photo</div>)}
@@ -90,7 +91,7 @@ export default function BundlePanel({ bundle, quoteId, busy, onDecide }: {
             <span className="grow" />
             <button type="button" className="btn danger" disabled={busy} onClick={() => onDecide([], [], reason || undefined)}><Icon name="x" /> Offer neither</button>
             <button type="button" className="btn success" disabled={busy || chosen.length === 0 || !ready} onClick={() => onDecide(chosen, acked, reason || undefined)}>
-              <Icon name="check" /> {chosen.length === 2 ? "Approve both and send" : chosen.length === 1 ? `Approve the ${chosen[0]} option and send` : "Choose an option to approve"}
+              <Icon name="check" /> {chosen.length === 2 ? "Approve both and send" : chosen.length === 1 ? `Approve the ${karats ? (options.find((o) => o.option === chosen[0])?.label as string) : chosen[0]} option and send` : "Choose an option to approve"}
             </button>
           </div>
         )}

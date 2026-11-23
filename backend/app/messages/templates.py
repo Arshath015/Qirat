@@ -49,6 +49,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "stock_options_intro": "Here are the closest pieces we have in stock, each at its exact price. Which one would you like?",
         "bundle_intro": ("Our jeweller approved both options for you: a piece made to your exact spec, and a piece from our stock. "
                          "Please accept the one you prefer."),
+        "bundle_intro_karats": ("Our jeweller approved both options for you: the same piece in two different karats. "
+                                "Please accept the one you prefer."),
         "ask_side_stone_type": "What kind of stones would you like for the {count} stones: diamonds, or another stone?",
         "ask_side_stone_carat": "What size should each of the {count} {stone} be, in carat? Small stones are often a few hundredths of a carat.",
         "confirm_side_stone_type": "Just to be sure, are the {count} stones {stone_name}, or a different stone?",
@@ -106,6 +108,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "stock_options_intro": "هذه أقرب القطع المتوفرة لدينا في المخزون، وكل قطعة بسعرها النهائي. أي قطعة تفضل؟",
         "bundle_intro": ("اعتمد الصائغ الخيارين لك: قطعة مصنوعة حسب مواصفاتك بالضبط، وقطعة من مخزوننا. "
                          "يرجى قبول الخيار الذي تفضله."),
+        "bundle_intro_karats": ("اعتمد الصائغ الخيارين لك: القطعة نفسها بعيارين مختلفين. "
+                                "يرجى قبول الخيار الذي تفضله."),
         "ask_side_stone_type": "ما نوع الأحجام الـ{count} التي تريدها: ألماس أم حجر آخر؟",
         "ask_side_stone_carat": "ما حجم كل واحد من الأحجار الـ{count} ({stone}) بالقيراط؟ الأحجام الصغيرة غالباً أجزاء من مئة من القيراط.",
         "confirm_side_stone_type": "للتأكد فقط، هل الأحجار الـ{count} من نوع {stone_name} أم حجر آخر؟",

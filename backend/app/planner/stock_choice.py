@@ -22,7 +22,7 @@ import re
 from app.db.models import QuoteBundle, QuoteRow
 from app.spec import rules
 
-STOCK_TOOLS = {"offer_stock_choice", "show_stock_options", "price_bundle", "request_bundle_approval", "send_bundle"}
+STOCK_TOOLS = {"offer_stock_choice", "show_stock_options", "price_bundle", "price_karats", "request_bundle_approval", "send_bundle"}
 STOCK_FIELDS = {"stock_choice", "stock_pick"}  # pending_fields values owned by this branch (never read as spec fields)
 _SOLD = ("approved", "sent", "accepted")
 
@@ -96,6 +96,8 @@ def build_args(tool: str, state) -> dict:
         return {"case_id": state.case_id, "language": state.language, "customer_said": state.last_customer_text}
     if tool == "price_bundle":
         return {"case_id": state.case_id, "spec": state.spec, "sku": state.bundle_sku}
+    if tool == "price_karats":
+        return {"case_id": state.case_id, "spec": state.spec}
     if tool == "request_bundle_approval":
         return {"bundle_id": state.bundle_id, "language": state.language}
     if tool == "send_bundle":
@@ -111,7 +113,7 @@ def apply(state, name: str, out) -> None:
     elif name == "show_stock_options":
         state.pending_fields, state.stock_step = ["stock_pick"], "pick_answer"
         state.ask_attempts["stock_pick"] = state.ask_attempts.get("stock_pick", 0) + 1
-    elif name == "price_bundle":
+    elif name in ("price_bundle", "price_karats"):
         if out.status == "ok":
             state.bundle_id, state.bundle_stage, state.stock_step = out.bundle_id, "priced", "done"
             state.quote_id, state.quote_status, state.price_failure = out.custom_quote_id, "draft", None
@@ -244,6 +246,8 @@ def handle_reply(state, text: str, *, has_image: bool = False) -> bool:
     if answer is None:  # not engaged: the default path
         state.stock_choice, state.stock_step, state.defer_to_stock = "skipped", "done", False
         return False
+    if answer == "both" and state.spec is not None and state.spec.karat_options:
+        answer = "custom"  # the comparison asked for is between karats; it is priced as a custom piece in each
     if step == "answer":
         state.stock_choice = answer
         if answer == "custom":

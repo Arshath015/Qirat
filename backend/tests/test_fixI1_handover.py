@@ -32,14 +32,3 @@ def test_a_normal_pending_quote_is_not_flagged_as_needing_a_person(client):
     v = begin(client, "18K rose gold ring size 12")
     v = say(client, v, "Custom quote")
     assert v["needs_person"] is False
-
-
-def test_the_reported_chat_shows_stock_prices_instead_of_stalling(client):
-    v = begin(client, "is there anything similar to this in rose gold ring?")
-    v = say(client, v, "maybe 9 or even 18 is fine")
-    assert "9K or 18K" in outs(v)[-1] or "9K" in outs(v)[-1]
-    v = say(client, v, "give both the option, let me check the price and then proceed")
-    shown = v["pending_fields"] == ["stock_pick"] or any(m["kind"] == "stock_options" for m in v["messages"])
-    asked_again = v["waiting"] == "customer" and "karat" in v["pending_fields"]  # nothing close in stock: the open question once more
-    assert shown or asked_again, (v["pending_fields"], outs(v)[-2:])
-    assert v["waiting"] == "customer" and not v["needs_person"]

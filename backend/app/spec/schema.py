@@ -144,6 +144,9 @@ class Spec(BaseModel):
     # the customer does not know their ring or bangle size ("I'll try it on in the shop"): not asked again; the quote says the size
     # is still to be confirmed and the jeweller settles it before the piece is made
     size_deferred: bool = False
+    # the customer wants to see the same piece in two karats ("9K and 18K", "give me both"): quoted as two options side by side,
+    # decided together by the jeweller (a bundle of kind "karats")
+    karat_options: list[int] = Field(default_factory=list)
     reference_images: list[str] = Field(default_factory=list)
     photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
@@ -208,12 +211,15 @@ class Spec(BaseModel):
             self.size_deferred = False
         if self.karat.present:
             self.karat_candidates = []
+            self.karat_options = []
         flags: list[str] = []
         for name in ("piece_type", "karat", "colour", "stones", "size"):
             a: Attr = getattr(self, name)
             if not a.present:
                 if name == "size" and self.piece_type.value not in SIZED_PIECES:
                     continue
+                if name == "karat" and self.karat_options:
+                    continue  # two karats were asked for: both are quoted
                 if name == "size" and self.size_deferred:
                     flags.append("size_unconfirmed")
                     continue
@@ -288,6 +294,8 @@ class Spec(BaseModel):
             if name in ("karat", "colour") and self.metal.present and self.metal.value != "gold":
                 continue  # karat and gold colour do not apply to platinum or silver
             if name == "size" and (self.piece_type.value not in SIZED_PIECES or self.size_deferred):
+                continue
+            if name == "karat" and self.karat_options:
                 continue
             floor = max(ask_below, KARAT_ASK_BELOW) if name == "karat" else ask_below
             if not a.present or a.confidence < floor:

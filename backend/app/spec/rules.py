@@ -90,9 +90,23 @@ def extract_karat_alternatives(t: str, bare: bool = False) -> list[int]:
     return found if len(found) >= 2 else []
 
 
+_BOTH = re.compile(r"\bboth\b|\beach\b|\ball (?:of )?(?:them|the|options)\b|\bcompare\b|\beither\b|\bany (?:one|of)\b|الاثنين|الاثنان|كلاهما|كليهما|كل")
+
+
+def wants_both(t: str) -> bool:
+    """'give me both', 'either is fine', 'compare them': the customer wants every option they named."""
+    return bool(_BOTH.search(t))
+
+
+def extract_karat_pair(t: str) -> list[int]:
+    """Two karats asked for together: '9K and 18K', '9k + 18k'. (An 'or' is only a candidate pair, see extract_karat_alternatives.)"""
+    found = _cued_karats(t)
+    return found if len(found) == 2 and re.search(r"\band\b|&|\+|\bplus\b|و", t) else []
+
+
 def extract_karat(t: str) -> int | None:
     found = _cued_karats(t)
-    if len(found) >= 2 and extract_karat_alternatives(t):
+    if len(found) >= 2 and (extract_karat_alternatives(t) or extract_karat_pair(t)):
         return None  # "18K or 21K" is not an answer: nothing is picked for the customer
     return found[0] if found else None
 

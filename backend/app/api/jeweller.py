@@ -63,9 +63,11 @@ def queue(ctx=CtxDep, who: Jeweller = JewellerDep):
 
 def _bundle_row(ctx, b: QuoteBundle) -> dict:
     stock = ctx.session.get(QuoteRow, b.stock_quote_id)
-    piece = ctx.session.query(PriceBook).filter(PriceBook.sku == b.stock_sku).first()
-    return {"id": b.id, "stock_quote_id": b.stock_quote_id, "stock_sku": b.stock_sku, "stock_name": piece.name_en if piece else b.stock_sku,
-            "stock_total": stock.quote_json["total_low"] if stock else None}
+    karats = b.stock_sku == "karats"
+    piece = None if karats else ctx.session.query(PriceBook).filter(PriceBook.sku == b.stock_sku).first()
+    name = f"{stock.quote_json['karat']}K" if karats and stock else (piece.name_en if piece else b.stock_sku)
+    return {"id": b.id, "kind": "karats" if karats else "custom_stock", "stock_quote_id": b.stock_quote_id, "stock_sku": b.stock_sku,
+            "stock_name": name, "stock_total": stock.quote_json["total_low"] if stock else None}
 
 
 class DecideBody(BaseModel):

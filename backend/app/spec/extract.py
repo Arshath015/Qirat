@@ -304,9 +304,16 @@ def _note_size_deferred(spec: Spec, text: str, asked: list[str]) -> None:
 def _note_karat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
     if not spec.is_missing("karat"):
         return
-    alts = rules.extract_karat_alternatives(rules.prepare(text), bare="karat" in asked)
+    t = rules.prepare(text)
+    pair = rules.extract_karat_pair(t)
+    if pair:  # "9K and 18K": asked for together
+        spec.karat_candidates, spec.karat_options = pair, pair
+        return
+    alts = rules.extract_karat_alternatives(t, bare="karat" in asked)
     if alts:
         spec.karat_candidates = alts
+    if len(spec.karat_candidates) == 2 and rules.wants_both(t):  # "9 or 18"... then "give me both"
+        spec.karat_options = list(spec.karat_candidates)
 
 
 def _numbers(text: str) -> list[Decimal]:

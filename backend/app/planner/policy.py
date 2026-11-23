@@ -16,7 +16,7 @@ MAX_ASKS_PER_FIELD = 2
 OPTIONAL_FIELDS = {"budget_aed"}
 
 # Default order when several moves are legal.
-PRIORITY = ["ask_customer", "get_gold_rate", "match_inventory", "price_quote", "render_preview",
+PRIORITY = ["ask_customer", "get_gold_rate", "match_inventory", "price_quote", "price_karats", "render_preview",
             "request_approval", "send_quote", "create_job_ticket", "watch_rate"]
 
 WAIT_CUSTOMER, WAIT_JEWELLER, FINISH = "wait_customer", "wait_jeweller", "finish"
@@ -87,7 +87,7 @@ def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool
         if not state.match_done:
             legal.append("match_inventory")
         if state.rate_checked and state.match_done and not state.price_failure:
-            legal.append("price_quote")
+            legal.append("price_karats" if state.spec.karat_options else "price_quote")
         if state.price_failure:
             legal.append(WAIT_JEWELLER)
     elif status == "draft":
@@ -131,6 +131,8 @@ def build_args(tool: str, state: CaseState) -> dict:
         return {"karat": spec.karat.value if spec and spec.karat.present else None}
     if tool == "match_inventory":
         return {"spec": spec}
+    if tool == "price_karats":
+        return {"case_id": state.case_id, "spec": spec}
     if tool == "price_quote":
         sku = state.chosen_sku or (state.top_sku if state.top_reliable else None)
         return {"case_id": state.case_id, "spec": spec, "sku": sku,

@@ -16,6 +16,7 @@ from app.approval import service
 from app.db.models import QuoteBundle, QuoteRow
 
 OPTIONS = ("custom", "stock")
+KARATS_KIND = "karats"  # stored in stock_sku: a bundle of the SAME custom piece in two karats (no stock piece), "custom" = the first
 
 
 def _next_id(session: Session, now: datetime) -> str:  # same scheme as tools.core.next_id (not imported: that package imports this one)
@@ -25,6 +26,10 @@ def _next_id(session: Session, now: datetime) -> str:  # same scheme as tools.co
 def bundle_of(session: Session, quote_id: str) -> QuoteBundle | None:
     return (session.query(QuoteBundle)
             .filter(or_(QuoteBundle.custom_quote_id == quote_id, QuoteBundle.stock_quote_id == quote_id)).first())
+
+
+def is_karats(bundle: QuoteBundle) -> bool:
+    return bundle.stock_sku == KARATS_KIND
 
 
 def option_of(bundle: QuoteBundle, quote_id: str) -> str:

@@ -71,7 +71,7 @@ function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; 
   const unavailable = q.status === "superseded" && !!q.option;
   return (
     <div className={`quote-card${unavailable ? " unavailable" : ""}`}>
-      {q.option && <div className="qc-option">{q.option === "stock" ? `${t.optStock}: ${q.piece}` : t.optCustom}</div>}
+      {q.option && <div className="qc-option">{q.option_label ? `${q.option_label} · ${t.optCustom}` : q.option === "stock" ? `${t.optStock}: ${q.piece}` : t.optCustom}</div>}
       <div className="qc-head"><span>{m.kind === "reprice" ? t.updated : t.quote} · {q.ref}</span>{accepted && <span className="badge ok">{t.accepted}</span>}{unavailable && <span className="badge">{t.unavailable}</span>}</div>
       <div className="qc-total">
         <div className="qc-label">{q.kind === "exact" ? t.total : t.estimate}</div>

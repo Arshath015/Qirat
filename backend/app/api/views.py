@@ -46,7 +46,9 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
                "total_high": j["total_high"], "karat": j["karat"], "status": q.status, "version": q.version}
         if bundle is not None and q.id in (bundle.custom_quote_id, bundle.stock_quote_id):  # one of the two options sent together
             out["option"] = "custom" if q.id == bundle.custom_quote_id else "stock"
-            if out["option"] == "stock":
+            if bundle.stock_sku == "karats":  # the same piece in two karats: each card is labelled with its karat
+                out["option_label"] = f"{j['karat']}K"
+            elif out["option"] == "stock":
                 out["piece"] = piece_name.get(bundle.stock_sku, bundle.stock_sku)
         return out
 
@@ -132,7 +134,8 @@ def bundle_view(ctx: ToolContext, row: QuoteRow) -> dict | None:
     b = bundle_of(ctx.session, row.id)
     if b is None:
         return None
-    piece = ctx.session.query(PriceBook).filter(PriceBook.sku == b.stock_sku).first()
+    karats = b.stock_sku == "karats"
+    piece = None if karats else ctx.session.query(PriceBook).filter(PriceBook.sku == b.stock_sku).first()
     options = []
     for opt, qid in quote_ids(b).items():
         q = ctx.session.get(QuoteRow, qid)
@@ -140,11 +143,13 @@ def bundle_view(ctx: ToolContext, row: QuoteRow) -> dict | None:
         item = {"option": opt, "quote_id": qid, "status": q.status, "kind": q.kind, "version": q.version,
                 "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"], "flags": flags,
                 "ack_required": ack_required(flags)}
-        if opt == "stock":
+        if karats:
+            item["label"] = f"{q.quote_json['karat']}K"
+        if opt == "stock" and not karats:
             item.update({"sku": b.stock_sku, "name_en": piece.name_en if piece else None, "name_ar": piece.name_ar if piece else None,
                          "image_url": catalog_url(piece.image_path if piece else None)})
         options.append(item)
-    return {"id": b.id, "status": b.status, "this": option_of(b, row.id), "decided_by": b.decided_by,
+    return {"id": b.id, "kind": "karats" if karats else "custom_stock", "status": b.status, "this": option_of(b, row.id), "decided_by": b.decided_by,
             "decided_at": b.decided_at.isoformat() if b.decided_at else None, "options": options}
 
 

@@ -79,10 +79,10 @@ export default function Queue() {
                 {pending.map((q) => (
                   <tr key={q.quote_id} className="clickable" onClick={() => nav(`/jeweller/quotes/${q.quote_id}`)}>
                     <td><Link to={`/jeweller/quotes/${q.quote_id}`} onClick={(e) => e.stopPropagation()}><strong>{q.quote_id}</strong></Link>
-                      {q.bundle ? <div><span className="badge warn" title="A custom quote and a stock piece, decided together">Custom + stock</span></div> : <div className="muted small">v{q.version} · {q.kind === "exact" ? "exact" : "estimate"}</div>}</td>
+                      {q.bundle ? <div><span className="badge warn" title={(q.bundle as Json).kind === "karats" ? "The same piece in two karats, decided together" : "A custom quote and a stock piece, decided together"}>{(q.bundle as Json).kind === "karats" ? "Two karats" : "Custom + stock"}</span></div> : <div className="muted small">v{q.version} · {q.kind === "exact" ? "exact" : "estimate"}</div>}</td>
                     <td><strong>{q.summary}</strong>{q.has_photo && <> <Icon name="image" label="has a photo" /></>}<div className="muted small">{q.request}</div></td>
                     <td className="num"><strong>{range(q.total_low, q.total_high)}</strong>
-                      {q.bundle ? <div className="muted small">or {aed((q.bundle as Json).stock_total as string)} for {(q.bundle as Json).stock_name as string}</div> : null}</td>
+                      {q.bundle ? <div className="muted small">or {aed((q.bundle as Json).stock_total as string)} {(q.bundle as Json).kind === "karats" ? "at" : "for"} {(q.bundle as Json).stock_name as string}</div> : null}</td>
                     <td>{(q.flags as string[]).filter((f) => !f.startsWith("bundle:")).length ? (q.flags as string[]).filter((f) => !f.startsWith("bundle:")).map((f) => <span key={f} className={`badge ${flagTone(f)}`} style={{ margin: "1px 4px 1px 0" }}>{flagLabel(f)}</span>) : <span className="muted">none</span>}</td>
                     <td className="muted">{ago(q.created_at)}</td>
                   </tr>

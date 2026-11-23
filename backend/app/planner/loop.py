@@ -380,6 +380,7 @@ def _reask(state: CaseState) -> None:
 def note_stock_first(ctx: ToolContext, state: CaseState, text: str, required: list[str]) -> None:
     """'Show me the available ones, I will pick the size later': while questions are still open, go straight to the stock pieces."""
     if (ctx.settings.stock_choice_enabled and state.stock_step is None and not state.quote_id and state.spec is not None
+            and not state.spec.karat_options  # two karats were asked for: that comparison is the answer, not the stock pieces
             and stock_choice.wants_stock_first(text)
             and (required or policy.outstanding_questions(state, ctx.settings.ask_below_confidence))):
         state.defer_to_stock = True

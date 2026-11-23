@@ -86,6 +86,38 @@ def price_bundle(ctx: ToolContext, inp: PriceBundleIn) -> PriceBundleOut:
     return PriceBundleOut(status="ok", bundle_id=b.id, custom_quote_id=custom.quote_id, stock_quote_id=stock.quote_id)
 
 
+class PriceKaratsIn(BaseModel):
+    case_id: str
+    spec: Spec
+
+
+@tool("price_karats", "Price the same custom piece in each of two karats the customer asked to compare, tied into one bundle.",
+      PriceKaratsIn)
+def price_karats(ctx: ToolContext, inp: PriceKaratsIn) -> PriceBundleOut:
+    from app.approval.bundle import KARATS_KIND
+    from app.spec.schema import Attr, Source
+    karats = list(inp.spec.karat_options)[:2]
+    if len(karats) != 2:
+        return PriceBundleOut(status="failed", error="Two karats are needed to compare.")
+    made: list[str] = []
+    for i, k in enumerate(karats):
+        spec = inp.spec.model_copy(deep=True)
+        spec.karat = Attr(value=k, confidence=1.0, source=Source.CUSTOMER_ANSWER)
+        spec.karat_options, spec.karat_candidates = [], []
+        out = price_quote(ctx, PriceQuoteIn(case_id=inp.case_id, spec=spec, sku=None, supersede_open=(i == 0)))
+        if out.status != "ok":
+            for qid in made:
+                ctx.session.get(QuoteRow, qid).status = "superseded"  # never leave half a pair in the queue
+            return PriceBundleOut(status="failed", error=f"{k}K option: {out.error}")
+        made.append(out.quote_id)
+    for qid, flag in zip(made, ("bundle:custom", "bundle:stock")):
+        row = ctx.session.get(QuoteRow, qid)
+        row.flags_json = [*(row.flags_json or []), flag]
+    b = create_bundle(ctx.session, ctx.now(), case_id=inp.case_id, custom_quote_id=made[0], stock_quote_id=made[1],
+                      stock_sku=KARATS_KIND)
+    return PriceBundleOut(status="ok", bundle_id=b.id, custom_quote_id=made[0], stock_quote_id=made[1])
+
+
 # ---------------------------------------------------------------- approval and sending
 class BundleIn(BaseModel):
     bundle_id: str
@@ -133,7 +165,8 @@ def send_bundle(ctx: ToolContext, inp: BundleIn) -> SendBundleOut:
     b = _bundle(ctx, inp.bundle_id)
     approved = [qid for qid in quote_ids(b).values() if (ctx.session.get(QuoteRow, qid) or QuoteRow()).status == "approved"]
     if len(approved) == 2:  # two options: say so once, then the two quotes (each is its own card the customer can accept)
-        composed = speak(ctx, "bundle_intro", inp.language, purpose="introduce the two approved options",
+        from app.approval.bundle import is_karats
+        composed = speak(ctx, "bundle_intro_karats" if is_karats(b) else "bundle_intro", inp.language, purpose="introduce the two approved options",
                          customer_said=inp.customer_said)
         ctx.session.add(Outbox(case_id=b.case_id, channel="chat", kind="status", language=inp.language, body=composed.text,
                                sent_at=ctx.now()))
