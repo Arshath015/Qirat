@@ -120,8 +120,8 @@ export default function Queue() {
                 {c.request && <p className="small" style={{ margin: "0 0 8px" }}><strong>Customer asked:</strong> {c.request}</p>}
                 {(c.spec_rows ?? []).length > 0 && (
                   <table className="spec-table small"><thead><tr><th>Detail</th><th>Value</th><th>Source</th></tr></thead><tbody>
-                    {(c.spec_rows as Json[]).map((r) => (
-                      <tr key={r.field as string}><td>{(r.field as string).replace(/_/g, " ")}</td><td>{String(r.value)}</td><td className="muted">{(r.source as string) ?? ""}</td></tr>
+                    {(c.spec_rows as Json[]).map((r, i) => (
+                      <tr key={`${r.field as string}-${i}`}><td>{(r.field as string).replace(/_/g, " ")}</td><td>{String(r.value)}</td><td className="muted">{(r.source as string) ?? ""}</td></tr>
                     ))}
                   </tbody></table>
                 )}
