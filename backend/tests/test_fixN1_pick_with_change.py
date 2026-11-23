@@ -424,3 +424,28 @@ def test_a_question_nobody_can_map_gets_a_helpful_line_with_the_choices_not_sorr
     v = say(client, v, "what is the weather like in Dubai today?")
     assert "Sorry, I didn't catch that." not in outs(v)
     assert v["waiting"] == "customer" and "Talk to the jeweller" in [c["label"] for c in v["quick_replies"]]
+
+
+def test_a_lone_number_with_a_few_harmless_words_is_an_answer():
+    from app.spec import rules
+    for t in ("its 6 iguess", "6 iguess", "its 6 haha", "6 or so", "maybe 6 not sure", "its 6 i guess"):
+        assert rules.parse_answer("size", t, "ring").number == 6, t
+    assert rules.parse_answer("karat", "22 iguess") == 22
+    for t in ("6 or 7", "6 and 7", "7 carat", "i like 6 and 18k"):  # two numbers, or a unit: not a size answer
+        assert rules.parse_answer("size", t, "ring") is None, t
+
+
+def test_its_6_iguess_answers_the_size_question_in_the_chat(client):
+    v = begin(client, "a yellow gold ring with a ruby, 22K")
+    assert v["pending_fields"] == ["size"]
+    v = say(client, v, "its 6 iguess")
+    assert "Sorry, I didn't catch that." not in outs(v) and "size" not in v["pending_fields"], (v["pending_fields"], outs(v)[-2:])
+
+
+def test_messy_short_answers_are_read():
+    from app.spec import rules
+    P = rules.parse_answer
+    assert P("size", "six", "ring").number == 6 and P("karat", "twenty two") == 22 and P("karat", "18ct") == 18
+    assert P("stone_carat", "one carat") == 1 and P("stone_carat", "small one") == rules.Decimal("0.25") and P("stone_carat", "big one") == 1
+    assert [P("colour", t) for t in ("yello", "pink", "golden", "normal gold")] == ["yellow", "rose", "yellow", "yellow"]
+    assert P("karat", "the 22 one") == 22 and P("colour", "whatever") is None and P("size", "one or two", "ring") is None

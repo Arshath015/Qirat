@@ -335,10 +335,75 @@ def extract_rules(text: str) -> dict:
     }
 
 
+_UNIT_OR_CUE_WORDS = {"carat", "carats", "ct", "cts", "karat", "karats", "k", "kt", "aed", "dh", "dhs", "dirham", "dirhams", "budget",
+                      "gram", "grams", "g", "mm", "cm", "inch", "inches", "stone", "stones", "diamond", "diamonds",
+                      "قيراط", "عيار", "درهم", "سم", "ملم", "او"}
+
+
+class _LoneNumber:
+    """Stands in for a regex match: group(1) is the number, group(2) the unit (none)."""
+    def __init__(self, number: str):
+        self._n = number
+
+    def group(self, i: int):
+        return self._n if i == 1 else None
+
+
+def _lone_number(core: str):
+    """'6 iguess', 'its 6 haha', '6 or so?': exactly ONE number and only a few harmless words around it is still an answer. Words that
+    name a unit or another quantity (carat, karat, AED, budget...) or a second number make it something else, so it is not taken."""
+    nums = re.findall(r"\d+(?:\.\d+)?", core)
+    words = re.findall(r"[^\W\d_]+", core)
+    if len(nums) != 1 or len(words) > 4 or any(w.lower() in _UNIT_OR_CUE_WORDS for w in words):
+        return None
+    return _LoneNumber(nums[0])
+
+
+_UNITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+          "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+          "nineteen": 19}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40}
+
+
+def spoken_numbers(t: str) -> str:
+    """'six' -> '6', 'twenty two' -> '22', 'one carat' -> '1 carat', for the short answer to a numeric question."""
+    def two(m):
+        return str(_TENS[m.group(1)] + (_UNITS[m.group(2)] if m.group(2) else 0))
+    t = re.sub(r"\b(twenty|thirty|forty)(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\b", two, t)
+    has_digit = bool(re.search(r"\d", t))  # "the 22 one": "one" is a pronoun there, not another number
+    return re.sub(r"\b(" + "|".join(_UNITS) + r")\b",
+                  lambda m: m.group(0) if has_digit and m.group(1) == "one" else str(_UNITS[m.group(1)]), t)
+
+
+_COLOUR_SYNONYMS = {"yellow": r"\b(?:golden|classic|traditional|regular|normal|plain|usual)\b", "rose": r"\b(?:pink|rosy|rose-?gold)\b",
+                    "white": r"\b(?:silver(?:y)?|platinum-?look)\b"}
+
+
+def colour_answer(t: str):
+    """A gold colour from a short reply: the keyword, a common synonym ('pink' = rose, 'golden' = yellow), or a typo ('yello')."""
+    hit = _earliest(t, COLOUR_KEYWORDS)
+    if hit:
+        return hit
+    for colour, pat in _COLOUR_SYNONYMS.items():
+        if re.search(pat, t):
+            return colour
+    import difflib
+    for w in re.findall(r"[a-z]{4,}", t):
+        close = difflib.get_close_matches(w, ["yellow", "white", "rose"], n=1, cutoff=0.8)
+        if close:
+            return close[0]
+    return None
+
+
+_RELATIVE_CARAT = ((r"\b(?:small|tiny|little|petite|mini|smaller)\b", Decimal("0.25")), (r"\b(?:big|large|huge|bigger|larger|chunky)\b", Decimal("1")))
+
+
 def parse_answer(field: str, text: str, piece_type: str | None = None, strict: bool = False):
     """Interpret a short reply to a direct question about ``field``. A bare number is enough, unless ``strict``:
     with several numeric questions open at once a bare number could answer any of them, so only a cued value counts."""
     t = prepare(text).strip()
+    if field in ("size", "karat", "stone_carat", "side_stone_carat", "budget_aed"):
+        t = spoken_numbers(t)
     if has_alternatives(t) and field in ("size", "karat", "stone_carat"):
         return None  # "6 or 7": the customer has not chosen
     if field == "karat" and extract_karat_alternatives(t, bare=True):
@@ -346,11 +411,16 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
     # a hedged answer is still an answer ("maybe 7", "7 i think?", "around 7"): read the value, the caller caps its confidence
     core = re.sub(r"\s+", " ", _HEDGE_WORDS.sub(" ", t)).strip(" .,!?؟،")
     bare = re.fullmatch(r"(?:size\s*|مقاس\s*|عيار\s*)?(\d+(?:\.\d+)?)\s*(k|kt|karat|cm|سم)?", core)
+    if not bare:
+        bare = _lone_number(core)
     unit = bare.group(2) if bare else None
     if field == "karat":
         n = extract_karat(t)
         if n:
             return n
+        ct = re.search(r"(?<![\d.])(\d{1,2})\s*(?:ct|carat)s?\b", t)  # "18ct", "18 carat gold": the karat, said the carat way
+        if ct and int(ct.group(1)) in KARATS and not re.search(r"diamond|stone|ruby|emerald|sapphire", t):
+            return int(ct.group(1))
         # a bare number is a karat only if it is one (18, 22, ...) and not a length; strict mode wants "k" or "عيار" too
         if bare and bare.group(1).isdigit() and int(bare.group(1)) in KARATS and unit in (None, "k", "kt", "karat"):
             if not strict or unit or core.startswith("عيار"):
@@ -368,7 +438,7 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
             return SizeSpec(kind=kind, number=n)
         return None
     if field == "colour":
-        return _earliest(t, COLOUR_KEYWORDS)
+        return colour_answer(t)
     if field == "piece_type":
         return _earliest(t, PIECE_KEYWORDS)
     if field == "budget_aed":
@@ -384,7 +454,17 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
     if field in ("stone_carat", "side_stone_carat"):
         if strict and not re.search(r"carat|\bcts?\b|قيراط|half|quarter|نصف|ربع", t):
             return None  # a bare number could be a karat or a size
-        return extract_carat_answer(t)
+        said = prepare(text)  # before "one" became 1: "small one" is a size in words, not one carat
+        if not re.search(r"\d", said):
+            for pat, val in _RELATIVE_CARAT:
+                if re.search(pat, said):
+                    return val
+        v = extract_carat_answer(t)
+        if v is None:
+            for pat, val in _RELATIVE_CARAT:  # "small one", "a big one": a size in words, offered back as a guess to confirm
+                if re.search(pat, t):
+                    return val
+        return v
     return None
 
 

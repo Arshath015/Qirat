@@ -24,7 +24,7 @@ _EN = (
 )
 _AR = "يمكن|ممكن|احتمال|اظن|اعتقد|تقريبا|ما ادري|مدري|مو متاكد|مب متاكد|مش متاكد|مش عارف|مو عارف|ما اعرف|مادري"
 _HARD_RE = re.compile(rf"\b(?:{_EN})\b|(?:{_AR})", re.I)
-_SOFT_RE = re.compile(r"\b(?:around|about)\b|(?:حوالي|حدود)", re.I)
+_SOFT_RE = re.compile(r"\b(?:around|about|small|tiny|little|big|large|huge)\b|(?:حوالي|حدود)", re.I)
 _SPLIT = re.compile(r"[^.!?؟,،;\n]+[.!?؟,،;\n]*")
 _CONJ = re.compile(r"\s+(?:and|but)\s+", re.I)
 
