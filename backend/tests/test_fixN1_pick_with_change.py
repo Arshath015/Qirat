@@ -334,3 +334,23 @@ def test_a_real_karat_in_the_same_message_is_not_treated_as_idk(client):
     v = say(client, begin(client, "a ring please"), "not sure but maybe 18k")
     assert "karat" not in v["pending_fields"] or v["pending_fields"] == ["karat"]  # read as a (hedged) answer, never as 'idk'
     assert not any(b.startswith("No problem.") for b in outs(v))
+
+
+def test_pick_with_a_change_after_the_size_was_asked_twice_asks_the_size_not_a_hand_over(client):
+    # the size had been asked twice while the customer was choosing; "the 1st one but in 24K" used to hand the case to the jeweller
+    # instantly, with no question ("I could not get everything I need to price this")
+    import json
+    from sqlalchemy import text as sql
+    v = begin(client, "a white gold ring with an emerald 0.5 carat")
+    v = say(client, v, "24K")
+    v = say(client, v, "show me the stock options")
+    assert v["pending_fields"] == ["stock_pick"], (v["pending_fields"], outs(v)[-2:])
+    with make_session_factory(client.app.state.engine).begin() as sess:
+        raw = sess.execute(sql("select state_json from cases where id=:i"), {"i": v["case_id"]}).scalar()
+        st = json.loads(raw)
+        st["ask_attempts"]["size"] = 2
+        sess.execute(sql("update cases set state_json=:s where id=:i"), {"s": json.dumps(st), "i": v["case_id"]})
+    v = say(client, v, "i like the 1st one, but would be nice if i can get it in 24k")
+    assert v["waiting"] != "jeweller", outs(v)[-2:]
+    assert not any("asked the jeweller to contact you" in b for b in outs(v))
+    assert v["pending_fields"] == ["size"], v["pending_fields"]

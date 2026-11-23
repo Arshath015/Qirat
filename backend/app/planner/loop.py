@@ -324,6 +324,10 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
                 state.stock_choice, state.stock_step = "custom", "done"
                 stock_choice.force_custom(state)
                 state.details_confirmed, state.confirm_attempts, state.pending_fields, state.confirming = False, 0, [], []
+                # a new custom piece: whatever is still open (the size, usually) is asked afresh, even if it was asked twice while the
+                # customer was choosing between stock and custom; otherwise the case is handed over without a single question
+                state.ask_attempts = {f: 0 for f in state.ask_attempts}
+                state.unclear_streak, state.defer_to_stock, state.escalation = 0, False, None
                 audit(ctx, state, "customize_from_piece", "policy", f"picked {sku} with changes: " + ", ".join(changed), None,
                       {"sku": sku, "changed": changed}, None, 0)
                 save_state(ctx, case, state)
