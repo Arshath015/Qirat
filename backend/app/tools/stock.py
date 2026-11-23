@@ -193,7 +193,9 @@ def _summary(spec: Spec, lang: str) -> str:
     centre = spec.centre_stone()
     if lang == "en":
         head = " ".join(x for x in (karat, f"{colour} gold" if colour else "gold", piece) if x)
-        parts = [f"a {head}" if not head[0].isdigit() else f"a {head}"]
+        first = (karat or colour or piece or "x").lower()
+        article = "an" if (first[:2] in ("18", "11", "8") or first[0] in "aeiou" or first[:2] == "8k") else "a"
+        parts = [f"{article} {head}"]
         if centre is not None and centre.type not in ("", "unknown"):
             ct = f"{n(centre.carat_each)} carat " if centre.carat_each is not None else ""
             parts.append(f"with a {ct}{_STONE_NAMES['en'].get(centre.type, centre.type)}")

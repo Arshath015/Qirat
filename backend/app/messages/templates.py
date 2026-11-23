@@ -34,6 +34,11 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "help_stuck": "I'm having trouble understanding. I've asked the jeweller to contact you.",
         "ask_karat": "Which gold karat would you like: {karat_options}?",
         "ask_karat_clarify": "You mentioned {karat_options}. Which one should we quote?",
+        "photo_seen_both": ("Thanks for the photo. I can see {metal} metal and about {count} small stones. I will use it as your reference "
+                            "and the jeweller will check the details."),
+        "photo_seen_metal": "Thanks for the photo. I can see {metal} metal. I will use it as your reference and the jeweller will check the details.",
+        "photo_seen_stones": ("Thanks for the photo. I can see about {count} small stones. I will use it as your reference and the jeweller "
+                              "will check the details."),
         "readback": ("Before I prepare your quote, let me check I have this right: {summary}. Is that all correct, "
                             "or would you like to change something?"),
         "readback_budget": ("Before I prepare your quote, let me check I have this right: {summary}, with a budget of AED {budget}. "
@@ -109,6 +114,9 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "help_stuck": "أواجه صعوبة في الفهم. طلبت من الصائغ التواصل معك.",
         "ask_karat": "ما عيار الذهب الذي تريده: {karat_options}؟",
         "ask_karat_clarify": "ذكرت {karat_options}. أيهما تريد أن نسعّر؟",
+        "photo_seen_both": "شكراً على الصورة. أرى معدناً {metal} وحوالي {count} أحجار صغيرة. سأعتمدها مرجعاً وسيراجع الصائغ التفاصيل.",
+        "photo_seen_metal": "شكراً على الصورة. أرى معدناً {metal}. سأعتمدها مرجعاً وسيراجع الصائغ التفاصيل.",
+        "photo_seen_stones": "شكراً على الصورة. أرى حوالي {count} أحجار صغيرة. سأعتمدها مرجعاً وسيراجع الصائغ التفاصيل.",
         "readback": "قبل أن أجهّز عرض السعر، أتأكد أنني فهمت طلبك: {summary}. هل كل شيء صحيح، أم تريد تغيير شيء؟",
         "readback_budget": ("قبل أن أجهّز عرض السعر، أتأكد أنني فهمت طلبك: {summary}، وميزانيتك {budget} درهم. "
                                    "هل كل شيء صحيح، وهل الميزانية ثابتة أم يوجد مجال؟"),

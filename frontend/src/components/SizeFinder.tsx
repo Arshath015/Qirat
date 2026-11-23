@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, Json, customerApi } from "../api";
 import Icon from "./Icon";
 
@@ -60,6 +60,8 @@ export default function SizeFinder({ piece, lang, onUse, onLater, onClose }:
   const [result, setResult] = useState<Json | null>(null);
   const [err, setErr] = useState("");
   const pxPerMm = cardPx / CARD_MM.w;
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (sheet.current) sheet.current.scrollTop = 0; }, [method, step]);  // a new step starts at the top of the sheet
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -84,7 +86,7 @@ export default function SizeFinder({ piece, lang, onUse, onLater, onClose }:
   const circle = Math.min(dia * pxPerMm, 330);
   return (
     <div className="size-back" role="presentation" onClick={onClose}>
-      <div className="size-sheet" role="dialog" aria-modal="true" aria-label={p.title} dir={lang === "ar" ? "rtl" : "ltr"} lang={lang} onClick={(e) => e.stopPropagation()}>
+      <div ref={sheet} className="size-sheet" role="dialog" aria-modal="true" aria-label={p.title} dir={lang === "ar" ? "rtl" : "ltr"} lang={lang} onClick={(e) => e.stopPropagation()}>
         <header>
           <h2>{p.title}</h2>
           <button type="button" className="wa-iconbtn" aria-label={c.close} onClick={onClose}><Icon name="x" /></button>

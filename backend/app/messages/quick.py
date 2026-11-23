@@ -35,6 +35,12 @@ CONFIRM = {  # the answers to "is that right, and is the budget fixed?": (label,
     "ar": [("نعم، صحيح", "نعم، صحيح"), ("الميزانية مرنة", "نعم، وميزانيتي مرنة"),
            ("الميزانية ثابتة", "نعم، لكن ميزانيتي ثابتة"), ("تغيير شيء", "أريد تغيير شيء")],
 }
+BUDGET = {
+    "en": [("Under AED 3,000", "My budget is under AED 3000"), ("AED 3,000 to 6,000", "My budget is up to AED 6000"),
+           ("AED 6,000 to 10,000", "My budget is up to AED 10000"), ("No fixed budget", "I do not have a fixed budget")],
+    "ar": [("أقل من ٣٬٠٠٠ درهم", "ميزانيتي أقل من 3000 درهم"), ("٣٬٠٠٠ إلى ٦٬٠٠٠ درهم", "ميزانيتي حتى 6000 درهم"),
+           ("٦٬٠٠٠ إلى ١٠٬٠٠٠ درهم", "ميزانيتي حتى 10000 درهم"), ("لا توجد ميزانية ثابتة", "ليس لدي ميزانية ثابتة")],
+}
 SIZE_FINDER = "__size_help__"  # the chat opens its size finder instead of sending this text
 SIZE_HELP = {
     "en": [("Help me find my size", SIZE_FINDER), ("I'll decide later", "I don't know my size, I will decide later")],
@@ -48,7 +54,9 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
-        if field in (confirming or []):
+        if field in (confirming or []) and field in ("stone_type", "side_stone_type"):
+            out += [{"field": field, "label": label, "value": label} for label in STONE[lang].values()]  # "a diamond, or another stone?"
+        elif field in (confirming or []):
             yes, no = YESNO[lang]
             out += [{"field": field, "label": yes, "value": "yes" if lang == "en" else "نعم"},
                     {"field": field, "label": no, "value": "no" if lang == "en" else "لا"}]
@@ -68,6 +76,8 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
         elif field == "karat":  # undecided between two karats: one tap for each of those, not the whole list
             out += [{"field": field, "label": f"{format_number(k, lang)}K" if lang == "en" else f"{format_number(k, lang)}",
                      "value": f"{k}K" if lang == "en" else f"عيار {k}"} for k in (karat_candidates or KARATS)]
+        elif field == "budget_aed":  # a budget is a range for most people: tap one, or type their own
+            out += [{"field": field, "label": label, "value": value} for label, value in BUDGET[lang]]
         elif field == "colour":
             out += [{"field": field, "label": label, "value": label} for label in COLOUR[lang].values()]
         elif field == "piece_type":

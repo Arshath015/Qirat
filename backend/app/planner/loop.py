@@ -258,6 +258,7 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
         apply_result(ctx, state, "extract_spec", out)
         if image_path:
             acknowledge_photo(ctx, state)
+            say_what_the_photo_shows(ctx, state)
         note_stock_first(ctx, state, text, [])
         if not image_path:
             guard_message(ctx, state, guard.classify(text))
@@ -393,6 +394,26 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
 def _fingerprint(spec) -> str | None:
     """The spec as the customer would see it change (the version counter ticks on every read, so it is left out)."""
     return spec.model_dump_json(exclude={"version"}) if spec is not None else None
+
+
+def say_what_the_photo_shows(ctx: ToolContext, state: CaseState) -> None:
+    """The first reply to a photo says what the analysis saw, so the customer knows it was looked at (the metal colour is said inside
+    the next question when it is the colour being confirmed, so it is not said twice)."""
+    ph = state.spec.photo if state.spec else None
+    if not (ph and ph.available):
+        return
+    colour = ph.metal_colour if not state.photo_note_colour else None
+    stones = ph.visible_stones or 0
+    lang = state.language if state.language in T.TEMPLATES else "en"
+    names = {"en": {"rose": "rose-gold", "yellow": "yellow-gold", "white": "white or silver-coloured", "two_tone": "two-tone"},
+             "ar": {"rose": "ذهبياً وردياً", "yellow": "ذهبياً أصفر", "white": "أبيض أو فضياً", "two_tone": "بلونين"}}[lang]
+    metal = names.get(colour) if colour else None
+    if metal and stones:
+        post(ctx, state, "photo_seen_both", kind="status", metal=metal, count=int(stones))
+    elif metal:
+        post(ctx, state, "photo_seen_metal", kind="status", metal=metal)
+    elif stones:
+        post(ctx, state, "photo_seen_stones", kind="status", count=int(stones))
 
 
 def guard_message(ctx: ToolContext, state: CaseState, kind: str | None) -> None:
