@@ -37,6 +37,7 @@ const PATHS = {
   search: "M11 19a8 8 0 100-16 8 8 0 000 16zM21 21l-4.3-4.3",
   upload: "M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12",
   minus: "M5 12h14",
+  chevron: "M6 9l6 6 6-6",
   ticks: "M1 13l4 4L14 7M8 15l2 2L20 7M16 7l-2 2",
 } as const;
 

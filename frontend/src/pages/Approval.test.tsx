@@ -150,6 +150,7 @@ describe("Use this piece", () => {
       String(url).endsWith("/edit") && init?.method === "POST" ? json(switched) : json(stock));
     mount();
     expect(await screen.findByText(/switches the quote to that stock item's exact price instead of the custom estimate/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Closest stock pieces/ }));  // the step is collapsed until opened
     const buttons = screen.getAllByRole("button", { name: "Use this piece" }) as HTMLButtonElement[];
     expect(buttons.length).toBe(3);
     expect(buttons[2].disabled).toBe(true);  // a piece that cannot be priced cannot be chosen
@@ -166,6 +167,7 @@ describe("Use this piece", () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) =>
       String(url).endsWith("/edit") && init?.method === "POST" ? json(stock) : json(switched));
     mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Closest stock pieces/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Use the custom estimate instead/ }));
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/edit"))).toBe(true));
     const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/edit"))!;
@@ -177,5 +179,27 @@ describe("Use this piece", () => {
     mount();
     await screen.findByText("Rose gold halo ring");
     expect(screen.queryByRole("button", { name: "Use this piece" })).toBeNull();
+  });
+});
+
+describe("The approval page is organised in numbered steps", () => {
+  it("has a step per topic: the request chat is a closed dropdown, spec / quote and fit are open, the rest are one click away", async () => {
+    fetchMock.mockImplementation(() => json(base));
+    mount();
+    await screen.findByText(/Look closer before approving/);
+    const nav = screen.getByRole("navigation", { name: "Steps of this quote" });
+    expect(Array.from(nav.querySelectorAll("button")).map((b) => b.textContent)).toEqual(["1Request", "2Spec", "3Quote and fit", "4Stock", "5Re-price", "6Versions"]);
+    expect(screen.getByRole("button", { name: /Customer request/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: /Spec\s+What was gathered/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: /Quote and fit to the request/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: /Closest stock pieces/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opening the request step shows the conversation, and the customer's photo gets its own step", async () => {
+    fetchMock.mockImplementation(() => json(base));
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /Customer request/ }));
+    expect(screen.getByRole("button", { name: /Customer request/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("button", { name: /Reference image breakdown/ })).toBeNull();  // no photo, no step
   });
 });

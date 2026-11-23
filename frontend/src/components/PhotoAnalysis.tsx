@@ -25,7 +25,7 @@ export default function PhotoAnalysis({ url, annotations }: { url: string; annot
         <img src={url} alt="Customer reference photo with the analysis drawn on it" />
         <div className="analysis-layer" aria-hidden="true">
           {shown.map((a, i) => (
-            <span key={i} className={`abox ${a.kind as string}${a.kind === hot ? " hot" : ""}${a.tone ? ` tone-${a.tone as string}` : ""}`}
+            <span key={i} className={`abox ab-${a.kind as string}${a.kind === hot ? " hot" : ""}${a.tone ? ` tone-${a.tone as string}` : ""}`}
               style={{ left: `${(a.x as number) * 100}%`, top: `${(a.y as number) * 100}%`, width: `${(a.w as number) * 100}%`, height: `${(a.h as number) * 100}%` }}
               title={a.label as string} />
           ))}
@@ -41,7 +41,7 @@ export default function PhotoAnalysis({ url, annotations }: { url: string; annot
             <li key={g.id} onMouseEnter={() => setHot(g.kinds[0])} onMouseLeave={() => setHot(null)}>
               <label>
                 <input type="checkbox" checked={!off.includes(g.id)} onChange={(e) => setOff(e.target.checked ? off.filter((x) => x !== g.id) : [...off, g.id])} />
-                <span className={`swatch ${g.kinds[0]}`} aria-hidden="true" />
+                <span className={`swatch ab-${g.kinds[0]}`} aria-hidden="true" />
                 <span><strong>{g.label}</strong> <span className="muted">{label}</span></span>
               </label>
               <span className="muted small">{FIELD_WORD[first.field as string] ?? ""}</span>

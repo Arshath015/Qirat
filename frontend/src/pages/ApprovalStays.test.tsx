@@ -85,6 +85,7 @@ it("an edit still moves the page to the new version it creates (that one is on p
   fetchMock.mockImplementation((url: string, init?: RequestInit) => String(url).endsWith("/edit") && init?.method === "POST"
     ? json(detail("Q-A2", { version: 2, supersedes: "Q-A" })) : json(detail("Q-A", { matches: [{ sku: "SKU-1", name_en: "Ring", match_score: 0.7, reliable: false, total: "100.00", price_error: null, image_url: null }] })));
   mount("/jeweller/quotes/Q-A");
+  fireEvent.click(await screen.findByRole("button", { name: /Closest stock pieces/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Use this piece" }));
   expect(await screen.findByText("Quote Q-A2")).toBeTruthy();
 });

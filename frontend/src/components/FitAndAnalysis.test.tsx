@@ -52,7 +52,7 @@ it("draws a box for everything the analysis found on the photo and lists the gro
   const legend = screen.getByRole("list", { name: "What the analysis found" });
   expect(within(legend).getByText("Centre stone")).toBeTruthy();
   expect(within(legend).getByText("2 small stones")).toBeTruthy();
-  const box = container.querySelector(".abox.centre_stone") as HTMLElement;
+  const box = container.querySelector(".abox.ab-centre_stone") as HTMLElement;
   expect(box.style.left).toBe("40%");
   expect(box.style.width).toBe("20%");
 });
@@ -60,7 +60,7 @@ it("draws a box for everything the analysis found on the photo and lists the gro
 it("a group can be switched off and its boxes disappear", () => {
   const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann} />);
   fireEvent.click(within(screen.getByText("Small stones").closest("li") as HTMLElement).getByRole("checkbox"));
-  expect(container.querySelectorAll(".abox.stone").length).toBe(0);
+  expect(container.querySelectorAll(".abox.ab-stone").length).toBe(0);
   expect(container.querySelectorAll(".abox").length).toBe(3);
 });
 
