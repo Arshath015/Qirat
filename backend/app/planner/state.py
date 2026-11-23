@@ -43,6 +43,9 @@ class CaseState(BaseModel):
     outcome: str | None = None  # completed | rejected | escalated
     steps: int = 0
     # stock-or-custom choice (see planner/stock_choice.py); all None/empty when the feature is off or there is nothing to offer
+    # the customer asked to see the available pieces before answering the remaining questions ("show me what you have, I will
+    # pick the size later"): the questions are skipped while stock is shown; cleared when there is nothing to show or they want custom
+    defer_to_stock: bool = False
     stock_step: str | None = None  # None | choose | answer | show | pick_answer | done  (the customer-facing steps)
     stock_choice: str | None = None  # stock | custom | both | skipped (the customer did not engage: the plain path runs)
     stock_options: list[dict] = Field(default_factory=list)  # the pieces offered: sku, names, exact price, score, photo path

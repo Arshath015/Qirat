@@ -51,7 +51,13 @@ def on_match(ctx, state, out) -> None:
     if not ctx.settings.stock_choice_enabled or state.stock_step is not None or state.quote_id:
         return
     state.stock_options = offerable(out, ctx.settings)
-    state.stock_step = "choose" if state.stock_options else "done"
+    if state.stock_options and state.defer_to_stock:
+        state.stock_choice, state.stock_step = "stock", "show"  # they already said they want to see the pieces: do not ask again
+    elif state.stock_options:
+        state.stock_step = "choose"
+    else:
+        state.stock_step = "done"
+        state.defer_to_stock = False  # nothing to show: the remaining questions are needed after all
 
 
 # ------------------------------------------------------------------ legal moves
@@ -173,6 +179,19 @@ def parse_choice(text: str) -> str | None:
     return None
 
 
+_SEE_STOCK = re.compile(
+    r"\b(?:show|see|view|browse|look at)\b[^.?!]*\b(?:available|in stock|stock|options?|pieces?|ones?|what you(?:'ve| have)(?: got)?)\b"
+    r"|\bwhat (?:do )?you (?:have|got)\b|\bavailable (?:one|ones|piece|pieces|option|options)\b|\bboth options\b|\blet me see\b"
+    r"|اعرض|ورين|وريني|المتوفر|المتاح")
+
+
+def wants_stock_first(text: str) -> bool:
+    """'just show me the available ones, I will pick the size later': they want to see stock before answering more questions.
+    Words about a custom piece cancel it (that is the custom path)."""
+    t = rules.prepare(text)
+    return bool(_SEE_STOCK.search(t)) and not _CUSTOM.search(t)
+
+
 _ORDINALS = [r"\bfirst\b|\b1st\b|الاول", r"\bsecond\b|\b2nd\b|الثاني", r"\bthird\b|\b3rd\b|الثالث"]
 
 
@@ -220,7 +239,7 @@ def handle_reply(state, text: str, *, has_image: bool = False) -> bool:
     else:
         answer = parse_pick(text, state.stock_options)
     if answer is None:  # not engaged: the default path
-        state.stock_choice, state.stock_step = "skipped", "done"
+        state.stock_choice, state.stock_step, state.defer_to_stock = "skipped", "done", False
         return False
     if step == "answer":
         state.stock_choice = answer
@@ -243,4 +262,4 @@ def handle_reply(state, text: str, *, has_image: bool = False) -> bool:
 
 def force_custom(state) -> None:
     """The customer asked for the custom quote: price the piece as a custom one even if a stock piece matched well."""
-    state.chosen_sku, state.top_reliable = None, False
+    state.chosen_sku, state.top_reliable, state.defer_to_stock = None, False, False

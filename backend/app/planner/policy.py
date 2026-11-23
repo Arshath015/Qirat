@@ -29,8 +29,8 @@ def asked_exclusions(state: CaseState) -> list[str]:
 
 
 def outstanding_questions(state: CaseState, ask_below: float) -> list[str]:
-    if state.spec is None:
-        return []
+    if state.spec is None or state.defer_to_stock:
+        return []  # they asked to see stock first (planner/stock_choice.py): the questions wait
     excl = set(asked_exclusions(state))
     qs = [f for f in state.spec.needs_question(ask_below) if f not in excl]
     if not qs and budget_due(state) and not exhausted_required(state, ask_below):

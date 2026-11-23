@@ -253,6 +253,7 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
         apply_result(ctx, state, "extract_spec", out)
         if image_path:
             acknowledge_photo(ctx, state)
+        note_stock_first(ctx, state, text, [])
     save_state(ctx, case, state)
     return advance(ctx, case_id)
 
@@ -320,9 +321,18 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         case.photos_json = [*(case.photos_json or []), {
             "path": image_path,
             "expires_at": (ctx.now() + timedelta(days=ctx.settings.retention_days)).isoformat()}]
+    note_stock_first(ctx, state, text, required)
     state.pending_fields = []
     save_state(ctx, case, state)
     return advance(ctx, case_id)
+
+
+def note_stock_first(ctx: ToolContext, state: CaseState, text: str, required: list[str]) -> None:
+    """'Show me the available ones, I will pick the size later': while questions are still open, go straight to the stock pieces."""
+    if (ctx.settings.stock_choice_enabled and state.stock_step is None and not state.quote_id and state.spec is not None
+            and stock_choice.wants_stock_first(text)
+            and (required or policy.outstanding_questions(state, ctx.settings.ask_below_confidence))):
+        state.defer_to_stock = True
 
 
 def resume(ctx: ToolContext, case_id: str) -> CaseState:
