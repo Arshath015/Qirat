@@ -301,9 +301,18 @@ def _note_size_deferred(spec: Spec, text: str, asked: list[str]) -> None:
         spec.size_deferred = True
 
 
-def _note_karat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
-    if not spec.is_missing("karat"):
+def _note_carat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
+    """'is 3 or 4 available?' to 'what carat size?': the two sizes are kept so the next question offers exactly those."""
+    if "stone_carat" not in asked or not spec.is_missing("stone_carat"):
         return
+    alts = [a for a in rules.extract_size_alternatives(rules.prepare(text)) if Decimal("0.05") <= a <= Decimal("10")]
+    if len(alts) >= 2:
+        spec.carat_candidates = alts[:2]
+
+
+def _note_karat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
+    if spec.karat.present and not spec.karat.hedged:
+        return  # a confirmed karat: nothing to compare (a hedged one, "18K I think?", is still open)
     t = rules.prepare(text)
     pair = rules.extract_karat_pair(t)
     if pair:  # "9K and 18K": asked for together
@@ -378,7 +387,8 @@ def _answer_asked_fields(spec: Spec, text: str, asked: list[str], events: list[s
     from the clause that holds it, hedged or not. Only fills what is still missing or still unconfirmed."""
     piece = spec.piece_type.value
     clauses = hedge.clause_flags(text, soft=True)
-    todo = [f for f in asked if f not in ("budget_aed", "stone_type", "side_stone_type")
+    pair = bool(rules.extract_karat_pair(rules.prepare(text)))  # "18k and 14k": two karats asked for, neither is "the" answer
+    todo = [f for f in asked if f not in ("budget_aed", "stone_type", "side_stone_type") and not (f == "karat" and pair)
             and (spec.is_missing(f) or _is_hedged(spec, f))]
     # a stone size volunteered with a carat word ("0.5 carat") is read even when another question was open; this is
     # only ever the cued (strict) reading, never a bare number
@@ -585,5 +595,6 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     record_stone_count_change(merged, text)
     _note_size_candidates(merged, text, asked or [])
     _note_karat_candidates(merged, text, asked or [])
+    _note_carat_candidates(merged, text, asked or [])
     _note_size_deferred(merged, text, asked or [])
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

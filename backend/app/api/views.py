@@ -25,6 +25,24 @@ def media_url(ctx: ToolContext, path: str | None) -> str | None:
     return "/api/media/" + rel.as_posix()
 
 
+def piece_facts(ctx: ToolContext, sku: str, ar: bool) -> dict:
+    """What a customer needs to tell stock pieces apart: karat, gold colour, weight and the stones set in it."""
+    from app.pricing.repo import load_price_book
+    from app.pricing.types import RowType
+    rows = load_price_book(ctx.session)
+    piece = next((r for r in rows if r.row_type is RowType.STOCK_PIECE and r.sku == sku), None)
+    if piece is None:
+        return {}
+    rates = {r.id: r for r in rows if r.row_type is RowType.STONE_RATE}
+    stones = []
+    for s in piece.stones:
+        rate = rates.get(s.stone_rate_id)
+        label = (rate.stone_type if rate else "stone") or "stone"
+        stones.append(f"{s.count} × {label}" + (f" {s.carat_each.normalize():f} ct" if s.carat_each is not None else ""))
+    return {"karat": piece.karat, "colour": piece.colour, "weight_g": str(piece.weight_g) if piece.weight_g is not None else None,
+            "stones": stones}
+
+
 def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     msgs = [{"direction": "in", "kind": "message", "body": m.body, "ts": m.ts.isoformat(),
              "has_image": bool(m.image_path), "pdf_url": None, "quote": None} for m in
@@ -53,11 +71,12 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
         return out
 
     def stock_options(m):
-        """The pieces offered to the customer: real catalog photo and the exact price the pricing engine gave (VAT included)."""
+        """The pieces offered to the customer: real catalog photo, what the piece is (karat, colour, weight, stones) and the exact
+        price the pricing engine gave (VAT included)."""
         if m.kind != "stock_options":
             return None
         return [{"sku": o["sku"], "name": piece_name[o["sku"]], "price": o["total"], "currency": "AED",
-                 "image_url": catalog_url(o.get("image_path"))} for o in offers]
+                 "image_url": catalog_url(o.get("image_path")), **piece_facts(ctx, o["sku"], ar)} for o in offers]
 
     msgs += [{"direction": "out", "kind": m.kind, "body": m.body, "ts": m.sent_at.isoformat(), "has_image": False,
               "pdf_url": media_url(ctx, m.pdf_path), "quote": card(m), "options": stock_options(m)}
@@ -69,7 +88,7 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
     chips = quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", []),
                           ((st.get("spec") or {}).get("size_candidates") or []), st.get("stock_options") or [],
-                          ((st.get("spec") or {}).get("karat_candidates") or []))
+                          ((st.get("spec") or {}).get("karat_candidates") or []), ((st.get("spec") or {}).get("carat_candidates") or []))
     if st.get("help_chips") and not st.get("finished"):  # after an out-of-scope or unreadable message: the way back, as taps
         offer_stock = bool(ctx.settings.stock_choice_enabled and st.get("stock_step") is None and not st.get("quote_id"))
         chips = chips[:12] + help_chips(case.language, stock=offer_stock)

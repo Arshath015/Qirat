@@ -141,6 +141,7 @@ class Spec(BaseModel):
     # the customer said "6 or 7": neither is chosen for them. Kept so the next question can offer exactly those two.
     size_candidates: list[Decimal] = Field(default_factory=list)
     karat_candidates: list[int] = Field(default_factory=list)  # likewise "18 or 21" for the karat
+    carat_candidates: list[Decimal] = Field(default_factory=list)  # likewise "3 or 4" for the centre stone's carat
     # the customer does not know their ring or bangle size ("I'll try it on in the shop"): not asked again; the quote says the size
     # is still to be confirmed and the jeweller settles it before the piece is made
     size_deferred: bool = False
@@ -209,7 +210,10 @@ class Spec(BaseModel):
         if self.size.present:
             self.size_candidates = []
             self.size_deferred = False
-        if self.karat.present:
+        c = self.centre_stone()
+        if c is not None and c.carat_each is not None:
+            self.carat_candidates = []
+        if self.karat.present and not self.karat.hedged:
             self.karat_candidates = []
             self.karat_options = []
         flags: list[str] = []
@@ -296,7 +300,7 @@ class Spec(BaseModel):
             if name == "size" and (self.piece_type.value not in SIZED_PIECES or self.size_deferred):
                 continue
             if name == "karat" and self.karat_options:
-                continue
+                continue  # two karats were asked for: both are quoted
             floor = max(ask_below, KARAT_ASK_BELOW) if name == "karat" else ask_below
             if not a.present or a.confidence < floor:
                 out.append(name)

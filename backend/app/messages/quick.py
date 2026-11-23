@@ -38,7 +38,7 @@ SIZE_HELP = {
 
 def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None,
                   size_options: list | None = None, stock_options: list[dict] | None = None,
-                  karat_candidates: list | None = None) -> list[dict]:
+                  karat_candidates: list | None = None, carat_candidates: list | None = None) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
@@ -69,6 +69,9 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
         elif field == "side_stone_carat":
             out += [{"field": field, "label": f"{format_number(c, lang)} ct" if lang == "en" else f"{format_number(c, lang)} قيراط",
                      "value": f"{c} carat" if lang == "en" else f"{c} قيراط"} for c in SIDE_CARAT_OPTIONS]
+        elif field == "stone_carat" and carat_candidates:  # undecided between two sizes: one tap for each
+            out += [{"field": field, "label": f"{format_number(Decimal(str(c)), lang)} ct" if lang == "en" else f"{format_number(Decimal(str(c)), lang)} قيراط",
+                     "value": f"{c} carat" if lang == "en" else f"{c} قيراط"} for c in carat_candidates]
         elif field == "stone_carat":
             if suggestion:
                 out.append({"field": field, "label": YES[lang], "value": "yes" if lang == "en" else "نعم"})

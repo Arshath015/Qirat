@@ -209,6 +209,9 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
         return "ask_karat", {"karat_options": T.karat_options(lang)}
     if field == "stone_carat":
         stone = _stone_phrase(spec, lang)
+        if spec.carat_candidates:  # "3 or 4": offer exactly those, instead of the same question again
+            sep = " or " if lang == "en" else " أو "
+            return "ask_stone_carat_clarify", {"stone": stone, "carat_options": sep.join(T.format_number(c, lang) for c in spec.carat_candidates)}
         if suggestion:
             return "ask_stone_carat_fit", {"budget": spec.budget_aed.value, "stone": stone,
                                            "suggested_carat": suggestion.carat, "suggested_low": suggestion.total_low,
@@ -463,7 +466,8 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
             old.status = "superseded"
     version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id).count() + 1
     qid = next_id(ctx.session, QuoteRow, "Q", now)
-    flags = [*inp.spec.flags, *apply_spec_notes(quote, inp.spec, notes)]
+    # (a stock piece's own stones are all priced; the "stones seen in your photo are not included" note is for custom estimates)
+    flags = [*inp.spec.flags, *(apply_spec_notes(quote, inp.spec, notes) if inp.sku is None else notes)]
     if inp.spec.size_deferred and inp.sku is None:
         quote_note = ("Size not confirmed yet: this estimate assumes a medium size. The jeweller confirms your size before the "
                       "piece is made, and the price can change slightly with it.")

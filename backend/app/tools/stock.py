@@ -104,6 +104,7 @@ def price_karats(ctx: ToolContext, inp: PriceKaratsIn) -> PriceBundleOut:
         spec = inp.spec.model_copy(deep=True)
         spec.karat = Attr(value=k, confidence=1.0, source=Source.CUSTOMER_ANSWER)
         spec.karat_options, spec.karat_candidates = [], []
+        spec.refresh()  # the flags follow the karat now chosen for THIS option (no leftover "unconfirmed karat")
         out = price_quote(ctx, PriceQuoteIn(case_id=inp.case_id, spec=spec, sku=None, supersede_open=(i == 0)))
         if out.status != "ok":
             for qid in made:

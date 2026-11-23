@@ -340,7 +340,8 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     if progressed or image_path or confirmed:
         state.unclear_streak = 0
     elif (required and text.strip() and not guard.is_smalltalk(text) and not state.defer_to_stock and not state.escalation
-          and not (state.spec is not None and (state.spec.size_candidates or state.spec.karat_candidates))):  # "6 or 7" was understood
+          and not (state.spec is not None and (state.spec.size_candidates or state.spec.karat_candidates
+                                                or state.spec.carat_candidates))):  # "6 or 7" was understood
         state.unclear_streak += 1  # the message could not be read as an answer to what was asked
         if state.unclear_streak >= guard.UNCLEAR_LIMIT:
             post(ctx, state, "help_stuck", kind="help")

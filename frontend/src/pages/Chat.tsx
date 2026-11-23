@@ -20,6 +20,7 @@ const COPY = {
     drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", unavailable: "No longer available", download: "Download PDF", again: "Start a new request",
     choose: "Choose this piece", exactPrice: "Exact price, VAT included", optCustom: "Made to your exact spec", optStock: "From our stock",
     quote: "Your quote", updated: "Updated quote", estimate: "Estimated total", total: "Total incl. VAT", aed: "AED", hint: "Enter to send · Shift+Enter for a new line",
+    colours: { yellow: "yellow gold", white: "white gold", rose: "rose gold" } as Record<string, string>,
     examples: ["Like this photo, but with a smaller centre stone. Budget around AED 5,000", "An 18K rose gold solitaire ring with a 0.5 carat diamond", "A 22K yellow gold bangle, 20 cm"],
   },
   ar: {
@@ -33,6 +34,7 @@ const COPY = {
     drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", unavailable: "لم يعد متاحاً", download: "تنزيل PDF", again: "بدء طلب جديد",
     choose: "اختر هذه القطعة", exactPrice: "السعر النهائي شاملاً الضريبة", optCustom: "مصنوعة حسب مواصفاتك", optStock: "من مخزوننا",
     quote: "عرض السعر", updated: "عرض محدّث", estimate: "الإجمالي التقديري", total: "الإجمالي شاملاً الضريبة", aed: "درهم", hint: "Enter للإرسال",
+    colours: { yellow: "ذهب أصفر", white: "ذهب أبيض", rose: "ذهب وردي" } as Record<string, string>,
     examples: ["مثل هذه الصورة لكن بحجر مركزي أصغر. ميزانيتي نحو ٥٠٠٠ درهم", "خاتم سوليتير ذهب وردي عيار ١٨ بألماسة ٠٫٥ قيراط", "إسورة ذهب أصفر عيار ٢٢ بطول ٢٠ سم"],
   },
 };
@@ -55,6 +57,8 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
           {o.image_url ? <img src={o.image_url as string} alt={o.name as string} loading="lazy" /> : <div className="stock-noimg" aria-hidden="true" />}
           <figcaption dir="auto">
             <strong>{o.name as string}</strong>
+            {o.karat ? <span className="stock-spec">{o.karat as number}K {t.colours[o.colour as string] ?? (o.colour as string)} · {Number(o.weight_g).toFixed(2)} g</span> : null}
+            {(o.stones as string[] | undefined)?.length ? <span className="stock-stones">{(o.stones as string[]).join(", ")}</span> : null}
             <span className="stock-price"><small>{t.aed}</small> {aed(o.price as string)}</span>
             <span className="muted small">{t.exactPrice}</span>
           </figcaption>

@@ -608,3 +608,6 @@ fieldset.stones legend { padding: 0 6px; font-size: 0.85rem; font-weight: 650; c
 @media (prefers-reduced-motion: reduce) { .size-back, .size-sheet { animation: none; } }
 .size-link { border: 0; background: none; color: #00a884; font-size: 0.8rem; cursor: pointer; text-decoration: underline; }
 .size-body .size-use { width: 100%; }
+
+.stock-spec { color: var(--champagne); font-size: 0.74rem; font-weight: 650; letter-spacing: 0.02em; }
+.stock-stones { color: #aebac1; font-size: 0.72rem; line-height: 1.3; }
