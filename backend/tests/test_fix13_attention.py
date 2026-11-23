@@ -29,4 +29,4 @@ def test_the_queue_lists_the_reason_request_and_spec_for_an_escalated_case(ctx, 
         mine = [attention_view(ctx, case)]
     a = mine[0]
     assert "gold colour" in a["reason"] and a["next_step"] and a["request"] == "18K ring with 3 diamonds only"
-    assert any(r["field"] == "karat" and r["value"] == "18" for r in a["spec_rows"])
+    assert any(r["field"] == "karat" and r["value"] == "18K" for r in a["spec_rows"])

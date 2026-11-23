@@ -133,6 +133,8 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
         if name == "stones":
             return ", ".join(f"{s.count}x {s.type}" + (f" {s.carat_each}ct" if s.carat_each else "") +
                              f" ({s.role})" for s in v)
+        if name == "karat":
+            return f"{v}K"
         if name == "size":
             n = f"{v.number:f}".rstrip("0").rstrip(".") if hasattr(v.number, "normalize") else str(v.number)
             return (f"US {n}" if v.kind == "ring_size_ae" else f"{n} in" if v.kind == "bangle_in" else
@@ -166,6 +168,8 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
                      "source": a.source.value if a.source else None,
                      "flagged": (a.value is None and name in ("piece_type", "karat", "colour", "size"))
                      or (a.value is not None and a.confidence < flag_below)})
+    for r in rows:  # every row has a readable label ("Centre stone", "Side stones")
+        r.setdefault("label", str(r["field"]).replace("_", " ").capitalize())
     return rows
 
 

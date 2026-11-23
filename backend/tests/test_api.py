@@ -125,7 +125,7 @@ def test_edit_spec_field_reprices_with_edit_provenance(client):
     new = client.post(f"/api/jeweller/quotes/{qid}/edit", headers=JW,
                       json={"karat": 22, "sku": "__custom__"}).json()
     k = next(r for r in new["spec_rows"] if r["field"] == "karat")
-    assert k["value"] == "22" and k["source"] == "jeweller_edit" and new["quote"]["karat"] == 22
+    assert k["value"] == "22K" and k["source"] == "jeweller_edit" and new["quote"]["karat"] == 22
     assert client.post(f"/api/jeweller/quotes/{new['quote_id']}/edit", headers=JW,
                        json={"karat": 17}).status_code == 409
 
