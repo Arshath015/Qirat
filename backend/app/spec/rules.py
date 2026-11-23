@@ -104,10 +104,42 @@ def extract_karat_pair(t: str) -> list[int]:
     return found if len(found) == 2 and re.search(r"\band\b|&|\+|\bplus\b|و", t) else []
 
 
+_CHANGE_TO = re.compile(r"\b(?:into|make it|made it|change(?:d)?(?: it)?(?: to)?|switch(?:ed)?|convert|instead|rather|but|can we make|can you make|could you make)\b")
+
+
+def extract_karat_target(t: str) -> int | None:
+    """'it is 18k, can we make it into 22k': two karats named, the one being asked for is the LAST (after into / make it / instead)."""
+    hits = sorted((m.start(), int(m.group(1))) for pat in _KARAT_CUES for m in re.finditer(pat, t) if int(m.group(1)) in KARATS)
+    values = list(dict.fromkeys(n for _pos, n in hits))
+    if len(values) >= 2 and _CHANGE_TO.search(t):
+        return hits[-1][1]
+    return None
+
+
+_ENGRAVE = re.compile(r"engrav\w*\b\s*(?:of|with|saying|reading|that says|the|my|name|word|words|text|letters|initials|:|-)*\s*[\"'“”]?([^.,;!?\"'“”]{1,40})", re.I)
+_ENGRAVE_FILLER = re.compile(r"^(?:of |with |saying |reading |the |my |name |word |words |text |letters |initials |: |- )+", re.I)
+
+
+def extract_engraving(text: str) -> str | None:
+    """'with engraving of my name Sara', 'engrave "A + M"': the engraving text in the customer's own characters, or None when no
+    engraving was mentioned. Asked for without any text ('I want an engraving') it is '(text to be confirmed)'."""
+    if not re.search(r"engrav", text or "", re.I):
+        return None
+    hit = _ENGRAVE.search(text)
+    raw = (hit.group(1) if hit else "").strip()
+    raw = re.split(r"\s+(?:and|but|please|on|in|with|for)\b", raw, maxsplit=1)[0].strip()
+    raw = _ENGRAVE_FILLER.sub("", raw).strip(" .\"'“”")
+    return raw or "(text to be confirmed)"
+
+
 def extract_karat(t: str) -> int | None:
     found = _cued_karats(t)
     if len(found) >= 2 and (extract_karat_alternatives(t) or extract_karat_pair(t)):
         return None  # "18K or 21K" is not an answer: nothing is picked for the customer
+    if len(found) >= 2:
+        target = extract_karat_target(t)
+        if target is not None:
+            return target
     return found[0] if found else None
 
 

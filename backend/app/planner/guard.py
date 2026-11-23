@@ -22,7 +22,7 @@ _HUMAN = re.compile(
     r"|الصائغ|موظف|شخص حقيقي|كلموني|اتصلوا|اتصل بي")
 # Things this assistant does not do (it quotes custom jewellery and shows stock pieces).
 _UNSUPPORTED = re.compile(
-    r"\b(?:deliver\w*|shipping|ship|courier|discount\w*|offers?|sale|returns?|refund\w*|exchange|warranty|guarantee\w*|engrav\w*|repair\w*|"
+    r"\b(?:deliver\w*|shipping|ship|courier|discount\w*|offers?|sale|returns?|refund\w*|exchange|warranty|guarantee\w*|repair\w*|"
     r"resiz\w*|clean\w*|polish\w*|opening|hours|location|address|where are you|payments?|pay|installments?|cash|credit|loan|"
     r"buy back|sell my|weather|joke|news|recipe)\b|توصيل|شحن|خصم|عروض|ضمان|استرجاع|حفر|تصليح|اصلاح|موقع|عنوان|دفع|تقسيط|ساعات العمل")
 # Services we cannot do even for a piece the customer owns ("repair my old chain").
@@ -36,12 +36,20 @@ _JEWELLERY = re.compile(
 _SMALLTALK = re.compile(r"^(?:hi+|hello+|hey+|thanks?|thank you|ok+|okay|great|cool|nice|good|salam|مرحبا|شكرا|اهلا|تمام|حسنا)\W*$")
 
 
+# Questions about the price or the time that have no piece in them ("what will it cost?", "how long will it take?"): the honest
+# answer is the same every time (the jeweller prices and confirms), so it is fixed text.
+_INFO = re.compile(r"\b(?:how much|what(?:'s| is| will)(?: it| that| this)?(?: cost| be| the price| the total)|how long|when (?:will|can|do)|"
+                   r"how soon|what(?:'s| is) the (?:price|cost|total|timeline|time)|will it cost|does it cost)\b|كم (?:السعر|ثمن|تكلف)|متى")
+
+
 def classify(text: str) -> str | None:
     t = rules.prepare(text or "").strip()
     if not t:
         return None
     if _HUMAN.search(t):
         return "human"
+    if _INFO.search(t) and not _JEWELLERY.search(t):
+        return "info"
     if _SERVICE.search(t) or (_UNSUPPORTED.search(t) and not _JEWELLERY.search(t)):
         return "unsupported"
     return None

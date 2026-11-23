@@ -148,6 +148,9 @@ def _from_rules(text: str) -> Spec:
         _set(spec.size, r["size"], CONF_STATED, Source.TEXT)
     if r["karat"] and spec.metal.value is None:
         _set(spec.metal, "gold", CONF_INFERRED, Source.TEXT)  # a karat figure implies gold
+    engraving = rules.extract_engraving(text)
+    if engraving:
+        _set(spec.engraving, engraving, CONF_STATED, Source.TEXT)
     if text.strip():
         _set(spec.style_notes, text.strip()[:300], CONF_STATED, Source.TEXT)
     return spec
@@ -300,7 +303,7 @@ def apply_corrections(existing: Spec | None, text: str) -> tuple[Spec | None, li
     new = _from_rules(text)
     out = existing.model_copy(deep=True)
     changed: list[str] = []
-    for name in ("karat", "colour", "piece_type", "size", "budget_aed"):
+    for name in ("karat", "colour", "piece_type", "size", "budget_aed", "engraving"):
         a, cur = getattr(new, name), getattr(out, name)
         if a.present and (not cur.present or a.value != cur.value):
             cur.value, cur.confidence, cur.source, cur.hedged = a.value, CONF_ANSWER, Source.CUSTOMER_MODIFICATION, False
@@ -314,7 +317,12 @@ def apply_corrections(existing: Spec | None, text: str) -> tuple[Spec | None, li
             out.stones.source = Source.CUSTOMER_MODIFICATION
             changed.append("centre_stone")
         elif oc is not None:
-            if nc.type not in ("", "unknown") and nc.type != oc.type:
+            adds = re.search(r"\b(?:add|also|plus|extra|another|additional|as well)\b", rules.prepare(text))
+            if nc.type not in ("", "unknown") and nc.type != oc.type and adds:
+                out.style_notes.value, out.style_notes.confidence = text.strip()[:200], CONF_ANSWER
+                out.style_notes.source, out.style_notes.hedged = Source.CUSTOMER_MODIFICATION, False
+                changed.append("customer_note")  # "add a diamond": a request for the jeweller, not a swap of the stone we have
+            elif nc.type not in ("", "unknown") and nc.type != oc.type:
                 oc.type = nc.type
                 oc.set_field("type", CONF_ANSWER, Source.CUSTOMER_MODIFICATION.value, False)
                 changed.append("centre_stone")
@@ -322,6 +330,13 @@ def apply_corrections(existing: Spec | None, text: str) -> tuple[Spec | None, li
                 oc.carat_each = nc.carat_each
                 oc.set_field("carat", CONF_ANSWER, Source.CUSTOMER_MODIFICATION.value, False)
                 changed.append("centre_stone")
+    if nc is None:  # "with a 1 carat stone": a stone size with no stone named changes the centre stone's size
+        m = re.search(r"(\d+(?:\.\d+)?)\s*(?:carat|ct)s?\b(?!\s*gold)", rules.prepare(text))
+        oc = out.centre_stone()
+        if m and oc is not None and Decimal("0.05") <= Decimal(m.group(1)) <= Decimal("10") and Decimal(m.group(1)) != oc.carat_each:
+            oc.carat_each = Decimal(m.group(1))
+            oc.set_field("carat", CONF_ANSWER, Source.CUSTOMER_MODIFICATION.value, False)
+            changed.append("centre_stone")
     if changed:
         out.size_deferred = out.size_deferred and "size" not in changed
         if "karat" in changed:

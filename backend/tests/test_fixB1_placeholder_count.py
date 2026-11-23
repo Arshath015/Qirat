@@ -65,7 +65,10 @@ def test_the_question_is_generic_until_a_count_exists():
         name, slots = _part(field, sp, "en", None)
         assert name.endswith("_generic") and "count" not in slots, (field, name, slots)
     side.set_field("count", 0.6, "photo")  # once a count exists the numbered wording is allowed again
-    assert _part("side_stone_carat", sp, "en", None)[1].get("count") == 1
+    name, slots = _part("side_stone_carat", sp, "en", None)
+    assert name == "ask_side_stone_carat_one" and "count" not in slots  # ... and one stone is asked about in the singular
+    side.count = 3
+    assert _part("side_stone_carat", sp, "en", None)[1].get("count") == 3
 
 
 def test_a_count_the_customer_states_is_still_recorded(tmp_path):

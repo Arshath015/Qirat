@@ -148,6 +148,9 @@ class Spec(BaseModel):
     # the customer does not know their ring or bangle size ("I'll try it on in the shop"): not asked again; the quote says the size
     # is still to be confirmed and the jeweller settles it before the piece is made
     size_deferred: bool = False
+    # the customer picked a stock piece but wants it changed ("the 2nd one, but in 22K"): a custom piece made like that one
+    based_on_sku: str | None = None
+    based_on_name: str | None = None
     budget_flex: str | None = None  # the customer's answer to "is the budget fixed?": "fixed" | "flexible"
     # the customer wants to see the same piece in two karats ("9K and 18K", "give me both"): quoted as two options side by side,
     # decided together by the jeweller (a bundle of kind "karats")

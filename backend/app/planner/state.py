@@ -52,6 +52,8 @@ class CaseState(BaseModel):
     # out-of-scope / unclear messages (planner/guard.py)
     help_chips: bool = False  # show the "See stock pieces / Talk to the jeweller" choices with the current question
     unclear_streak: int = 0  # unreadable replies in a row
+    stock_reasks: int = 0  # times an unclear reply to the stock question was explained and asked again (once)
+    stock_reask_for: str | None = None  # "answer" | "pick_answer": the loop says the explanation, then clears this
     stock_step: str | None = None  # None | choose | answer | show | pick_answer | done  (the customer-facing steps)
     stock_choice: str | None = None  # stock | custom | both | skipped (the customer did not engage: the plain path runs)
     stock_options: list[dict] = Field(default_factory=list)  # the pieces offered: sku, names, exact price, score, photo path

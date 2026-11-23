@@ -29,6 +29,12 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_piece_type": "What type of piece is it: ring, necklace, bracelet, earrings, pendant or bangle?",
         "help_unsupported": "I can't help with that here, but the jeweller can. I can price custom jewellery and show you stock pieces.",
         "help_unclear": "Sorry, I didn't catch that.",
+        "help_info": ("The jeweller prices your piece once you have confirmed the details, and checks every quote before it reaches you. "
+                      "The price and the timeline will appear here with your quote."),
+        "help_choice_explain": ("A stock piece is ready-made and priced exactly. A custom piece is made to your exact spec, and its price is an "
+                                "estimate that the jeweller confirms. Which would you like: stock options, a custom quote, or both?"),
+        "help_pick_again": ("These are the closest pieces we have in stock. Tap one to choose it, tell me which one you mean, or choose "
+                            "None of these and I will prepare a custom quote."),
         "handover_wait": "Noted. The jeweller already has your request and will contact you shortly.",
         "help_handover": "I could not get everything I need to price this, so I've asked the jeweller to contact you.",
         "help_human": "Of course. I've asked the jeweller to contact you.",
@@ -75,6 +81,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
                                 "Please accept the one you prefer."),
         "ask_side_stone_type": "What kind of stones would you like for the {count} stones: diamonds, or another stone?",
         "ask_side_stone_carat": "What size should each of the {count} {stone} be, in carat? Small stones are often a few hundredths of a carat.",
+        "ask_side_stone_carat_one": "What size should the {stone} be, in carat? A small stone is often a few hundredths of a carat.",
         "confirm_side_stone_type": "Just to be sure, are the {count} stones {stone_name}, or a different stone?",
         "confirm_side_stone_carat": "Just to be sure, is each of the {count} stones about {carat_value} carat?",
         "ask_side_stone_type_generic": "Are the side stones diamonds, or a different stone?",
@@ -110,6 +117,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_piece_type": "ما نوع القطعة: خاتم أو عقد أو سوار أو أقراط أو دلاية أو إسورة؟",
         "help_unsupported": "لا أستطيع المساعدة في ذلك هنا، لكن الصائغ يستطيع. يمكنني تسعير المجوهرات المصممة حسب الطلب وعرض القطع المتوفرة.",
         "help_unclear": "عذراً، لم أفهم ذلك.",
+        "help_info": "يسعّر الصائغ قطعتك بعد أن تؤكد التفاصيل، ويراجع كل عرض قبل أن يصلك. سيظهر السعر والمدة هنا مع عرضك.",
+        "help_choice_explain": ("القطعة الجاهزة مصنوعة مسبقاً وسعرها نهائي. القطعة المخصصة تُصنع حسب مواصفاتك وسعرها تقديري يؤكده الصائغ. "
+                                "ماذا تفضل: خيارات المخزون أم عرض مخصص أم الاثنين؟"),
+        "help_pick_again": "هذه أقرب القطع المتوفرة لدينا. اضغط على قطعة لاختيارها، أو أخبرني أيها تقصد، أو اختر لا شيء منها لأجهّز لك عرضاً مخصصاً.",
         "handover_wait": "تم التسجيل. الصائغ لديه طلبك وسيتواصل معك قريباً.",
         "help_handover": "لم أستطع الحصول على كل ما يلزم للتسعير، لذلك طلبت من الصائغ التواصل معك.",
         "help_human": "بالتأكيد. طلبت من الصائغ التواصل معك.",
@@ -152,6 +163,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
                                 "يرجى قبول الخيار الذي تفضله."),
         "ask_side_stone_type": "ما نوع الأحجام الـ{count} التي تريدها: ألماس أم حجر آخر؟",
         "ask_side_stone_carat": "ما حجم كل واحد من الأحجار الـ{count} ({stone}) بالقيراط؟ الأحجام الصغيرة غالباً أجزاء من مئة من القيراط.",
+        "ask_side_stone_carat_one": "ما حجم {stone} بالقيراط؟ الحجر الصغير غالباً بضعة أجزاء من مئة من القيراط.",
         "confirm_side_stone_type": "للتأكد فقط، هل الأحجار الـ{count} من نوع {stone_name} أم حجر آخر؟",
         "confirm_side_stone_carat": "للتأكد فقط، هل كل حجر من الأحجار الـ{count} نحو {carat_value} قيراط؟",
         "ask_side_stone_type_generic": "هل الأحجار الجانبية ألماس أم حجر آخر؟",

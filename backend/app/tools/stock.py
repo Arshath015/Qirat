@@ -208,6 +208,12 @@ def _summary(spec: Spec, lang: str) -> str:
             s = side[0]
             parts.append(f"and {n(sum(x.count for x in side))} side {_STONE_NAMES['en'].get(s.type, 'stone')}"
                          + (f"s of {n(s.carat_each)} carat each" if s.carat_each is not None else "s"))
+        if spec.based_on_name:
+            parts.append(f"made like our {spec.based_on_name}")
+        if spec.engraving.present:
+            parts.append(f'with the engraving "{spec.engraving.value}"')
+        if spec.style_notes.present and spec.style_notes.source and spec.style_notes.source.value == "customer_modification":
+            parts.append(f'and a note for the jeweller: "{spec.style_notes.value}"')
         if piece in ("ring", "bangle") and spec.size.present:
             parts.append(f"in size {n(spec.size.value.number)}")
         elif piece in ("ring", "bangle") and spec.size_deferred:
@@ -218,6 +224,10 @@ def _summary(spec: Spec, lang: str) -> str:
     if centre is not None and centre.type not in ("", "unknown"):
         ct = f" {n(centre.carat_each)} قيراط" if centre.carat_each is not None else ""
         parts.append(f"بحجر {_STONE_NAMES['ar'].get(centre.type, centre.type)}{ct}")
+    if spec.based_on_name:
+        parts.append(f"على غرار {spec.based_on_name}")
+    if spec.engraving.present:
+        parts.append(f'مع نقش "{spec.engraving.value}"')
     if piece in ("خاتم", "إسورة") and spec.size.present:
         parts.append(f"مقاس {n(spec.size.value.number)}")
     return "، ".join(parts)

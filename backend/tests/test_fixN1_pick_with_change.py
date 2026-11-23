@@ -1,0 +1,214 @@
+"""'I like the 2nd option but it is 18K, can we make it 22K?' picked the stock piece AND asked for a change. It used to go straight to
+'your quote is being checked' (the 18K piece, unchanged, no question). Now it is a custom piece made like that one, read back to the
+customer (karat, stones, budget) and only quoted once they agree."""
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.main import create_app
+from app.config import Settings
+from app.db.base import make_session_factory
+from app.seed import seed
+from app.spec import rules
+
+NOW = datetime(2026, 11, 15, 12, 0)
+JW = {"Authorization": "Bearer test-token", "X-Jeweller-Name": "Arshath"}
+
+
+@pytest.fixture
+def client(tmp_path):
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}", media_dir=str(tmp_path / "media"), jeweller_token="test-token",
+                        llm_provider="fake", stock_choice_enabled=True, confirm_before_quote_enabled=True)
+    app = create_app(settings, clock=lambda: NOW)
+    with make_session_factory(app.state.engine).begin() as s:
+        seed(s, NOW)
+    with TestClient(app) as c:
+        c.app = app
+        yield c
+
+
+def begin(client, text):
+    r = client.post("/api/cases", data={"text": text})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def say(client, v, text):
+    r = client.post(f"/api/cases/{v['case_id']}/reply", data={"text": text}, headers={"X-Case-Token": v["access_token"]})
+    assert r.status_code == 200, r.text
+    return {**r.json(), "access_token": v["access_token"]}
+
+
+def outs(v):
+    return [m["body"] for m in v["messages"] if m["direction"] == "out"]
+
+
+def pending(client):
+    return client.get("/api/jeweller/queue", headers=JW).json()["pending"]
+
+
+def options(v):
+    return next(m for m in reversed(v["messages"]) if m["kind"] == "stock_options")["options"]
+
+
+def at_the_pieces(client, request="a rose gold ring with a 0.5 carat diamond, 18K, size 7"):
+    v = say(client, begin(client, request), "Stock options")
+    assert v["pending_fields"] == ["stock_pick"], (v["pending_fields"], outs(v)[-2:])
+    return v
+
+
+def test_the_karat_being_asked_for_is_the_last_one_named():
+    t = rules.prepare("i like the 2nd option but its 18k, can we make it into 22k?")
+    assert rules.extract_karat(t) == 22
+    assert rules.extract_karat(rules.prepare("its 18k")) == 18
+    assert rules.extract_karat(rules.prepare("18k or 21k")) is None and rules.extract_karat(rules.prepare("9k and 18k")) is None
+
+
+def test_picking_a_piece_and_asking_for_a_change_is_read_back_before_anything_is_quoted(client):
+    v = at_the_pieces(client)
+    piece = next(o for o in options(v) if o["karat"] == 18)
+    v = say(client, v, f"I like the {piece['name']} but its 18k, can we make it into 22k?")
+    last = outs(v)[-1]
+    assert last.startswith("Before I prepare your quote"), last
+    assert "22K" in last and f"made like our {piece['name']}" in last and "18K" not in last, last
+    assert v["pending_fields"] == ["confirm"] and v["waiting"] == "customer"
+    assert pending(client) == []  # nothing was priced or sent to the jeweller yet
+    assert [c["label"] for c in v["quick_replies"]][0] == "Yes, that's right"
+
+
+def test_after_yes_the_quote_is_a_custom_piece_in_22k_based_on_the_stock_piece(client):
+    v = at_the_pieces(client)
+    piece = next(o for o in options(v) if o["karat"] == 18)
+    v = say(client, v, f"{piece['name']} but make it 22K")
+    v = say(client, v, "Yes, that's right")
+    assert v["waiting"] == "jeweller", (v["pending_fields"], outs(v)[-2:])
+    q = pending(client)
+    assert len(q) == 1
+    d = client.get(f"/api/jeweller/quotes/{q[0]['quote_id']}", headers=JW).json()
+    assert d["quote"]["karat"] == 22 and d["quote"]["kind"] == "range" and d["quote"]["sku"] is None  # custom, not the stock price
+    assert any(a.startswith("A custom piece made like stock piece") for a in d["quote"]["assumptions"])
+    based = next(r for r in d["spec_rows"] if r["field"] == "based_on")
+    assert based["value"].startswith(piece["sku"])
+    by = {c["field"]: c for c in d["fit"]["checks"]}
+    assert by["karat"]["got"] == "22K"
+
+
+def test_other_changes_work_too_colour_and_stone_size(client):
+    v = at_the_pieces(client)
+    piece = options(v)[0]
+    v = say(client, v, f"{piece['name']} please, but in white gold with a 1 carat stone")
+    last = outs(v)[-1]
+    assert last.startswith("Before I prepare your quote") and "white gold" in last and "1 carat" in last, last
+
+
+def test_a_plain_pick_is_unchanged_the_exact_stock_piece_with_no_read_back(client):
+    v = at_the_pieces(client)
+    piece = options(v)[0]
+    v = say(client, v, piece["name"])
+    assert v["waiting"] == "jeweller"
+    q = pending(client)[0]
+    d = client.get(f"/api/jeweller/quotes/{q['quote_id']}", headers=JW).json()
+    assert d["quote"]["kind"] == "exact" and d["quote"]["sku"] == piece["sku"]
+
+
+def test_saying_the_karat_the_piece_already_has_is_not_a_change(client):
+    v = at_the_pieces(client)
+    piece = next(o for o in options(v) if o["karat"] == 18)
+    v = say(client, v, f"{piece['name']}, the 18k is fine")
+    assert v["waiting"] == "jeweller"
+    d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
+    assert d["quote"]["kind"] == "exact"
+
+
+def test_the_customer_can_still_change_their_mind_at_the_read_back(client):
+    v = at_the_pieces(client)
+    piece = next(o for o in options(v) if o["karat"] == 18)
+    v = say(client, v, f"{piece['name']} but make it 22K")
+    v = say(client, v, "no, make it 21K")
+    last = outs(v)[-1]
+    assert last.startswith("Before I prepare your quote") and "21K" in last and "22K" not in last, last
+
+
+# ---------------------------------------------------------------- the rest of the matrix: other ways of answering the stock question
+def test_a_pick_by_description_or_by_price(client):
+    v = at_the_pieces(client, "a yellow gold ring with an emerald 0.3 carat, 22K, size 7")
+    opts = options(v)
+    cheapest = min(opts, key=lambda o: float(o["price"]))
+    v2 = say(client, v, "the cheapest one")
+    assert v2["waiting"] == "jeweller"
+    d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
+    assert d["quote"]["sku"] == cheapest["sku"]
+
+
+def test_the_one_with_the_emerald_picks_the_only_piece_with_an_emerald(client):
+    v = at_the_pieces(client, "a yellow gold ring with an emerald 0.3 carat, 22K, size 7")
+    with_emerald = [o for o in options(v) if "emerald" in o["name"].lower()]
+    if len(with_emerald) != 1:
+        pytest.skip("the offered pieces do not single out one emerald piece")
+    v = say(client, v, "the one with the emerald please")
+    assert v["waiting"] == "jeweller"
+
+
+def test_a_question_at_the_pieces_is_explained_once_and_asked_again(client):
+    v = at_the_pieces(client)
+    v = say(client, v, "show me more options")
+    assert outs(v)[-1].startswith("These are the closest pieces we have in stock. Tap one") and v["pending_fields"] == ["stock_pick"]
+    assert v["waiting"] == "customer"
+    v = say(client, v, "show me more options")  # a second time it is taken as no pick: the custom path, not a loop
+    assert v["pending_fields"] != ["stock_pick"]
+
+
+def test_what_is_the_difference_at_the_stock_or_custom_question(client):
+    v = begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7")
+    assert v["pending_fields"] == ["stock_choice"]
+    v = say(client, v, "what is the difference?")
+    assert outs(v)[-1].startswith("A stock piece is ready-made and priced exactly") and v["pending_fields"] == ["stock_choice"]
+    assert [c["label"] for c in v["quick_replies"]] == ["Stock options", "Custom quote", "Both"]
+
+
+def test_add_a_diamond_is_a_note_for_the_jeweller_not_a_swap_of_the_stone(client):
+    v = at_the_pieces(client, "a yellow gold ring with an emerald 0.3 carat, 22K, size 7")
+    piece = options(v)[1]
+    v = say(client, v, f"{piece['name']} but can we add a diamond?")
+    last = outs(v)[-1]
+    assert last.startswith("Before I prepare your quote") and "emerald" in last and "note for the jeweller" in last, last
+
+
+# ---------------------------------------------------------------- engraving, price and time questions, the read-back after a stock pick
+def test_engraving_is_read_shown_and_flagged_as_not_priced(client):
+    from app.spec import rules as r
+    assert r.extract_engraving("custom please, with engraving of my name Sara") == "Sara"
+    assert r.extract_engraving('engrave "A + M" inside') == "A + M"
+    assert r.extract_engraving("I want an engraving") == "(text to be confirmed)"
+    assert r.extract_engraving("a plain ring") is None
+    v = begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7, with engraving of my name Sara")
+    v = say(client, v, "Custom quote")
+    assert 'engraving "Sara"' in outs(v)[-1], outs(v)[-1]
+    v = say(client, v, "yes")
+    d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
+    assert any(r["field"] == "engraving" and r["value"] == "Sara" for r in d["spec_rows"])
+    assert any("Engraving" in a and "not included" in a for a in d["quote"]["assumptions"])
+
+
+def test_a_question_about_the_price_or_the_time_at_the_read_back_is_answered_and_nothing_crashes(client):
+    for q in ("what will it cost?", "how long will it take?"):
+        v = say(client, begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7"), "Custom quote")
+        assert v["pending_fields"] == ["confirm"]
+        v = say(client, v, q)
+        assert any(b.startswith("The jeweller prices your piece once you have confirmed") for b in outs(v)), (q, outs(v)[-2:])
+        assert v["pending_fields"] == ["confirm"] and v["waiting"] == "customer" and not v["needs_person"]
+
+
+def test_the_read_back_survives_any_unrelated_reply_without_a_tool_error(client):
+    for text in ("hmm", "ok", "wait", "asdf", "😀", "what about gift wrapping"):
+        v = say(client, begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7"), "Custom quote")
+        v = say(client, v, text)
+        st = client.get(f"/api/jeweller/queue", headers=JW).json()
+        assert not any("tool_error" in str(a.get("escalation")) for a in st["needs_attention"]), (text, st["needs_attention"])
+        assert v["waiting"] in ("customer", "jeweller")
+
+
+def test_one_small_stone_is_asked_about_in_the_singular(client):
+    from app.messages import templates as T
+    assert "{count}" not in T.TEMPLATES["en"]["ask_side_stone_carat_one"]

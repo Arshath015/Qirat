@@ -296,6 +296,19 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             state.last_customer_text = None  # ...and does not respond to it: the wording model must not answer what we cannot
         save_state(ctx, case, state)
         return advance(ctx, case_id)
+    if state.stock_step == "pick_answer" and state.stock_options and not image_path:
+        sku = stock_choice.parse_pick(text, state.stock_options)
+        if sku and sku != "custom":
+            fixed, changed = customize_from_piece(ctx, state, sku, text)
+            if fixed is not None:  # "the 2nd one, but in 22K": not the stock piece as it is; a custom piece, confirmed before it is quoted
+                state.spec = fixed.refresh(ctx.settings.ask_below_confidence, ctx.settings.flag_below_confidence)
+                state.stock_choice, state.stock_step = "custom", "done"
+                stock_choice.force_custom(state)
+                state.details_confirmed, state.confirm_attempts, state.pending_fields, state.confirming = False, 0, [], []
+                audit(ctx, state, "customize_from_piece", "policy", f"picked {sku} with changes: " + ", ".join(changed), None,
+                      {"sku": sku, "changed": changed}, None, 0)
+                save_state(ctx, case, state)
+                return advance(ctx, case_id)
     if "confirm" in state.pending_fields and not image_path:  # the read-back before the quote
         res = confirm.read_reply(text)
         if res in (None, "change"):
@@ -328,6 +341,9 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         # otherwise the reply is read as usual below; the details are read back again afterwards
     if stock_choice.handle_reply(state, text, has_image=bool(image_path)):
         # an answer to the stock-or-custom question: nothing else in it to read
+        if state.stock_reask_for:  # not an answer but a question about it: explained once, then asked again
+            post_fixed(ctx, state, "help_choice_explain" if state.stock_reask_for == "answer" else "help_pick_again")
+            state.stock_reask_for = None
         state.suggestion = None
         save_state(ctx, case, state)
         return advance(ctx, case_id)
@@ -336,7 +352,7 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     sug = state.suggestion
     sug_words = f"a centre stone of about {sug['carat']} carat" if sug else None
     base = {"text": text, "language": state.language, "existing_spec": state.spec, "image_path": image_path,
-            "asked": list(state.pending_fields), "suggestion": sug_words}
+            "asked": [f for f in state.pending_fields if f not in ("confirm", "confirm_change")], "suggestion": sug_words}
     out = None
     spec_before = _fingerprint(state.spec)
     confirmed = [f for f in state.confirming if f in state.pending_fields]
@@ -410,6 +426,49 @@ def _fingerprint(spec) -> str | None:
     return spec.model_dump_json(exclude={"version"}) if spec is not None else None
 
 
+def customize_from_piece(ctx: ToolContext, state: CaseState, sku: str, text: str):
+    """The customer picked a stock piece AND asked for a change ("the 2nd one, but make it 22K"). The piece's own details become the
+    starting spec, the change is applied on top, and the result is a custom piece (read back to them before it is quoted).
+    Returns (spec, changed fields), or (None, []) when the words ask for no change (a plain pick)."""
+    from app.pricing.repo import load_price_book
+    from app.pricing.types import RowType
+    from app.spec.schema import Attr, Source, StoneSpec
+    rows = load_price_book(ctx.session)
+    piece = next((r for r in rows if r.row_type is RowType.STOCK_PIECE and r.sku == sku), None)
+    if piece is None or state.spec is None:
+        return None, []
+    rates = {r.id: r for r in rows if r.row_type is RowType.STONE_RATE}
+    base = state.spec.model_copy(deep=True)
+
+    def put(attr, value):
+        attr.value, attr.confidence, attr.source, attr.hedged = value, 1.0, Source.CUSTOMER_ANSWER, False
+    put(base.piece_type, piece.piece_type)
+    put(base.metal, "gold")
+    put(base.karat, piece.karat)
+    put(base.colour, piece.colour)
+    stones = []
+    refs = sorted(piece.stones, key=lambda s: (s.carat_each or 0) * s.count, reverse=True)
+    for i, ref in enumerate(refs):
+        rate = rates.get(ref.stone_rate_id)
+        if rate is None:
+            continue
+        st = StoneSpec(type=rate.stone_type or "unknown", count=ref.count if i else 1, carat_each=ref.carat_each,
+                       quality=rate.stone_quality, role="center" if i == 0 else "side")
+        st.stamp(1.0, Source.CUSTOMER_ANSWER.value)
+        stones.append(st)
+    base.stones.value, base.stones.confidence, base.stones.source = stones or None, 1.0, Source.CUSTOMER_ANSWER
+    base.karat_options, base.karat_candidates = [], []
+    # the piece's own name ("Rose gold solitaire ring") must not be read as a request for rose gold
+    words = text
+    for nm in {piece.name_en, piece.name_ar} - {None}:
+        words = re.sub(re.escape(nm), " ", words, flags=re.I)
+    fixed, changed = apply_corrections(base, words)
+    if not changed:
+        return None, []
+    fixed.based_on_sku, fixed.based_on_name = sku, piece.name_en
+    return fixed, changed
+
+
 def say_what_the_photo_shows(ctx: ToolContext, state: CaseState) -> None:
     """The first reply to a photo says what the analysis saw, so the customer knows it was looked at (the metal colour is said inside
     the next question when it is the colour being confirmed, so it is not said twice)."""
@@ -439,6 +498,9 @@ def guard_message(ctx: ToolContext, state: CaseState, kind: str | None) -> None:
         post_fixed(ctx, state, "help_unsupported")
         state.help_chips = True
         state.last_customer_text = None  # the next question must not respond to what was asked
+    elif kind == "info":
+        post_fixed(ctx, state, "help_info")
+        state.last_customer_text = None
 
 
 def _reask(state: CaseState) -> None:

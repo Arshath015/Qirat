@@ -191,6 +191,8 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
         if field == "side_stone_type":
             return ("ask_side_stone_type", {"count": n}) if counted else ("ask_side_stone_type_generic", {})
         if counted and known:
+            if n == 1:
+                return "ask_side_stone_carat_one", {"stone": _STONE_WORDS[lang].get(s.type, "") or ("stone" if lang == "en" else "الحجر")}
             return "ask_side_stone_carat", {"count": n, "stone": _STONE_WORDS[lang].get(s.type, "")}
         return "ask_side_stone_carat_generic", {}
     if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
@@ -468,6 +470,15 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
     qid = next_id(ctx.session, QuoteRow, "Q", now)
     # (a stock piece's own stones are all priced; the "stones seen in your photo are not included" note is for custom estimates)
     flags = [*inp.spec.flags, *(apply_spec_notes(quote, inp.spec, notes) if inp.sku is None else notes)]
+    if inp.spec.engraving.present:
+        engr = f'Engraving ("{inp.spec.engraving.value}") is not included in this price; the jeweller confirms its cost.'
+        if engr not in quote.assumptions:
+            quote.assumptions.append(engr)
+    if inp.spec.based_on_sku and inp.sku is None:
+        based = (f"A custom piece made like stock piece {inp.spec.based_on_sku} ({inp.spec.based_on_name}), with the changes the customer "
+                 "asked for. Its price is an estimate for the custom piece, not the stock piece's price.")
+        if based not in quote.assumptions:
+            quote.assumptions.append(based)
     if inp.spec.size_deferred and inp.sku is None:
         quote_note = ("Size not confirmed yet: this estimate assumes a medium size. The jeweller confirms your size before the "
                       "piece is made, and the price can change slightly with it.")

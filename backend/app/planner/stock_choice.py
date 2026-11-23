@@ -46,11 +46,26 @@ def offerable(out, settings) -> list[dict]:
     return options
 
 
+def _describe_options(ctx, state) -> None:
+    """What each offered piece is (karat, colour, stones), so a customer can pick it by description: 'the one with the emerald', 'the 22K'."""
+    from app.pricing.repo import load_price_book
+    from app.pricing.types import RowType
+    rows = load_price_book(ctx.session)
+    rates = {r.id: r for r in rows if r.row_type is RowType.STONE_RATE}
+    by_sku = {r.sku: r for r in rows if r.row_type is RowType.STOCK_PIECE}
+    for o in state.stock_options:
+        p = by_sku.get(o["sku"])
+        if p is not None:
+            o["karat"], o["colour"] = p.karat, p.colour
+            o["stones"] = sorted({(rates[s.stone_rate_id].stone_type or "") for s in p.stones if s.stone_rate_id in rates} - {""})
+
+
 def on_match(ctx, state, out) -> None:
     """Right after match_inventory: decide whether there is a choice to put to the customer."""
     if not ctx.settings.stock_choice_enabled or state.stock_step is not None or state.quote_id:
         return
     state.stock_options = offerable(out, ctx.settings)
+    _describe_options(ctx, state)
     if state.stock_options and state.defer_to_stock:
         state.stock_choice, state.stock_step = "stock", "show"  # they already said they want to see the pieces: do not ask again
     elif state.stock_options:
@@ -208,6 +223,22 @@ def parse_pick(text: str, options: list[dict]) -> str | None:
     named = [(len(n), o["sku"]) for o in options for n in _names(o) if n and n in t]
     if named:
         return max(named)[1]
+    priced = [(float(o["total"]), o["sku"]) for o in options if o.get("total") not in (None, "")]
+    if priced and re.search(r"\b(?:cheapest|cheaper one|lowest|least expensive|most affordable)\b", t):
+        return min(priced)[1]
+    if priced and re.search(r"\b(?:most expensive|priciest|highest price|dearest)\b", t):
+        return max(priced)[1]
+    # a description: 'the one with the emerald', 'the 22k one', 'the white gold one'; it must single out exactly one piece
+    wanted = {"karat": {int(m) for m in re.findall(r"(\d{1,2})\s*k\b", t)},
+              "colour": {c for c in ("yellow", "white", "rose") if re.search(rf"\b{c}\b", t)},
+              "stone": {s for s in ("diamond", "ruby", "sapphire", "emerald", "pearl") if s in t}}
+    if any(wanted.values()):
+        def score(o):
+            return ((o.get("karat") in wanted["karat"]) + (o.get("colour") in wanted["colour"])
+                    + len(wanted["stone"] & set(o.get("stones") or [])))
+        scores = sorted(((score(o), o["sku"]) for o in options), reverse=True)
+        if scores and scores[0][0] > 0 and (len(scores) == 1 or scores[0][0] > scores[1][0]):
+            return scores[0][1]
     m = re.search(r"sku[- ]?(\d+)", t)
     if m:
         hit = next((o["sku"] for o in options if o["sku"].lower().endswith(m.group(1))), None)
@@ -230,6 +261,13 @@ def _name_in(o: dict, t: str) -> bool:
     return any(n and n in t for n in _names(o))
 
 
+_QUESTION = re.compile(r"\?|^(?:what|which|how|why|can you explain|explain)\b|\b(?:difference|more options|other options|anything else|something else|what else)\b")
+
+
+def looks_like_a_question(text: str) -> bool:
+    return bool(_QUESTION.search(rules.prepare(text or "").strip()))
+
+
 def handle_reply(state, text: str, *, has_image: bool = False) -> bool:
     """Read a reply while the customer is being asked. True = it was an answer to the choice (nothing else to read in it).
     False = it was not, so the plain single-quote path carries on exactly as before (and the text is read as usual)."""
@@ -243,6 +281,12 @@ def handle_reply(state, text: str, *, has_image: bool = False) -> bool:
         answer = parse_choice(text)
     else:
         answer = parse_pick(text, state.stock_options)
+    if answer is None and not has_image and state.stock_reasks < 1 and looks_like_a_question(text):
+        # "what is the difference?", "show me more options": explain once and ask again, instead of quietly taking the custom path
+        state.stock_reasks += 1
+        state.stock_reask_for = step
+        state.pending_fields = ["stock_pick" if step == "pick_answer" else "stock_choice"]
+        return True
     if answer is None:  # not engaged: the default path
         state.stock_choice, state.stock_step, state.defer_to_stock = "skipped", "done", False
         return False

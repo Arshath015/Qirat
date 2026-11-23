@@ -156,6 +156,12 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
                 rows.append({"field": "size", "label": "Size", "value": "to be decided later (the jeweller confirms it)", "confidence": 1.0,
                              "source": "customer", "flagged": True})
             continue
+        if name == "budget_aed" and spec.style_notes.present and spec.style_notes.source and spec.style_notes.source.value == "customer_modification":
+            rows.append({"field": "customer_note", "label": "Extra request (for you)", "value": spec.style_notes.value, "confidence": 1.0,
+                         "source": "customer", "flagged": True})
+        if name == "budget_aed" and spec.based_on_sku:  # (the 'based on' row sits just before the budget)
+            rows.append({"field": "based_on", "label": "Based on stock piece", "value": f"{spec.based_on_sku} · {spec.based_on_name}",
+                         "confidence": 1.0, "source": "customer", "flagged": False})
         rows.append({"field": name, "label": SPEC_LABELS.get(name, name.replace("_", " ")), "value": show(name, a), "confidence": a.confidence,
                      "source": a.source.value if a.source else None,
                      "flagged": (a.value is None and name in ("piece_type", "karat", "colour", "size"))
