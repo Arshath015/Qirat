@@ -263,3 +263,20 @@ def test_a_summary_reads_naturally_with_commas():
     from app.tools.stock import _summary
     assert _summary(sp, "en") == ("a 22K yellow gold ring with a 0.3 carat emerald, plus 10 side diamonds of 0.05 carat each, "
                                    "made like our Yellow gold emerald solitaire ring, size to be decided later")
+
+
+def test_yes_show_me_please_shows_the_stock_and_never_jumps_to_a_custom_read_back(client):
+    v = begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7")
+    assert v["pending_fields"] == ["stock_choice"]
+    v = say(client, v, "yes, show me please")
+    assert v["pending_fields"] == ["stock_pick"] and any(m["kind"] == "stock_options" for m in v["messages"]), outs(v)[-2:]
+    assert not any(b.startswith(("Before I prepare", "Here is what I have")) for b in outs(v))
+
+
+def test_a_bare_yes_to_stock_or_custom_is_asked_again_not_guessed(client):
+    v = begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7")
+    v = say(client, v, "yes")
+    assert v["pending_fields"] == ["stock_choice"] and outs(v)[-1].startswith("A stock piece is ready-made")
+    assert [c["label"] for c in v["quick_replies"]] == ["Stock options", "Custom quote", "Both"]
+    v = say(client, v, "ok")  # still not an answer after one explanation: the plain path, not a loop
+    assert v["pending_fields"] != ["stock_choice"]

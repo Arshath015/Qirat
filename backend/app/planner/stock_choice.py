@@ -189,6 +189,8 @@ def parse_choice(text: str) -> str | None:
     """'stock', 'custom' or 'both' from a reply to the three-way question (a chip or free words); None = not an answer."""
     t = rules.prepare(text)
     stock, custom, both = bool(_STOCK.search(t)), bool(_CUSTOM.search(t)), bool(_BOTH.search(t))
+    if not custom and re.search(r"\b(?:show|see|view|look|browse|display)\b|let me see|what you have|وريني|اعرض|ورني", t):
+        stock = True  # "yes, show me please": they want to see the pieces
     if both or (stock and custom):
         return "both"
     if custom:
@@ -264,6 +266,11 @@ def _name_in(o: dict, t: str) -> bool:
 _QUESTION = re.compile(r"\?|^(?:what|which|how|why|can you explain|explain)\b|\b(?:difference|more options|other options|anything else|something else|what else)\b")
 
 
+def is_bare_ack(text: str) -> bool:
+    """'yes', 'ok', 'sure please': agreement with an either-or question, which says nothing about WHICH one."""
+    return rules.prepare(text or "").strip(" .!,؟?،") in ("yes", "yeah", "yep", "ok", "okay", "sure", "please", "yes please", "sure please", "fine", "نعم", "تمام", "حسنا")
+
+
 def looks_like_a_question(text: str) -> bool:
     return bool(_QUESTION.search(rules.prepare(text or "").strip()))
 
@@ -281,7 +288,7 @@ def handle_reply(state, text: str, *, has_image: bool = False) -> bool:
         answer = parse_choice(text)
     else:
         answer = parse_pick(text, state.stock_options)
-    if answer is None and not has_image and state.stock_reasks < 1 and looks_like_a_question(text):
+    if answer is None and not has_image and state.stock_reasks < 1 and (looks_like_a_question(text) or (step == "answer" and is_bare_ack(text))):
         # "what is the difference?", "show me more options": explain once and ask again, instead of quietly taking the custom path
         state.stock_reasks += 1
         state.stock_reask_for = step
