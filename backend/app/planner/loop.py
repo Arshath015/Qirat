@@ -83,6 +83,14 @@ def post(ctx: ToolContext, state: CaseState, template: str, kind: str = "status"
                            body=composed.text, sent_at=ctx.now()))
 
 
+def post_fixed(ctx: ToolContext, state: CaseState, template: str, kind: str = "help", **slots) -> None:
+    """A message about what the assistant can NOT do, sent word for word from the template: never through the wording model, which once
+    answered 'do you deliver to Abu Dhabi?' with 'We do deliver to Abu Dhabi' (a promise nobody made)."""
+    lang = state.language if state.language in T.TEMPLATES else "en"
+    ctx.session.add(Outbox(case_id=state.case_id, channel="chat", kind=kind, language=state.language, body=T.render(template, lang, **slots),
+                           sent_at=ctx.now()))
+
+
 def acknowledge_photo(ctx: ToolContext, state: CaseState) -> None:
     """Tell the customer what was read from their photo, so they can correct it."""
     ph = state.spec.photo if state.spec else None
@@ -207,7 +215,7 @@ def advance(ctx: ToolContext, case_id: str) -> CaseState:
             continue
         if legal == [WAIT_JEWELLER] and policy.exhausted_required(state, ask_below):
             state.escalation = "customer_did_not_answer:" + ",".join(policy.exhausted_required(state, ask_below))
-            post(ctx, state, "help_handover", kind="help")  # the customer is told what happens next, not left to think a quote exists
+            post_fixed(ctx, state, "help_handover")  # the customer is told what happens next, not left to think a quote exists
             continue
         choice, by, reason = choose(ctx, state, legal)
         if choice in (WAIT_CUSTOMER, WAIT_JEWELLER):
@@ -273,6 +281,11 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         state.language = "ar"
     state.last_customer_text = text
     state.help_chips = False
+    if state.escalation and str(state.escalation).startswith("customer_") and not state.quote_id and text.strip():
+        post_fixed(ctx, state, "handover_wait")  # already with the jeweller: say so instead of staying silent
+        state.help_chips = False
+        save_state(ctx, case, state)
+        return advance(ctx, case_id)
     kind = None if image_path else guard.classify(text)
     if kind:  # they asked for something we do not do, or for a person: say so briefly and give them choices
         guard_message(ctx, state, kind)
@@ -280,6 +293,7 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             state.confirming, state.pending_fields = [], []
         elif state.pending_fields and state.stock_step not in ("answer", "pick_answer"):
             _reask(state)  # the open question is asked again after the message (it is not counted against the customer)
+            state.last_customer_text = None  # ...and does not respond to it: the wording model must not answer what we cannot
         save_state(ctx, case, state)
         return advance(ctx, case_id)
     if "confirm" in state.pending_fields and not image_path:  # the read-back before the quote
@@ -379,10 +393,10 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
                                                 or state.spec.carat_candidates))):  # "6 or 7" was understood
         state.unclear_streak += 1  # the message could not be read as an answer to what was asked
         if state.unclear_streak >= guard.UNCLEAR_LIMIT:
-            post(ctx, state, "help_stuck", kind="help")
+            post_fixed(ctx, state, "help_stuck")
             state.escalation = "customer_did_not_answer:" + ",".join(required)  # the same hand-over as asking twice with no usable answer
         else:
-            post(ctx, state, "help_unclear", kind="help")
+            post_fixed(ctx, state, "help_unclear")
             state.help_chips = True
             for f in required:  # asked again below, without counting this reply as an attempt
                 state.ask_attempts[f] = max(0, state.ask_attempts.get(f, 0) - 1)
@@ -419,11 +433,12 @@ def say_what_the_photo_shows(ctx: ToolContext, state: CaseState) -> None:
 def guard_message(ctx: ToolContext, state: CaseState, kind: str | None) -> None:
     """One short line for an out-of-scope request or a request for a person; the choices appear with it."""
     if kind == "human":
-        post(ctx, state, "help_human", kind="help")
+        post_fixed(ctx, state, "help_human")
         state.escalation = "customer_asked_for_jeweller"
     elif kind == "unsupported":
-        post(ctx, state, "help_unsupported", kind="help")
+        post_fixed(ctx, state, "help_unsupported")
         state.help_chips = True
+        state.last_customer_text = None  # the next question must not respond to what was asked
 
 
 def _reask(state: CaseState) -> None:

@@ -89,7 +89,8 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
     chips = quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", []),
                           ((st.get("spec") or {}).get("size_candidates") or []), st.get("stock_options") or [],
-                          ((st.get("spec") or {}).get("karat_candidates") or []), ((st.get("spec") or {}).get("carat_candidates") or []))
+                          ((st.get("spec") or {}).get("karat_candidates") or []), ((st.get("spec") or {}).get("carat_candidates") or []),
+                          has_budget=bool((((st.get("spec") or {}).get("budget_aed")) or {}).get("value") is not None))
     if st.get("help_chips") and not st.get("finished"):  # after an out-of-scope or unreadable message: the way back, as taps
         offer_stock = bool(ctx.settings.stock_choice_enabled and st.get("stock_step") is None and not st.get("quote_id"))
         chips = chips[:12] + help_chips(case.language, stock=offer_stock)

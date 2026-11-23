@@ -26,10 +26,16 @@ _CHANGE = re.compile(r"\bchange\b|\bwrong\b|\bincorrect\b|not (?:quite |really )
 _CHANGE_ONLY = re.compile(r"^(?:i (?:want|would like|need) to |let me |can i |i'd like to )?change (?:something|anything|some things|a (?:thing|detail)|it)\b|^أريد تغيير شيء|^تغيير شيء")
 
 
+_NO_BUDGET = re.compile(r"\bno (?:fixed |set |specific |particular )?budget\b|\b(?:don'?t|do not) (?:have|need) a (?:fixed |set |specific )?budget\b|\bwithout a budget\b|"
+                        r"لا توجد ميزانية|ليس لدي ميزانية|بدون ميزانية")
+
+
 def read_reply(text: str) -> str | None:
     t = rules.prepare(text or "").strip(" .!,؟?،")
     if not t:
         return None
+    if _NO_BUDGET.search(t) and not _CHANGE_ONLY.search(t):
+        return "yes"  # "no budget" is about the budget, not a "no" to the details
     if _FLEX.search(t) and not _FIXED.search(t):
         return "flexible"
     if _FIXED.search(t) and not _FLEX.search(t):

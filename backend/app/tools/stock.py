@@ -192,8 +192,12 @@ def _summary(spec: Spec, lang: str) -> str:
         karat = (f"{n(spec.karat.value)}K" if lang == "en" else n(spec.karat.value)) if spec.karat.present else None
     centre = spec.centre_stone()
     if lang == "en":
-        head = " ".join(x for x in (karat, f"{colour} gold" if colour else "gold", piece) if x)
-        first = (karat or colour or piece or "x").lower()
+        if spec.karat_options:
+            head = " ".join(x for x in (f"{colour} gold" if colour else "gold", piece, f"in {karat}") if x)
+        else:
+            head = " ".join(x for x in (karat, f"{colour} gold" if colour else "gold", piece) if x)
+        first = ("" if spec.karat_options else (karat or "")) or (colour or piece or "x")
+        first = first.lower()
         article = "an" if (first[:2] in ("18", "11", "8") or first[0] in "aeiou" or first[:2] == "8k") else "a"
         parts = [f"{article} {head}"]
         if centre is not None and centre.type not in ("", "unknown"):

@@ -50,7 +50,7 @@ SIZE_HELP = {
 
 def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None,
                   size_options: list | None = None, stock_options: list[dict] | None = None,
-                  karat_candidates: list | None = None, carat_candidates: list | None = None) -> list[dict]:
+                  karat_candidates: list | None = None, carat_candidates: list | None = None, has_budget: bool = True) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
@@ -63,7 +63,8 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
         elif field == "stock_choice":  # a three-way choice, not free text
             out += [{"field": field, "label": label, "value": value} for label, value in STOCK_CHOICE[lang]]
         elif field == "confirm":  # the read-back before the quote
-            out += [{"field": field, "label": label, "value": value} for label, value in CONFIRM[lang]]
+            out += [{"field": field, "label": label, "value": value} for i, (label, value) in enumerate(CONFIRM[lang])
+                    if has_budget or i in (0, 3)]  # no budget was given: nothing to call fixed or flexible
         elif field == "stock_pick":
             name = "name_ar" if lang == "ar" else "name_en"
             out += [{"field": field, "label": o.get(name) or o["sku"], "value": o.get(name) or o["sku"]} for o in stock_options or []]
