@@ -15,7 +15,7 @@ function ago(ts: string): string {
 }
 
 const flagTone = (f: string) => (f.startsWith("over_budget") || f.startsWith("unsupported") || f.startsWith("implausible") ? "bad" : "warn");
-const flagLabel = (f: string) => f.replace(/[:_]/g, " ");
+const flagLabel = (f: string) => (f === "size_unconfirmed" ? "size to confirm" : f.replace(/[:_]/g, " "));
 
 export default function Queue() {
   const [data, setData] = useState<Json | null>(null);

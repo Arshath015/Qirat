@@ -15,6 +15,7 @@ const ACK_TEXT: Record<string, string> = {
   "unconfirmed:karat": "The karat is unconfirmed: the customer hedged it (\"probably\") and never confirmed it.",
   "low_confidence:karat": "The karat is low confidence: it was never clearly stated or confirmed.",
   "unconfirmed:size": "The size is unconfirmed: the customer hedged it and never confirmed it.",
+  size_unconfirmed: "The customer does not know their ring or bangle size yet. The estimate assumes a medium size: confirm the size with them before the piece is made.",
   "unconfirmed:stones": "The stone details are unconfirmed: the customer hedged them and never confirmed them.",
   "unconfirmed:piece_type": "The piece type is unconfirmed.",
 };

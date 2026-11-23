@@ -245,7 +245,7 @@ def test_quick_replies_for_each_kind_of_question():
     assert {q["label"] for q in quick_replies(["colour"], None, "en")} == {"Yellow gold", "White gold", "Rose gold"}
     stone = quick_replies(["stone_carat"], {"carat": "0.30"}, "en")
     assert stone[0]["value"] == "yes" and "0.25 ct" in [q["label"] for q in stone]
-    assert quick_replies(["size"], None, "en") == []  # free text
+    assert [c["label"] for c in quick_replies(["size"], None, "en")] == ["Help me find my size", "I'll decide later"]  # a size can be found, or left for the shop
     assert quick_replies(["karat"], None, "ar")[0]["value"] == "عيار 24"
 
 

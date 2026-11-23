@@ -11,7 +11,10 @@ from decimal import Decimal
 
 from app.numcheck.check import normalise
 
+from . import sizing
 from .schema import KARATS, SizeSpec, StoneSpec
+
+BANGLE_MIN, BANGLE_MAX = Decimal('1.8'), Decimal('3.6')  # inches of inside diameter
 
 _AR_FOLD = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي", "ً": "", "ٌ": "", "ٍ": "",
                           "َ": "", "ُ": "", "ِ": "", "ّ": "", "ْ": ""})
@@ -158,11 +161,34 @@ def extract_size_alternatives(t: str) -> list[Decimal]:
     return out if len(out) >= 2 else []
 
 
+_SIZE_LATER = re.compile(
+    r"don'?t know|do not know|dont know|not sure|no idea|unsure|haven'?t measured|never measured|later|try (?:it |them )?on|"
+    r"in (?:the )?(?:store|shop)|visit (?:the )?(?:store|shop)|come (?:in|to the (?:store|shop))|decide (?:it )?(?:then|after)|"
+    r"لا اعرف|ما اعرف|مش عارف|مو متاكد|لست متاكد|لاحقا|بعدين|في المحل|اجرب|اقيس")
+
+
+def wants_size_later(t: str) -> bool:
+    """'I don't know my size', 'I'll try it on in the shop', 'see the size later': the size is left for the jeweller."""
+    return bool(_SIZE_LATER.search(t))
+
+
 def extract_size(t: str, piece: str | None) -> SizeSpec | None:
     # allow hedge words between the cue and the number ("my size is maybe 7"); two candidates ("6 or 7") are not an answer
     m = re.search(r"(?:\bsize\b|مقاس|قياس)[^\d.]{0,30}?(\d+(?:\.\d+)?)(\s*(?:or|/|او)\s*\d)?", t)
     if m and m.group(2):
         return None
+    mm = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm|ملم|مم)(?!\w)", t)  # a measurement taken at home: the diameter or the way round
+    if mm and piece in (None, "ring"):
+        us = sizing.ring_number_from_mm(Decimal(mm.group(1)))
+        return SizeSpec(kind="ring_size_ae", number=us) if us is not None else None  # "30 mm" is neither a diameter nor a way round
+    if mm and piece == "bangle":
+        inch = sizing.bangle_inches_from_mm(Decimal(mm.group(1)))
+        if inch is not None:
+            return SizeSpec(kind="bangle_in", number=inch)
+    if piece == "bangle":
+        bi = re.search(r"(\d(?:\.\d+)?)\s*(?:inch(?:es)?|in\b|\")", t) or (m if m and Decimal(m.group(1)) <= Decimal("3.6") else None)
+        if bi and BANGLE_MIN <= Decimal(bi.group(1)) <= BANGLE_MAX:
+            return SizeSpec(kind="bangle_in", number=Decimal(bi.group(1)))
     if m and piece in (None, "ring"):
         return SizeSpec(kind="ring_size_ae", number=Decimal(m.group(1)))
     m = re.search(r"(\d+(?:\.\d+)?)\s*(?:cm|سم)\b", t)
@@ -277,8 +303,11 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
         if s:
             return s
         if bare and not strict and unit in (None, "cm", "سم"):
+            n = Decimal(bare.group(1))
+            if piece_type == "bangle" and BANGLE_MIN <= n <= BANGLE_MAX and unit is None:
+                return SizeSpec(kind="bangle_in", number=n)  # "2.6": bangles are sized in inches
             kind = "ring_size_ae" if piece_type in (None, "ring") else "length_cm"
-            return SizeSpec(kind=kind, number=Decimal(bare.group(1)))
+            return SizeSpec(kind=kind, number=n)
         return None
     if field == "colour":
         return _earliest(t, COLOUR_KEYWORDS)

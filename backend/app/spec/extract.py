@@ -291,6 +291,16 @@ def _note_size_candidates(spec: Spec, text: str, asked: list[str]) -> None:
             spec.size_candidates = alts
 
 
+def _note_size_deferred(spec: Spec, text: str, asked: list[str]) -> None:
+    """'I don't know my size' / 'I will try it on in the shop': a ring or bangle size can wait for the jeweller. Only when the size is
+    what is being asked about (or named in the message), so 'I am not sure about the karat' never defers the size."""
+    if not spec.is_missing("size") or spec.piece_type.value not in ("ring", "bangle") or spec.size_candidates:
+        return
+    t = rules.prepare(text)
+    if ("size" in asked or re.search(r"\bsize\b|مقاس|قياس", t)) and rules.wants_size_later(t):
+        spec.size_deferred = True
+
+
 def _note_karat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
     if not spec.is_missing("karat"):
         return
@@ -568,4 +578,5 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     record_stone_count_change(merged, text)
     _note_size_candidates(merged, text, asked or [])
     _note_karat_candidates(merged, text, asked or [])
+    _note_size_deferred(merged, text, asked or [])
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)

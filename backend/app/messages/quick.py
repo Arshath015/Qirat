@@ -29,6 +29,13 @@ STOCK_CHOICE = {  # the three answers to "stock options, a custom quote, or both
 NONE_OF_THESE = {"en": ("None of these", "None of these, a custom quote"), "ar": ("لا شيء منها", "لا شيء منها، عرض مخصص")}
 
 
+SIZE_FINDER = "__size_help__"  # the chat opens its size finder instead of sending this text
+SIZE_HELP = {
+    "en": [("Help me find my size", SIZE_FINDER), ("I'll decide later", "I don't know my size, I will decide later")],
+    "ar": [("ساعدني في معرفة مقاسي", SIZE_FINDER), ("سأحدده لاحقاً", "لا أعرف مقاسي، سأحدده لاحقاً")],
+}
+
+
 def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None,
                   size_options: list | None = None, stock_options: list[dict] | None = None,
                   karat_candidates: list | None = None) -> list[dict]:
@@ -45,6 +52,9 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
             name = "name_ar" if lang == "ar" else "name_en"
             out += [{"field": field, "label": o.get(name) or o["sku"], "value": o.get(name) or o["sku"]} for o in stock_options or []]
             out.append({"field": field, "label": NONE_OF_THESE[lang][0], "value": NONE_OF_THESE[lang][1]})
+        elif field == "size" and not size_options:  # not sure of a ring/bangle size: a guided finder, or leave it for the shop
+            helpers = SIZE_HELP[lang]
+            out += [{"field": field, "label": helpers[0][0], "value": helpers[0][1]}, {"field": field, "label": helpers[1][0], "value": helpers[1][1]}]
         elif field == "size" and size_options:  # undecided between two sizes: one tap for each
             out += [{"field": field, "label": format_number(Decimal(str(c)), lang), "value": str(c)} for c in size_options]
         elif field == "karat":  # undecided between two karats: one tap for each of those, not the whole list

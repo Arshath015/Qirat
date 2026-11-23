@@ -52,6 +52,9 @@ export const customerApi = {
     return request(`/api/cases/${caseId}/reply`, { method: "POST", body: form }, { "X-Case-Token": token });
   },
   get(caseId: string, token: string) { return request(`/api/cases/${caseId}`, {}, { "X-Case-Token": token }); },
+  sizing(piece: "ring" | "bangle", params: Record<string, number>) {
+    return request(`/api/sizing/${piece}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`);
+  },
   accept(caseId: string, token: string, quoteId?: string) {
     return request(`/api/cases/${caseId}/accept${quoteId ? `?quote_id=${encodeURIComponent(quoteId)}` : ""}`, { method: "POST" }, { "X-Case-Token": token });
   },

@@ -14,7 +14,7 @@ from app.db.base import Base, make_engine, make_session_factory
 from app.llm.factory import get_llm
 from app.tools.core import utcnow
 
-from . import catalog, customer, jeweller, stock
+from . import catalog, customer, jeweller, sizing, stock
 
 
 async def _maintenance_loop(app: FastAPI, interval: int) -> None:
@@ -63,6 +63,7 @@ def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, ll
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(customer.router, prefix="/api")
     app.include_router(catalog.router, prefix="/api")
+    app.include_router(sizing.router, prefix="/api")
     app.include_router(jeweller.router, prefix="/api/jeweller")
     app.include_router(stock.router, prefix="/api/jeweller")
 

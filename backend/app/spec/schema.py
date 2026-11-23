@@ -20,6 +20,8 @@ CARAT_PLAUSIBLE_MAX = 15  # a single stone above this is almost certainly a typo
 STONE_COUNT_PLAUSIBLE_MAX = 200
 RING_SIZE_RANGE = (3, 70)  # US 3-16, UK, EU 44-70 all appear in the UAE
 LENGTH_CM_RANGE = (8, 120)
+BANGLE_IN_RANGE = (1.8, 3.6)
+SIZED_PIECES = ("ring", "bangle")  # the only pieces where a size has to be right; a necklace, bracelet, pendant or earrings can be loose
 
 CONF_STATED = 0.9  # literally in the customer's words
 CONF_ANSWER = 1.0  # the customer answered a direct question
@@ -110,7 +112,7 @@ class StoneSpec(BaseModel):
 
 
 class SizeSpec(BaseModel):
-    kind: str  # ring_size_ae | length_cm | diameter_mm
+    kind: str  # ring_size_ae (US numbers) | bangle_in (inside diameter, inches) | length_cm | diameter_mm
     number: Decimal
 
 
@@ -139,6 +141,9 @@ class Spec(BaseModel):
     # the customer said "6 or 7": neither is chosen for them. Kept so the next question can offer exactly those two.
     size_candidates: list[Decimal] = Field(default_factory=list)
     karat_candidates: list[int] = Field(default_factory=list)  # likewise "18 or 21" for the karat
+    # the customer does not know their ring or bangle size ("I'll try it on in the shop"): not asked again; the quote says the size
+    # is still to be confirmed and the jeweller settles it before the piece is made
+    size_deferred: bool = False
     reference_images: list[str] = Field(default_factory=list)
     photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
@@ -200,13 +205,17 @@ class Spec(BaseModel):
         self.sync_stones()
         if self.size.present:
             self.size_candidates = []
+            self.size_deferred = False
         if self.karat.present:
             self.karat_candidates = []
         flags: list[str] = []
         for name in ("piece_type", "karat", "colour", "stones", "size"):
             a: Attr = getattr(self, name)
             if not a.present:
-                if name == "size" and self.piece_type.value not in ("ring", "bracelet", "bangle", "necklace"):
+                if name == "size" and self.piece_type.value not in SIZED_PIECES:
+                    continue
+                if name == "size" and self.size_deferred:
+                    flags.append("size_unconfirmed")
                     continue
                 if name == "stones":
                     continue  # no stones is a valid answer; absence is not a gap
@@ -251,7 +260,7 @@ class Spec(BaseModel):
                 out.append("implausible:stone_count")
         if self.size.present:
             n, kind = self.size.value.number, self.size.value.kind
-            lo, hi = RING_SIZE_RANGE if kind == "ring_size_ae" else LENGTH_CM_RANGE
+            lo, hi = (RING_SIZE_RANGE if kind == "ring_size_ae" else BANGLE_IN_RANGE if kind == "bangle_in" else LENGTH_CM_RANGE)
             if not (lo <= n <= hi):
                 out.append("implausible:size")
         if self.metal.present and self.metal.value != "gold":
@@ -278,7 +287,7 @@ class Spec(BaseModel):
             a: Attr = getattr(self, name)
             if name in ("karat", "colour") and self.metal.present and self.metal.value != "gold":
                 continue  # karat and gold colour do not apply to platinum or silver
-            if name == "size" and self.piece_type.value not in ("ring", "bracelet", "bangle", "necklace"):
+            if name == "size" and (self.piece_type.value not in SIZED_PIECES or self.size_deferred):
                 continue
             floor = max(ask_below, KARAT_ASK_BELOW) if name == "karat" else ask_below
             if not a.present or a.confidence < floor:

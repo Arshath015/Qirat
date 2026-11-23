@@ -199,7 +199,8 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
         if spec.size_candidates:  # "6 or 7": offer exactly those, once, instead of repeating the same question
             sep = " or " if lang == "en" else " أو "
             return "ask_size_clarify", {"size_options": sep.join(T.format_number(c, lang) for c in spec.size_candidates)}
-        return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"), {}
+        return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else
+                "ask_size_bangle" if spec.piece_type.value == "bangle" else "ask_size_length"), {}
     if field == "karat":
         if spec.karat_candidates:  # "18 or 21": offer exactly those, instead of repeating the whole list
             sep = " or " if lang == "en" else " أو "
@@ -385,7 +386,9 @@ class PriceQuoteOut(BaseModel):
 
 def spec_to_request(spec: Spec, sku: str | None, confirmed_weight_g, making_override_aed) -> PriceRequest:
     size_class = "medium"
-    if spec.size.present and spec.size.value.kind == "length_cm":
+    if spec.size_deferred:
+        pass  # medium: the weight band the estimate is built on; the jeweller confirms the real size
+    elif spec.size.present and spec.size.value.kind == "length_cm":
         n = spec.size.value.number
         size_class = "small" if n <= 16 else "medium" if n <= 19 else "large"
     stones = []
@@ -461,6 +464,11 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
     version = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == inp.case_id).count() + 1
     qid = next_id(ctx.session, QuoteRow, "Q", now)
     flags = [*inp.spec.flags, *apply_spec_notes(quote, inp.spec, notes)]
+    if inp.spec.size_deferred and inp.sku is None:
+        quote_note = ("Size not confirmed yet: this estimate assumes a medium size. The jeweller confirms your size before the "
+                      "piece is made, and the price can change slightly with it.")
+        if quote_note not in quote.assumptions:
+            quote.assumptions.append(quote_note)
     budget = inp.spec.budget_aed.value if inp.spec.budget_aed.present else None
     if budget is not None:  # the customer's own number, compared in code; the jeweller decides what to do
         if quote.total_low > budget:

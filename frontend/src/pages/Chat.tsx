@@ -4,6 +4,7 @@ import { aed, ApiError, customerApi, Json, range } from "../api";
 import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
+import SizeFinder from "../components/SizeFinder";
 
 const KEY = "qirat.case";
 
@@ -99,6 +100,7 @@ export default function Chat() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [finder, setFinder] = useState(false);
   const [outgoing, setOutgoing] = useState<Json | null>(null);  // the message just sent, shown at once while the reply is on its way
   const [over, setOver] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -282,7 +284,7 @@ export default function Chat() {
               {quick.length > 0 && (
                 <div className="chips wa-chips" role="group" aria-label="Quick replies">
                   {quick.map((q, i) => (
-                    <button key={`${q.field}-${i}`} type="button" disabled={busy} className={`chip-btn${q.value === "yes" || q.value === "نعم" ? " primary" : ""}`} onClick={() => void send(q.value as string)}>{q.label}</button>
+                    <button key={`${q.field}-${i}`} type="button" disabled={busy} className={`chip-btn${q.value === "yes" || q.value === "نعم" ? " primary" : ""}`} onClick={() => (q.value === "__size_help__" ? setFinder(true) : void send(q.value as string))}>{q.label}</button>
                   ))}
                 </div>
               )}
@@ -316,6 +318,10 @@ export default function Chat() {
                 </div>
               </form>
             </>
+          )}
+          {finder && (
+            <SizeFinder piece={view?.piece_type === "bangle" ? "bangle" : "ring"} lang={uiLang} onClose={() => setFinder(false)}
+              onUse={(msg) => { setFinder(false); void send(msg); }} onLater={(msg) => { setFinder(false); void send(msg); }} />
           )}
         </div>
       </div>

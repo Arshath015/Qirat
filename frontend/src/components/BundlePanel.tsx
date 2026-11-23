@@ -9,7 +9,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
 };
 
 const ACK_TEXT: Record<string, string> = {
-  "unconfirmed:karat": "the karat is unconfirmed", "low_confidence:karat": "the karat is low confidence", "unconfirmed:size": "the size is unconfirmed",
+  "unconfirmed:karat": "the karat is unconfirmed", "low_confidence:karat": "the karat is low confidence", "unconfirmed:size": "the size is unconfirmed", size_unconfirmed: "size to be confirmed",
   "unconfirmed:stones": "the stone details are unconfirmed", "unconfirmed:piece_type": "the piece type is unconfirmed",
 };
 
