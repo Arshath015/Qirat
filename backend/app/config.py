@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     # Stock-or-custom choice: after stock matching, ask the customer whether they want stock options, a custom quote or both.
     # Turn it off to keep the plain single-quote path for every case.
     stock_choice_enabled: bool = True
+    # before a custom quote is prepared, read the details back and ask 'is that right, and is the budget fixed?' (planner/confirm.py)
+    confirm_before_quote_enabled: bool = True
     stock_choice_min_score: float = 0.60  # a stock piece scoring lower is not "similar" enough to offer
     stock_choice_max_options: int = 3
     # Files.

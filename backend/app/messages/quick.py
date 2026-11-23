@@ -29,6 +29,12 @@ STOCK_CHOICE = {  # the three answers to "stock options, a custom quote, or both
 NONE_OF_THESE = {"en": ("None of these", "None of these, a custom quote"), "ar": ("لا شيء منها", "لا شيء منها، عرض مخصص")}
 
 
+CONFIRM = {  # the answers to "is that right, and is the budget fixed?": (label, text sent)
+    "en": [("Yes, that's right", "Yes, that's right"), ("Budget is flexible", "Yes, and my budget is flexible"),
+           ("Budget is fixed", "Yes, but my budget is fixed"), ("Change something", "I want to change something")],
+    "ar": [("نعم، صحيح", "نعم، صحيح"), ("الميزانية مرنة", "نعم، وميزانيتي مرنة"),
+           ("الميزانية ثابتة", "نعم، لكن ميزانيتي ثابتة"), ("تغيير شيء", "أريد تغيير شيء")],
+}
 SIZE_FINDER = "__size_help__"  # the chat opens its size finder instead of sending this text
 SIZE_HELP = {
     "en": [("Help me find my size", SIZE_FINDER), ("I'll decide later", "I don't know my size, I will decide later")],
@@ -48,6 +54,8 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
                     {"field": field, "label": no, "value": "no" if lang == "en" else "لا"}]
         elif field == "stock_choice":  # a three-way choice, not free text
             out += [{"field": field, "label": label, "value": value} for label, value in STOCK_CHOICE[lang]]
+        elif field == "confirm":  # the read-back before the quote
+            out += [{"field": field, "label": label, "value": value} for label, value in CONFIRM[lang]]
         elif field == "stock_pick":
             name = "name_ar" if lang == "ar" else "name_en"
             out += [{"field": field, "label": o.get(name) or o["sku"], "value": o.get(name) or o["sku"]} for o in stock_options or []]

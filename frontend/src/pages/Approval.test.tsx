@@ -44,13 +44,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 describe("Approval screen", () => {
-  it("shows spec with flags, price lines with source ids, the preview label, and the decision buttons", async () => {
+  it("shows spec with flags, price lines with source ids and the decision buttons, and no 3D preview", async () => {
     fetchMock.mockImplementation(() => json(base));
     mount();
     expect(await screen.findByText(/Look closer before approving/)).toBeTruthy();
     expect(screen.getAllByText("gr_000004").length).toBeGreaterThan(0);  // in the price header and the line sources
     expect(screen.getByText("config:vat_rate")).toBeTruthy();
-    expect(screen.getByText(/Illustration only/)).toBeTruthy();
+    expect(screen.queryByText(/Illustration only/)).toBeNull();  // the preview / 3D section is gone
+    expect(screen.queryByRole("button", { name: /3D model/ })).toBeNull();
     expect(screen.getByText("missing")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Approve and send/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();

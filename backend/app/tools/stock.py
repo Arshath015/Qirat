@@ -44,8 +44,53 @@ def offer_stock_choice(ctx: ToolContext, inp: StockQuestionIn) -> StockQuestionO
     return _say(ctx, inp, "ask_stock_choice", "question", "ask whether they want stock options, a custom quote, or both")
 
 
+def _mismatch_note(ctx: ToolContext, inp: StockQuestionIn) -> None:
+    """Before the pieces: say so when none of them is the karat or gold colour the customer asked for (the pieces are the closest
+    in stock, not what was asked), and that a custom piece can be made exactly to their spec."""
+    from app.db.models import Case
+    from app.messages import templates as T
+    from app.messages.speak import speak
+    from app.pricing.repo import load_price_book
+    from app.pricing.types import RowType
+    from app.spec.schema import Spec
+    case = ctx.session.get(Case, inp.case_id)
+    st = (case.state_json if case else None) or {}
+    if not st.get("spec") or not st.get("stock_options"):
+        return
+    spec = Spec.model_validate(st["spec"])
+    wanted_karat = spec.karat.value if spec.karat.present else None
+    wanted_colour = spec.colour.value if spec.colour.present else (spec.photo.metal_colour if spec.photo and spec.photo.available else None)
+    if wanted_colour not in ("yellow", "white", "rose"):
+        wanted_colour = None
+    skus = {o["sku"] for o in st["stock_options"]}
+    pieces = [r for r in load_price_book(ctx.session) if r.row_type is RowType.STOCK_PIECE and r.sku in skus]
+    if not pieces or (wanted_karat is None and wanted_colour is None):
+        return
+    karats = sorted({p.karat for p in pieces if p.karat}, reverse=True)
+    colours = sorted({p.colour for p in pieces if p.colour})
+    karat_off = wanted_karat is not None and wanted_karat not in karats
+    colour_off = wanted_colour is not None and wanted_colour not in colours
+    if not (karat_off or colour_off):
+        return
+    lang = inp.language if inp.language in T.TEMPLATES else "en"
+    sep = " or " if lang == "en" else " أو "
+    stock_karats = sep.join(f"{T.format_number(k, lang)}K" if lang == "en" else T.format_number(k, lang) for k in karats)
+    stock_colours = sep.join(T.COLOURS[lang].get(c, c) for c in colours)
+    slots = {"stock_karats": stock_karats, "stock_colours": stock_colours}
+    if karat_off:
+        slots["karat_value"] = int(wanted_karat)
+    if colour_off:
+        slots["colour"] = T.COLOURS[lang].get(wanted_colour, wanted_colour)
+    name = "stock_note_both" if karat_off and colour_off else "stock_note_karat" if karat_off else "stock_note_colour"
+    composed = speak(ctx, name, inp.language, purpose="warn that the stock pieces differ from the karat or colour asked for",
+                     customer_said=inp.customer_said, **slots)
+    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="status", language=inp.language, body=composed.text, sent_at=ctx.now()))
+    ctx.session.flush()
+
+
 @tool("show_stock_options", "Show the customer the closest stock pieces (photo and exact price) and ask which one.", StockQuestionIn)
 def show_stock_options(ctx: ToolContext, inp: StockQuestionIn) -> StockQuestionOut:
+    _mismatch_note(ctx, inp)
     return _say(ctx, inp, "stock_options_intro", "stock_options", "present the closest stock pieces and ask which one they want")
 
 
@@ -117,6 +162,75 @@ def price_karats(ctx: ToolContext, inp: PriceKaratsIn) -> PriceBundleOut:
     b = create_bundle(ctx.session, ctx.now(), case_id=inp.case_id, custom_quote_id=made[0], stock_quote_id=made[1],
                       stock_sku=KARATS_KIND)
     return PriceBundleOut(status="ok", bundle_id=b.id, custom_quote_id=made[0], stock_quote_id=made[1])
+
+
+# ---------------------------------------------------------------- read-back before a custom quote
+class ConfirmIn(BaseModel):
+    case_id: str
+    spec: Spec
+    language: str = "en"
+    customer_said: str | None = None
+
+
+class ConfirmOut(BaseModel):
+    message: str
+    composed_by: str | None = None
+    confidence: float | None = None
+
+
+def _summary(spec: Spec, lang: str) -> str:
+    """The details the quote will be built on, as one phrase made by code (every number formatted by code)."""
+    from app.messages import templates as T
+    from app.tools.impl import _STONE_NAMES
+    n = lambda v: T.format_number(v, lang)  # noqa: E731
+    piece = T.PIECES[lang].get(spec.piece_type.value or "other", T.PIECES[lang]["other"])
+    colour = T.COLOURS[lang].get(spec.colour.value, spec.colour.value) if spec.colour.present else None
+    if spec.karat_options:
+        sep = " and " if lang == "en" else " و"
+        karat = sep.join((f"{n(k)}K" if lang == "en" else n(k)) for k in spec.karat_options)
+    else:
+        karat = (f"{n(spec.karat.value)}K" if lang == "en" else n(spec.karat.value)) if spec.karat.present else None
+    centre = spec.centre_stone()
+    if lang == "en":
+        head = " ".join(x for x in (karat, f"{colour} gold" if colour else "gold", piece) if x)
+        parts = [f"a {head}" if not head[0].isdigit() else f"a {head}"]
+        if centre is not None and centre.type not in ("", "unknown"):
+            ct = f"{n(centre.carat_each)} carat " if centre.carat_each is not None else ""
+            parts.append(f"with a {ct}{_STONE_NAMES['en'].get(centre.type, centre.type)}")
+        side = spec.claimed_side_stones()
+        if side:
+            s = side[0]
+            parts.append(f"and {n(sum(x.count for x in side))} side {_STONE_NAMES['en'].get(s.type, 'stone')}"
+                         + (f"s of {n(s.carat_each)} carat each" if s.carat_each is not None else "s"))
+        if piece in ("ring", "bangle") and spec.size.present:
+            parts.append(f"in size {n(spec.size.value.number)}")
+        elif piece in ("ring", "bangle") and spec.size_deferred:
+            parts.append("with the size to be decided later")
+        return " ".join(parts)
+    head = " ".join(x for x in (piece, f"من الذهب {colour}" if colour else "من الذهب", f"عيار {karat}" if karat else None) if x)
+    parts = [head]
+    if centre is not None and centre.type not in ("", "unknown"):
+        ct = f" {n(centre.carat_each)} قيراط" if centre.carat_each is not None else ""
+        parts.append(f"بحجر {_STONE_NAMES['ar'].get(centre.type, centre.type)}{ct}")
+    if piece in ("خاتم", "إسورة") and spec.size.present:
+        parts.append(f"مقاس {n(spec.size.value.number)}")
+    return "، ".join(parts)
+
+
+@tool("confirm_details", "Read the gathered details (and the budget) back to the customer before a custom quote is prepared.", ConfirmIn)
+def confirm_details(ctx: ToolContext, inp: ConfirmIn) -> ConfirmOut:
+    from decimal import Decimal
+    from app.messages.speak import speak
+    summary = _summary(inp.spec, inp.language)
+    if inp.spec.budget_aed.present:
+        composed = speak(ctx, "readback_budget", inp.language, purpose="read the details back and ask whether the budget is fixed",
+                         customer_said=inp.customer_said, summary=summary, budget=Decimal(str(inp.spec.budget_aed.value)))
+    else:
+        composed = speak(ctx, "readback", inp.language, purpose="read the details back and ask if they are right",
+                         customer_said=inp.customer_said, summary=summary)
+    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language, body=composed.text, sent_at=ctx.now()))
+    ctx.session.flush()
+    return ConfirmOut(message=composed.text)
 
 
 # ---------------------------------------------------------------- approval and sending

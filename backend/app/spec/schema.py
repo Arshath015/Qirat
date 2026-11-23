@@ -39,6 +39,9 @@ class PhotoReading(BaseModel):
     colour_confidence: float = 0.0
     tones: list[str] = Field(default_factory=list)  # every tone seen: ["rose", "white"] for a two-tone piece
     tone_share: dict[str, float] = Field(default_factory=dict)
+    # boxes drawn over the photo for the jeweller, in 0..1 of the image: kind (piece | metal | centre_stone | stone | stone_cluster),
+    # the spec field it supports, a label and x, y, w, h
+    annotations: list[dict] = Field(default_factory=list)
     visible_stones: int | None = None
     warnings: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
@@ -145,6 +148,7 @@ class Spec(BaseModel):
     # the customer does not know their ring or bangle size ("I'll try it on in the shop"): not asked again; the quote says the size
     # is still to be confirmed and the jeweller settles it before the piece is made
     size_deferred: bool = False
+    budget_flex: str | None = None  # the customer's answer to "is the budget fixed?": "fixed" | "flexible"
     # the customer wants to see the same piece in two karats ("9K and 18K", "give me both"): quoted as two options side by side,
     # decided together by the jeweller (a bundle of kind "karats")
     karat_options: list[int] = Field(default_factory=list)

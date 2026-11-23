@@ -74,3 +74,19 @@ def test_three_or_four_for_the_stone_size_is_understood_and_the_two_sizes_offere
 
 def test_reading_carat_candidates():
     assert rules.extract_size_alternatives(rules.prepare("is 3 or 4 available?")) == [D(3), D(4)]
+
+
+def test_the_stock_pieces_are_introduced_with_a_warning_when_none_is_the_karat_or_colour_asked_for(client):
+    v = begin(client, "similar to this rose gold ring in 24K, size 6")
+    v = say(client, v, "Show me the stock options")
+    texts = outs(v)
+    note = next((b for b in texts if b.startswith("Please note")), None)
+    assert note is not None, texts[-3:]
+    assert "24K" in note and "custom piece" in note
+    assert texts.index(note) < max(i for i, m in enumerate(v["messages"]) if m["kind"] == "stock_options")  # before the pieces
+
+
+def test_no_warning_when_the_pieces_match_what_was_asked(client):
+    v = begin(client, "18K rose gold ring size 12")
+    v = say(client, v, "Show me the stock options")
+    assert not any(b.startswith("Please note") for b in outs(v)), outs(v)[-3:]

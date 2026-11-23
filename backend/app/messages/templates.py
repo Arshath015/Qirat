@@ -34,6 +34,11 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "help_stuck": "I'm having trouble understanding. I've asked the jeweller to contact you.",
         "ask_karat": "Which gold karat would you like: {karat_options}?",
         "ask_karat_clarify": "You mentioned {karat_options}. Which one should we quote?",
+        "readback": ("Before I prepare your quote, let me check I have this right: {summary}. Is that all correct, "
+                            "or would you like to change something?"),
+        "readback_budget": ("Before I prepare your quote, let me check I have this right: {summary}, with a budget of AED {budget}. "
+                                   "Is that all correct, and is the budget fixed or is there some room?"),
+        "readback_change": "Of course. What would you like to change?",
         "ask_stone_carat_clarify": "We can make the {stone} in either size. You mentioned {carat_options} carat: which one would you like?",
         "ask_colour": "Which gold colour would you like: yellow, white or rose?",
         "ask_size_ring": "What is your ring size? If you are not sure, tap \"Help me find my size\".",
@@ -47,6 +52,12 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_budget": "Do you have a budget in mind?",
         "ask_stock_choice": ("We have some similar pieces in stock, or we can make this to your exact spec. "
                              "Would you like to see the stock options, a custom quote, or both?"),
+        "stock_note_karat": ("Please note: none of these pieces is {karat_value}K. The closest we have are {stock_karats} gold. "
+                             "We can make a custom piece in {karat_value}K."),
+        "stock_note_colour": ("Please note: none of these pieces is {colour} gold. The closest we have are {stock_colours} gold. "
+                              "We can make a custom piece in {colour} gold."),
+        "stock_note_both": ("Please note: none of these pieces is {karat_value}K {colour} gold, as you asked. The closest we have are "
+                            "{stock_karats} {stock_colours} gold. We can make a custom piece exactly to your spec."),
         "stock_options_intro": "Here are the closest pieces we have in stock, each at its exact price. Which one would you like?",
         "bundle_intro": ("Our jeweller approved both options for you: a piece made to your exact spec, and a piece from our stock. "
                          "Please accept the one you prefer."),
@@ -94,6 +105,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "help_stuck": "أواجه صعوبة في الفهم. طلبت من الصائغ التواصل معك.",
         "ask_karat": "ما عيار الذهب الذي تريده: {karat_options}؟",
         "ask_karat_clarify": "ذكرت {karat_options}. أيهما تريد أن نسعّر؟",
+        "readback": "قبل أن أجهّز عرض السعر، أتأكد أنني فهمت طلبك: {summary}. هل كل شيء صحيح، أم تريد تغيير شيء؟",
+        "readback_budget": ("قبل أن أجهّز عرض السعر، أتأكد أنني فهمت طلبك: {summary}، وميزانيتك {budget} درهم. "
+                                   "هل كل شيء صحيح، وهل الميزانية ثابتة أم يوجد مجال؟"),
+        "readback_change": "بالتأكيد. ماذا تريد أن تغيّر؟",
         "ask_stone_carat_clarify": "يمكننا صنع {stone} بأي من الحجمين. ذكرت {carat_options} قيراط: أيهما تريد؟",
         "ask_colour": "ما لون الذهب الذي تريده: أصفر أو أبيض أو وردي؟",
         "ask_size_ring": "ما مقاس الخاتم؟ إن لم تكن متأكداً فاضغط \"ساعدني في معرفة مقاسي\".",
@@ -107,6 +122,12 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_budget": "هل لديك ميزانية محددة؟",
         "ask_stock_choice": ("لدينا بعض القطع المشابهة في المخزون، ويمكننا أيضاً تصنيع القطعة حسب مواصفاتك بالضبط. "
                              "هل تود الاطلاع على خيارات المخزون، أم عرض سعر مخصص، أم الاثنين معاً؟"),
+        "stock_note_karat": ("ملاحظة: لا توجد بين هذه القطع قطعة بعيار {karat_value}. أقرب ما لدينا هو ذهب {stock_karats}. "
+                             "يمكننا صنع قطعة مخصصة بعيار {karat_value}."),
+        "stock_note_colour": ("ملاحظة: لا توجد بين هذه القطع قطعة بذهب {colour}. أقرب ما لدينا هو ذهب {stock_colours}. "
+                              "يمكننا صنع قطعة مخصصة بذهب {colour}."),
+        "stock_note_both": ("ملاحظة: لا توجد بين هذه القطع قطعة بعيار {karat_value} وبذهب {colour} كما طلبت. أقرب ما لدينا هو "
+                            "{stock_karats} بذهب {stock_colours}. يمكننا صنع قطعة مخصصة تماماً حسب مواصفاتك."),
         "stock_options_intro": "هذه أقرب القطع المتوفرة لدينا في المخزون، وكل قطعة بسعرها النهائي. أي قطعة تفضل؟",
         "bundle_intro": ("اعتمد الصائغ الخيارين لك: قطعة مصنوعة حسب مواصفاتك بالضبط، وقطعة من مخزوننا. "
                          "يرجى قبول الخيار الذي تفضله."),

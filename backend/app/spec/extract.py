@@ -291,6 +291,45 @@ def _note_size_candidates(spec: Spec, text: str, asked: list[str]) -> None:
             spec.size_candidates = alts
 
 
+def apply_corrections(existing: Spec | None, text: str) -> tuple[Spec | None, list[str]]:
+    """The customer corrects something they already told us ("no, make it 22K", "rose gold instead", "a 3 carat stone", "budget 10k").
+    Normal reading only fills what is missing; a correction is an explicit statement, so it replaces what was there. Only values the
+    words actually state are taken (never the whole sentence as style notes). Returns the new spec and the fields that changed."""
+    if existing is None:
+        return None, []
+    new = _from_rules(text)
+    out = existing.model_copy(deep=True)
+    changed: list[str] = []
+    for name in ("karat", "colour", "piece_type", "size", "budget_aed"):
+        a, cur = getattr(new, name), getattr(out, name)
+        if a.present and (not cur.present or a.value != cur.value):
+            cur.value, cur.confidence, cur.source, cur.hedged = a.value, CONF_ANSWER, Source.CUSTOMER_MODIFICATION, False
+            changed.append(name)
+    nc = new.centre_stone()
+    if nc is not None:
+        out.sync_stones()
+        oc = out.centre_stone()
+        if oc is None and nc.type not in ("", "unknown"):
+            out.stones.value = [StoneSpec(type=nc.type, role="center", carat_each=nc.carat_each), *(out.stones.value or [])]
+            out.stones.source = Source.CUSTOMER_MODIFICATION
+            changed.append("centre_stone")
+        elif oc is not None:
+            if nc.type not in ("", "unknown") and nc.type != oc.type:
+                oc.type = nc.type
+                oc.set_field("type", CONF_ANSWER, Source.CUSTOMER_MODIFICATION.value, False)
+                changed.append("centre_stone")
+            if nc.carat_each is not None and nc.carat_each != oc.carat_each:
+                oc.carat_each = nc.carat_each
+                oc.set_field("carat", CONF_ANSWER, Source.CUSTOMER_MODIFICATION.value, False)
+                changed.append("centre_stone")
+    if changed:
+        out.size_deferred = out.size_deferred and "size" not in changed
+        if "karat" in changed:
+            out.karat_options, out.karat_candidates = [], []
+        out.version += 1
+    return out, changed
+
+
 def _note_size_deferred(spec: Spec, text: str, asked: list[str]) -> None:
     """'I don't know my size' / 'I will try it on in the shop': a ring or bangle size can wait for the jeweller. Only when the size is
     what is being asked about (or named in the message), so 'I am not sure about the karat' never defers the size."""

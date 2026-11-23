@@ -1,11 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, aed, Json, jewellerApi, range } from "../api";
 import BundlePanel from "../components/BundlePanel";
+import FitCard from "../components/FitCard";
+import PhotoAnalysis from "../components/PhotoAnalysis";
 import Icon from "../components/Icon";
 import { useToast } from "../components/Toast";
-
-const ThreeViewer = lazy(() => import("../components/ThreeViewer")); // keeps three.js out of the main bundle
 
 const CUSTOM = "__custom__";
 const KARATS = [24, 22, 21, 18, 14, 9];
@@ -46,7 +46,6 @@ export default function Approval() {
   const [rejectReason, setRejectReason] = useState("");
   const [acked, setAcked] = useState<string[]>([]);
   const [compareSku, setCompareSku] = useState<string | null>(null);
-  const [show3d, setShow3d] = useState(false);
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoNote, setPhotoNote] = useState("");
   const [edit, setEdit] = useState<Json>({ sku: "", weight: "", making: "", karat: "", colour: "", ringSize: "" });
@@ -172,7 +171,9 @@ export default function Approval() {
                   <div key={i} className={`t ${m.direction}`}><span className="who">{m.direction === "in" ? "Customer" : "Agent"}</span>{m.body}</div>
                 ))}
               </div>
-              {photoUrl && <figure><img src={photoUrl} alt="Customer reference photo" className="preview-img" /><figcaption>Customer's reference photo (visible to you only).</figcaption></figure>}
+              {photoUrl && ((d.photo?.annotations as Json[] | undefined)?.length
+                ? <PhotoAnalysis url={photoUrl} annotations={d.photo.annotations as Json[]} />
+                : <figure><img src={photoUrl} alt="Customer reference photo" className="preview-img" /><figcaption>Customer's reference photo (visible to you only).</figcaption></figure>)}
               {photoNote && <p className="muted small">{photoNote}</p>}
               {d.photo?.available && (
                 <div className="notice" role="note">
@@ -209,24 +210,10 @@ export default function Approval() {
             </div>
           </section>
 
-          <section className="card">
-            <header><h2>Preview</h2></header>
-            <div className="body">
-              {d.preview.status === "ok" && d.preview.image_url ? (
-                <figure><img src={d.preview.image_url} alt="Illustration of the requested piece" className="preview-img" /><figcaption>{d.preview.label}</figcaption></figure>
-              ) : <p className="muted small">No preview ({d.preview.status ?? "not rendered"}{d.preview.error ? `: ${d.preview.error}` : ""}). The quote does not depend on it.</p>}
-              {d.preview.glb_url && (
-                <div style={{ marginTop: 12 }}>
-                  <button type="button" className="btn sm" onClick={() => setShow3d(!show3d)}><Icon name="cube" /> {show3d ? "Hide 3D model" : "Show 3D model"}</button>
-                  {show3d && <Suspense fallback={<p className="muted small">Loading 3D viewer…</p>}><ThreeViewer url={d.preview.glb_url} /></Suspense>}
-                  <p className="muted small" style={{ marginTop: 6 }}>{d.preview.glb_note}</p>
-                </div>
-              )}
-            </div>
-          </section>
         </div>
 
         <div className="stack">
+          {d.fit && <FitCard fit={d.fit as Json} total={{ low: quote.total_low, high: quote.total_high }} />}
           <section className="card flush">
             <header><h2>Price</h2><span className={`badge ${quote.kind === "exact" ? "ok" : "gold"}`}>{quote.kind === "exact" ? "Exact price" : "Estimate"}</span></header>
             <div className="price-total">
@@ -353,6 +340,9 @@ export default function Approval() {
                 </label>
               ))}
             </fieldset>
+          )}
+          {d.fit?.budget && d.fit.budget.status !== "within" && (
+            <span className="fit-warn" role="alert"><Icon name="alert" /> {d.fit.budget.status === "over" ? "Over" : "May exceed"} the customer's AED {aed(d.fit.budget.budget)} budget by {d.fit.budget.status === "over" ? "" : "up to "}AED {aed(d.fit.budget.over_by)}</span>
           )}
           <span className="muted small grow" style={{ minWidth: 200 }}>Nothing is sent to the customer until you approve.</span>
           <input className="reason" aria-label="Reason for rejecting" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Reason for rejecting (optional)" style={{ maxWidth: 280 }} />

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.approval.service import ack_required
 from app.api.catalog import catalog_url
+from app.api.fit import quote_fit
 from app.messages.quick import quick_replies
 from app.planner.guard import help_chips
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, PriceBook, QuoteBundle, QuoteRow
@@ -204,6 +205,7 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
         "versions": versions, "approved_by": row.approved_by, "rejected_reason": row.rejected_reason,
         "job_ticket_id": ticket.id if ticket else None, "conversation": conversation(ctx, row.case_id),
         "bundle": bundle_view(ctx, row),
+        "fit": quote_fit(ctx, row),
     }
 
 

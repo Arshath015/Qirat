@@ -5,6 +5,8 @@ os.environ["QIRAT_LLM_PROVIDER"] = "fake"
 os.environ["QIRAT_PLANNER_USE_LLM"] = "false"
 # The stock-or-custom question is off in the existing tests (they cover the single-quote path); its own tests switch it on.
 os.environ["QIRAT_STOCK_CHOICE_ENABLED"] = "false"
+# Likewise the read-back before a quote: existing tests go straight from the last answer to the quote; its own tests switch it on.
+os.environ["QIRAT_CONFIRM_BEFORE_QUOTE_ENABLED"] = "false"
 
 from datetime import datetime
 from decimal import Decimal as D

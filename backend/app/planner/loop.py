@@ -21,9 +21,10 @@ from app.db.models import AuditLog, Case, Inbox, Outbox, QuoteRow
 from app.llm.base import LLMProvider, LLMProviderError
 from app.messages import templates as T
 from app.spec import hedge, rules
+from app.spec.extract import apply_corrections
 from app.tools.core import REGISTRY, ToolContext, next_id
 
-from . import guard, policy, stock_choice
+from . import confirm, guard, policy, stock_choice
 from .policy import FINISH, WAIT_CUSTOMER, WAIT_JEWELLER
 from .state import CaseState
 
@@ -124,6 +125,8 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
         if out.questions:
             state.photo_note_colour = None  # it was said as part of this question
         state.suggestion = out.suggestion.model_dump(mode="json") if out.suggestion else None
+    elif name == "confirm_details":
+        state.pending_fields, state.confirm_attempts = ["confirm"], state.confirm_attempts + 1
     elif name == "get_gold_rate":
         state.rate_checked = True
         wanted = state.spec.karat.value if state.spec and state.spec.karat.present else None
@@ -197,7 +200,8 @@ def advance(ctx: ToolContext, case_id: str) -> CaseState:
         if state.escalation:
             _wait(ctx, state, WAIT_JEWELLER, "policy", f"escalated: {state.escalation}")
             break
-        legal = policy.legal_actions(state, ask_below, ctx.settings.stock_choice_enabled)
+        legal = policy.legal_actions(state, ask_below, ctx.settings.stock_choice_enabled,
+                                     ctx.settings.confirm_before_quote_enabled)
         if not legal:
             state.escalation = "no_legal_move"
             continue
@@ -277,12 +281,42 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             _reask(state)  # the open question is asked again after the message (it is not counted against the customer)
         save_state(ctx, case, state)
         return advance(ctx, case_id)
+    if "confirm" in state.pending_fields and not image_path:  # the read-back before the quote
+        res = confirm.read_reply(text)
+        if res in (None, "change"):
+            fixed, changed = apply_corrections(state.spec, text)  # "no, make it 22K" is a correction, not just a "no"
+            if changed:
+                state.spec = fixed.refresh(ctx.settings.ask_below_confidence, ctx.settings.flag_below_confidence)
+                state.details_confirmed, state.pending_fields, state.confirming, state.unclear_streak = False, [], [], 0
+                audit(ctx, state, "apply_corrections", "policy", "customer corrected: " + ", ".join(changed), None, {"changed": changed}, None, 0)
+                save_state(ctx, case, state)
+                return advance(ctx, case_id)
+        if res in ("yes", "flexible", "fixed"):
+            state.details_confirmed, state.pending_fields, state.confirming = True, [], []
+            if res != "yes" and state.spec is not None:
+                state.spec.budget_flex = res  # the jeweller is told whether the customer's number is firm
+            save_state(ctx, case, state)
+            return advance(ctx, case_id)
+        if res == "change":
+            post(ctx, state, "readback_change", kind="question")
+            state.pending_fields, state.confirming = ["confirm_change"], []
+            save_state(ctx, case, state)
+            return advance(ctx, case_id)
+    if ("confirm" in state.pending_fields or "confirm_change" in state.pending_fields) and not image_path:
+        fixed, changed = apply_corrections(state.spec, text)  # "no, make it 22K": an explicit correction replaces what was there
+        if changed:
+            state.spec = fixed.refresh(ctx.settings.ask_below_confidence, ctx.settings.flag_below_confidence)
+            state.details_confirmed, state.pending_fields, state.confirming, state.unclear_streak = False, [], [], 0
+            audit(ctx, state, "apply_corrections", "policy", "customer corrected: " + ", ".join(changed), None, {"changed": changed}, None, 0)
+            save_state(ctx, case, state)
+            return advance(ctx, case_id)
+        # otherwise the reply is read as usual below; the details are read back again afterwards
     if stock_choice.handle_reply(state, text, has_image=bool(image_path)):
         # an answer to the stock-or-custom question: nothing else in it to read
         state.suggestion = None
         save_state(ctx, case, state)
         return advance(ctx, case_id)
-    required = [f for f in state.pending_fields if f not in policy.OPTIONAL_FIELDS]
+    required = [f for f in state.pending_fields if f not in policy.OPTIONAL_FIELDS and f not in ("confirm", "confirm_change")]
     state.last_customer_text = text
     sug = state.suggestion
     sug_words = f"a centre stone of about {sug['carat']} carat" if sug else None

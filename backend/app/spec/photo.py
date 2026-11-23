@@ -73,12 +73,48 @@ def _analyze(data: bytes, cv2, np) -> PhotoReading:
         warnings.append("The photo looks blurry.")
 
     stones, stone_note, circles = _stones(img, gray, cv2, np, warnings)
-    tone, tones, shares, tone_note = _metal_tone(img, circles, cv2, np, warnings)
+    geo: dict = {}
+    tone, tones, shares, tone_note = _metal_tone(img, circles, cv2, np, warnings, geo)
 
     notes = [n for n in (tone_note, stone_note) if n]
     return PhotoReading(
         available=True, metal_colour=tone, colour_confidence=CONF_PHOTO if tone else 0.0, tones=tones,
-        tone_share=shares, visible_stones=stones, warnings=warnings, notes=notes)
+        tone_share=shares, visible_stones=stones, warnings=warnings, notes=notes,
+        annotations=_annotations(img.shape[1], img.shape[0], geo, circles if stones else [], tones))
+
+
+def _box(x0: float, y0: float, x1: float, y1: float, w: int, h: int) -> dict:
+    """A rectangle in pixels as 0..1 fractions of the image, clipped to it."""
+    x0, y0, x1, y1 = max(0.0, x0), max(0.0, y0), min(float(w), x1), min(float(h), y1)
+    return {"x": round(x0 / w, 4), "y": round(y0 / h, 4), "w": round(max(0.0, x1 - x0) / w, 4), "h": round(max(0.0, y1 - y0) / h, 4)}
+
+
+def _annotations(w: int, h: int, geo: dict, circles, tones: list[str]) -> list[dict]:
+    """What the analysis looked at, as boxes the approval screen draws on the customer's photo."""
+    out: list[dict] = []
+    if "piece" in geo:
+        x0, y0, x1, y1 = geo["piece"]
+        out.append({"kind": "piece", "field": "piece_type", "label": "Piece (separated from the background)", **_box(x0, y0, x1, y1, w, h)})
+    names = {"rose": "Rose-gold metal", "yellow": "Yellow-gold metal", "white": "White metal (white gold or silver)"}
+    for tone in tones:
+        if tone in geo.get("tones", {}):
+            x0, y0, x1, y1 = geo["tones"][tone]
+            out.append({"kind": "metal", "field": "colour", "label": names.get(tone, tone), "tone": tone, **_box(x0, y0, x1, y1, w, h)})
+    if circles:
+        radii = sorted(r for _x, _y, r in circles)
+        median = radii[len(radii) // 2]
+        centre = max(circles, key=lambda c: c[2])
+        has_centre = centre[2] >= 1.6 * median and len(circles) >= 3  # clearly bigger than the rest: the likely centre stone
+        for x, y, r in circles:
+            is_centre = has_centre and (x, y, r) == centre
+            out.append({"kind": "centre_stone" if is_centre else "stone", "field": "centre_stone" if is_centre else "side_stones",
+                        "label": "Likely centre stone (the largest)" if is_centre else "Small stone", **_box(x - r, y - r, x + r, y + r, w, h)})
+        if len(circles) >= 6:
+            xs0, ys0 = min(x - r for x, y, r in circles), min(y - r for x, y, r in circles)
+            xs1, ys1 = max(x + r for x, y, r in circles), max(y + r for x, y, r in circles)
+            out.append({"kind": "stone_cluster", "field": "side_stones", "label": f"{len(circles)} small stones (halo, pavé or band)",
+                        **_box(xs0, ys0, xs1, ys1, w, h)})
+    return out
 
 
 def _piece_mask(img, cv2, np):
@@ -99,9 +135,16 @@ def _piece_mask(img, cv2, np):
     return labels == biggest
 
 
-def _metal_tone(img, circles, cv2, np, warnings: list[str]):
+def _extent(mask, np):
+    ys, xs = np.where(mask)
+    return (float(xs.min()), float(ys.min()), float(xs.max()) + 1, float(ys.max()) + 1) if len(xs) else None
+
+
+def _metal_tone(img, circles, cv2, np, warnings: list[str], geo: dict | None = None):
     piece = _piece_mask(img, cv2, np)
     share = float(piece.mean())
+    if geo is not None and 0.015 <= share <= 0.9 and _extent(piece, np):
+        geo["piece"] = _extent(piece, np)
     if share < 0.015 or share > 0.9:
         warnings.append("Could not separate the piece from the background to read its colour.")
         return None, [], {}, None
@@ -119,8 +162,11 @@ def _metal_tone(img, circles, cv2, np, warnings: list[str]):
     warm_yellow = metal & (sat >= 40) & (hue >= YELLOW_HUES[0]) & (hue <= YELLOW_HUES[1])
     white = metal & (sat < WHITE_MAX_SAT) & (val >= 120)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))  # drop speckle (specular highlights, noise)
-    counts = {name: int(cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, kernel).sum())
+    opened = {name: cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, kernel)
               for name, m in (("rose", warm_rose), ("yellow", warm_yellow), ("white", white))}
+    counts = {name: int(m.sum()) for name, m in opened.items()}
+    if geo is not None:
+        geo["tones"] = {name: e for name, m in opened.items() if int(m.sum()) >= 200 and (e := _extent(m.astype(bool), np))}
     classified = sum(counts.values())
     if classified < 0.4 * int(metal.sum()) or classified < 200:
         warnings.append("The colours in the photo do not look like gold or white metal.")

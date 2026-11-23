@@ -46,6 +46,9 @@ class CaseState(BaseModel):
     # the customer asked to see the available pieces before answering the remaining questions ("show me what you have, I will
     # pick the size later"): the questions are skipped while stock is shown; cleared when there is nothing to show or they want custom
     defer_to_stock: bool = False
+    # read-back before a custom quote (planner/confirm.py)
+    details_confirmed: bool = False
+    confirm_attempts: int = 0
     # out-of-scope / unclear messages (planner/guard.py)
     help_chips: bool = False  # show the "See stock pieces / Talk to the jeweller" choices with the current question
     unclear_streak: int = 0  # unreadable replies in a row

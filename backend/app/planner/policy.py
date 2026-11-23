@@ -16,7 +16,7 @@ MAX_ASKS_PER_FIELD = 2
 OPTIONAL_FIELDS = {"budget_aed"}
 
 # Default order when several moves are legal.
-PRIORITY = ["ask_customer", "get_gold_rate", "match_inventory", "price_quote", "price_karats", "render_preview",
+PRIORITY = ["ask_customer", "get_gold_rate", "match_inventory", "confirm_details", "price_quote", "price_karats", "render_preview",
             "request_approval", "send_quote", "create_job_ticket", "watch_rate"]
 
 WAIT_CUSTOMER, WAIT_JEWELLER, FINISH = "wait_customer", "wait_jeweller", "finish"
@@ -55,7 +55,7 @@ def exhausted_required(state: CaseState, ask_below: float) -> list[str]:
             if state.ask_attempts.get(f, 0) >= MAX_ASKS_PER_FIELD and state.spec.is_missing(f)]
 
 
-def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool = False) -> list[str]:
+def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool = False, confirm_enabled: bool = False) -> list[str]:
     """Legal next moves, in default priority order."""
     if state.finished:
         return []
@@ -87,7 +87,10 @@ def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool
         if not state.match_done:
             legal.append("match_inventory")
         if state.rate_checked and state.match_done and not state.price_failure:
-            legal.append("price_karats" if state.spec.karat_options else "price_quote")
+            if confirm_enabled and not state.details_confirmed and state.confirm_attempts < 3 and not state.chosen_sku:
+                legal.append("confirm_details")  # a custom quote is prepared only after the details were read back and agreed
+            else:
+                legal.append("price_karats" if state.spec.karat_options else "price_quote")
         if state.price_failure:
             legal.append(WAIT_JEWELLER)
     elif status == "draft":
@@ -131,6 +134,8 @@ def build_args(tool: str, state: CaseState) -> dict:
         return {"karat": spec.karat.value if spec and spec.karat.present else None}
     if tool == "match_inventory":
         return {"spec": spec}
+    if tool == "confirm_details":
+        return {"case_id": state.case_id, "spec": spec, "language": state.language, "customer_said": state.last_customer_text}
     if tool == "price_karats":
         return {"case_id": state.case_id, "spec": spec}
     if tool == "price_quote":

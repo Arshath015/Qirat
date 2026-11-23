@@ -116,3 +116,23 @@ def test_shipped_sample_photos_are_read_correctly():
     rose = analyze_photo((root / "ring_rose_gold_3_stones.png").read_bytes())
     plain = analyze_photo((root / "ring_yellow_gold_plain.png").read_bytes())
     assert rose.metal_colour == "rose" and rose.visible_stones and plain.metal_colour == "yellow"
+
+
+def test_the_analysis_returns_boxes_for_the_piece_the_metal_and_each_stone():
+    r = analyze_photo(png(ring_image(ROSE, stones=3)))
+    kinds = [a["kind"] for a in r.annotations]
+    assert "piece" in kinds and "metal" in kinds and kinds.count("stone") + kinds.count("centre_stone") == 3
+    for a in r.annotations:  # every box lies inside the image, as fractions
+        assert 0 <= a["x"] <= 1 and 0 <= a["y"] <= 1 and a["w"] > 0 and a["h"] > 0
+        assert a["x"] + a["w"] <= 1.0001 and a["y"] + a["h"] <= 1.0001
+        assert a["field"] and a["label"]
+    metal = next(a for a in r.annotations if a["kind"] == "metal")
+    assert metal["tone"] == "rose"
+
+
+def test_many_small_stones_also_get_one_box_around_the_group_and_a_photo_without_stones_has_none():
+    many = analyze_photo(png(ring_image(YELLOW, stones=7)))
+    assert any(a["kind"] == "stone_cluster" for a in many.annotations)
+    none = analyze_photo(png(ring_image(YELLOW, stones=0)))
+    assert not any(a["kind"] in ("stone", "centre_stone", "stone_cluster") for a in none.annotations)
+    assert analyze_photo(None).annotations == []
