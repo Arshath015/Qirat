@@ -223,6 +223,17 @@ def parse_pick(text: str, options: list[dict]) -> str | None:
     named = [(len(n), o["sku"]) for o in options for n in _names(o) if n and n in t]
     if named:
         return max(named)[1]
+    m = re.search(r"sku[- ]?(\d+)", t)
+    if m:
+        hit = next((o["sku"] for o in options if o["sku"].lower().endswith(m.group(1))), None)
+        if hit:
+            return hit
+    for i, pat in enumerate(_ORDINALS):
+        if i < len(options) and re.search(pat, t):
+            return options[i]["sku"]
+    m = re.fullmatch(r"\D*([1-9])\D*", t.strip())
+    if m and int(m.group(1)) <= len(options):
+        return options[int(m.group(1)) - 1]["sku"]
     priced = [(float(o["total"]), o["sku"]) for o in options if o.get("total") not in (None, "")]
     if priced and re.search(r"\b(?:cheapest|cheaper one|lowest|least expensive|most affordable)\b", t):
         return min(priced)[1]
@@ -239,17 +250,6 @@ def parse_pick(text: str, options: list[dict]) -> str | None:
         scores = sorted(((score(o), o["sku"]) for o in options), reverse=True)
         if scores and scores[0][0] > 0 and (len(scores) == 1 or scores[0][0] > scores[1][0]):
             return scores[0][1]
-    m = re.search(r"sku[- ]?(\d+)", t)
-    if m:
-        hit = next((o["sku"] for o in options if o["sku"].lower().endswith(m.group(1))), None)
-        if hit:
-            return hit
-    for i, pat in enumerate(_ORDINALS):
-        if i < len(options) and re.search(pat, t):
-            return options[i]["sku"]
-    m = re.fullmatch(r"\D*([1-9])\D*", t.strip())
-    if m and int(m.group(1)) <= len(options):
-        return options[int(m.group(1)) - 1]["sku"]
     return None
 
 

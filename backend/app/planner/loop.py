@@ -22,6 +22,7 @@ from app.llm.base import LLMProvider, LLMProviderError
 from app.messages import templates as T
 from app.spec import hedge, rules
 from app.spec.extract import apply_corrections
+from app.spec.schema import Source
 from app.tools.core import REGISTRY, ToolContext, next_id
 
 from . import confirm, guard, policy, stock_choice
@@ -78,7 +79,9 @@ def audit(ctx: ToolContext, state: CaseState, tool: str, decided_by: str, reason
 def post(ctx: ToolContext, state: CaseState, template: str, kind: str = "status", **slots) -> None:
     """A short status message (e.g. 'awaiting approval'): wording by the LLM when available, else the template."""
     from app.messages.speak import speak
-    composed = speak(ctx, template, state.language, customer_said=state.last_customer_text, **slots)
+    # (the status messages never respond to the customer's last words: the wording model once promised to 'see if we can adjust the
+    # price' to a customer who had only asked for a cheaper piece)
+    composed = speak(ctx, template, state.language, customer_said=None, **slots)
     ctx.session.add(Outbox(case_id=state.case_id, channel="chat", kind=kind, language=state.language,
                            body=composed.text, sent_at=ctx.now()))
 
@@ -323,6 +326,10 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             state.details_confirmed, state.pending_fields, state.confirming = True, [], []
             if res != "yes" and state.spec is not None:
                 state.spec.budget_flex = res  # the jeweller is told whether the customer's number is firm
+            if state.spec is not None and re.search(r"cheaper|lower (?:the )?price|discount|reduce|less expensive|negotiat|bargain|better price", rules.prepare(text)):
+                # "yes, but can you do it cheaper": we cannot promise a price; the jeweller sees the request next to the quote
+                state.spec.style_notes.value, state.spec.style_notes.confidence = "The customer asked whether the price can be lower.", 1.0
+                state.spec.style_notes.source, state.spec.style_notes.hedged = Source.CUSTOMER_MODIFICATION, False
             save_state(ctx, case, state)
             return advance(ctx, case_id)
         if res == "change":

@@ -212,3 +212,23 @@ def test_the_read_back_survives_any_unrelated_reply_without_a_tool_error(client)
 def test_one_small_stone_is_asked_about_in_the_singular(client):
     from app.messages import templates as T
     assert "{count}" not in T.TEMPLATES["en"]["ask_side_stone_carat_one"]
+
+
+def test_a_description_never_beats_an_ordinal_or_a_name(client):
+    from app.planner.stock_choice import parse_pick
+    opts = [{"sku": "A", "name_en": "Ring one", "total": "100", "karat": 18, "colour": "yellow", "stones": ["emerald"]},
+            {"sku": "B", "name_en": "Ring two", "total": "200", "karat": 22, "colour": "yellow", "stones": ["emerald"]},
+            {"sku": "C", "name_en": "Ring three", "total": "300", "karat": 18, "colour": "white", "stones": ["diamond"]}]
+    assert parse_pick("I like the 2nd option but can we add a diamond?", opts) == "B"  # the ordinal, not the only diamond piece
+    assert parse_pick("the 22k one", opts) == "B" and parse_pick("the white gold one", opts) == "C"
+    assert parse_pick("the one with the diamond", opts) == "C" and parse_pick("the yellow one", opts) is None  # two match: not a pick
+    assert parse_pick("the cheapest", opts) == "A" and parse_pick("the most expensive one", opts) == "C"
+
+
+def test_yes_but_cheaper_is_recorded_for_the_jeweller_and_nothing_is_promised(client):
+    v = say(client, begin(client, "a rose gold ring with a 0.5 carat diamond, 18K, size 7"), "Custom quote")
+    v = say(client, v, "yes but can you do it cheaper")
+    assert v["waiting"] == "jeweller"
+    assert not any("adjust" in b.lower() or "discount" in b.lower() for b in outs(v)[-1:]), outs(v)[-1]
+    d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
+    assert any(r["field"] == "customer_note" and "lower" in r["value"] for r in d["spec_rows"])
