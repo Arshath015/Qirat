@@ -14,7 +14,7 @@ const COPY = {
     title: "Design your piece", sub: "Describe it, or send a photo and tell us what to change. We price it at today's gold rate, and a jeweller checks every quote before you receive it.",
     consent: "I agree that the shop stores my photo to prepare this quote, and deletes it after the retention period.",
     consentNeeded: "Please tick the box to let the shop keep your photo.",
-    waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", online: "online", typing: "typing…", business: "Qirat Jewellers",
+    waiting: "A jeweller is checking your quote. It will appear here as soon as it is approved.", contact: "The jeweller will contact you shortly.", online: "online", typing: "typing…", business: "Qirat Jewellers",
     privacy: "Photos are private and deleted after the retention period", checked: "Every quote is checked by a jeweller", live: "Priced at today's gold rate",
     encrypted: "Messages and calls are end-to-end encrypted. No one outside of this chat can read them.", today: "Today", home: "Back to home",
     drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", unavailable: "No longer available", download: "Download PDF", again: "Start a new request",
@@ -27,7 +27,7 @@ const COPY = {
     title: "صمّم قطعتك", sub: "صف القطعة أو أرسل صورة وأخبرنا بما تريد تغييره. نسعّرها بسعر الذهب اليوم ويراجع الصائغ كل عرض قبل أن يصلك.",
     consent: "أوافق على أن يحتفظ المحل بصورتي لإعداد هذا العرض وأن يحذفها بعد فترة الاحتفاظ.",
     consentNeeded: "يرجى تحديد المربع للسماح للمحل بالاحتفاظ بصورتك.",
-    waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", online: "متصل", typing: "يكتب…", business: "قيراط للمجوهرات",
+    waiting: "الصائغ يراجع عرضك الآن، وسيظهر هنا فور اعتماده.", contact: "سيتواصل معك الصائغ قريباً.", online: "متصل", typing: "يكتب…", business: "قيراط للمجوهرات",
     privacy: "الصور خاصة وتُحذف بعد فترة الاحتفاظ", checked: "الصائغ يراجع كل عرض", live: "التسعير بسعر الذهب اليوم",
     encrypted: "الرسائل والمكالمات مشفّرة من طرف إلى طرف. لا يمكن لأحد خارج هذه المحادثة قراءتها.", today: "اليوم", home: "العودة إلى الرئيسية",
     drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", unavailable: "لم يعد متاحاً", download: "تنزيل PDF", again: "بدء طلب جديد",
@@ -272,7 +272,7 @@ export default function Chat() {
                 </div>
               );
             })}
-            {view?.waiting === "jeweller" && !finished && <p className="wa-system"><Icon name="clock" /> {t.waiting}</p>}
+            {view?.waiting === "jeweller" && !finished && <p className="wa-system"><Icon name="clock" /> {view?.needs_person ? t.contact : t.waiting}</p>}
             {busy && <div className="msg out"><div className="bubble typing" aria-label="Typing"><span /><span /><span /></div></div>}
             <div ref={end} />
           </div>

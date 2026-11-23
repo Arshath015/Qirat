@@ -203,6 +203,7 @@ def advance(ctx: ToolContext, case_id: str) -> CaseState:
             continue
         if legal == [WAIT_JEWELLER] and policy.exhausted_required(state, ask_below):
             state.escalation = "customer_did_not_answer:" + ",".join(policy.exhausted_required(state, ask_below))
+            post(ctx, state, "help_handover", kind="help")  # the customer is told what happens next, not left to think a quote exists
             continue
         choice, by, reason = choose(ctx, state, legal)
         if choice in (WAIT_CUSTOMER, WAIT_JEWELLER):

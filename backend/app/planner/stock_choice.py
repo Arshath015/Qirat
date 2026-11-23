@@ -57,7 +57,9 @@ def on_match(ctx, state, out) -> None:
         state.stock_step = "choose"
     else:
         state.stock_step = "done"
-        state.defer_to_stock = False  # nothing to show: the remaining questions are needed after all
+        if state.defer_to_stock:  # nothing to show: the remaining questions are needed after all, and each may be asked once more
+            state.defer_to_stock = False
+            state.ask_attempts = {f: min(n, 1) for f, n in state.ask_attempts.items()}
 
 
 # ------------------------------------------------------------------ legal moves
@@ -181,7 +183,8 @@ def parse_choice(text: str) -> str | None:
 
 _SEE_STOCK = re.compile(
     r"\b(?:show|see|view|browse|look at)\b[^.?!]*\b(?:available|in stock|stock|options?|pieces?|ones?|what you(?:'ve| have)(?: got)?)\b"
-    r"|\bwhat (?:do )?you (?:have|got)\b|\bavailable (?:one|ones|piece|pieces|option|options)\b|\bboth options\b|\blet me see\b"
+    r"|\bwhat (?:do )?you (?:have|got)\b|\bavailable (?:one|ones|piece|pieces|option|options)\b|\bboth (?:the )?options?\b|\blet me see\b"
+    r"|\b(?:check|see|know|compare)\b[^.?!]*\bprices?\b|\bprices? (?:first|before)\b"
     r"|اعرض|ورين|وريني|المتوفر|المتاح")
 
 

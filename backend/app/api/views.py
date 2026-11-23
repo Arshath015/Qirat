@@ -75,6 +75,7 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
             "piece_type": ((st.get("spec") or {}).get("piece_type") or {}).get("value"),
+            "needs_person": str(st.get("escalation") or "").startswith("customer_"),  # waiting for the jeweller to call, not for a quote
             "quick_replies": chips, "messages": conversation(ctx, case.id)}
 
 

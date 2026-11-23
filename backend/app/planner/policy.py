@@ -69,7 +69,7 @@ def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool
     qs = outstanding_questions(state, ask_below)
     if qs:
         return ["ask_customer"]
-    if exhausted_required(state, ask_below):
+    if exhausted_required(state, ask_below) and not state.defer_to_stock:  # (while stock is shown first, the gaps can wait)
         return [WAIT_JEWELLER]  # cannot proceed without a human: escalated by the loop
 
     if state.bundle_id:  # a custom + stock bundle is being decided: its own moves (planner/stock_choice.py)
