@@ -18,7 +18,7 @@ const COPY = {
       bHelp: "Bring your thumb and little finger together and wrap a strip of paper or thread round the widest part of your hand. Mark where it overlaps and measure the length in millimetres.",
       bLabel: "Length around your hand (mm)", result: (r: Json) => `Bangle size ${r.size_in}`, detail: (r: Json) => `Inside diameter ${r.size_mm} mm (${r.size_in} inch)`, use: (r: Json) => `My bangle size is ${r.size_in}`,
     },
-    calibrate: "First, hold a bank card to the screen and slide until the grey box is exactly as wide as the card.", cardWidth: "Card width",
+    calibrate: "Step 1 of 2. Hold a bank card to the screen and slide until the grey box is exactly as wide as the card.", cardWidth: "Card width", next: "Next", recal: "Re-check the card width",
     diameter: "Inside diameter (mm)", use: "Use this size", later: "I'll decide later", close: "Close", checking: "Calculating…",
     laterText: "I don't know my size, I will decide later", laterNote: "No problem. The jeweller will confirm your size before the piece is made.",
   },
@@ -35,7 +35,7 @@ const COPY = {
       bHelp: "قرّب الإبهام من الخنصر ولفّ شريطاً من الورق أو خيطاً حول أعرض جزء في يدك، وعلّم موضع التقاء الطرفين وقس طوله بالمليمتر.",
       bLabel: "الطول حول اليد (مم)", result: (r: Json) => `مقاس الإسورة ${r.size_in}`, detail: (r: Json) => `القطر الداخلي ${r.size_mm} مم (${r.size_in} إنش)`, use: (r: Json) => `مقاس إسورتي ${r.size_in}`,
     },
-    calibrate: "أولاً، ضع بطاقة بنكية على الشاشة وحرّك المؤشر حتى يصبح المربع الرمادي بعرض البطاقة تماماً.", cardWidth: "عرض البطاقة",
+    calibrate: "الخطوة 1 من 2. ضع بطاقة بنكية على الشاشة وحرّك المؤشر حتى يصبح المربع الرمادي بعرض البطاقة تماماً.", cardWidth: "عرض البطاقة", next: "التالي", recal: "إعادة ضبط عرض البطاقة",
     diameter: "القطر الداخلي (مم)", use: "استخدم هذا المقاس", later: "سأحدده لاحقاً", close: "إغلاق", checking: "جارٍ الحساب…",
     laterText: "لا أعرف مقاسي، سأحدده لاحقاً", laterNote: "لا مشكلة. سيؤكد الصائغ مقاسك قبل تصنيع القطعة.",
   },
@@ -53,6 +53,7 @@ export default function SizeFinder({ piece, lang, onUse, onLater, onClose }:
   const c = COPY[lang];
   const p = c[piece];
   const [method, setMethod] = useState<"a" | "b">("a");
+  const [step, setStep] = useState<1 | 2>(1);  // 1: match a real bank card (so millimetres are true on this screen), 2: match the ring
   const [cardPx, setCardPx] = useState(324);  // 85.6 mm at a typical 96 dpi screen; the customer matches it to a real card
   const [dia, setDia] = useState(RANGE[piece].start);
   const [wrap, setWrap] = useState("");
@@ -89,22 +90,27 @@ export default function SizeFinder({ piece, lang, onUse, onLater, onClose }:
           <button type="button" className="wa-iconbtn" aria-label={c.close} onClick={onClose}><Icon name="x" /></button>
         </header>
         <div className="size-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={method === "a"} className={method === "a" ? "on" : ""} onClick={() => setMethod("a")}>{p.a}</button>
+          <button type="button" role="tab" aria-selected={method === "a"} className={method === "a" ? "on" : ""} onClick={() => { setMethod("a"); }}>{p.a}</button>
           <button type="button" role="tab" aria-selected={method === "b"} className={method === "b" ? "on" : ""} onClick={() => setMethod("b")}>{p.b}</button>
         </div>
 
-        {method === "a" ? (
+        {method === "a" && step === 1 ? (
           <div className="size-body">
             <p className="size-help">{c.calibrate}</p>
             <div className="size-card" style={{ width: cardPx, height: cardPx * (CARD_MM.h / CARD_MM.w) }} aria-hidden="true" />
             <label className="size-slider">{c.cardWidth}
               <input type="range" aria-label={c.cardWidth} min={240} max={340} step={1} value={cardPx} onChange={(e) => setCardPx(Number(e.target.value))} />
             </label>
+            <button type="button" className="size-use" onClick={() => setStep(2)}>{c.next}</button>
+          </div>
+        ) : method === "a" ? (
+          <div className="size-body">
             <p className="size-help">{p.aHelp}</p>
             <div className="size-stage"><div className="size-circle" style={{ width: circle, height: circle }} aria-hidden="true" /></div>
             <label className="size-slider">{c.diameter}: <strong>{dia.toFixed(r.step < 1 ? 1 : 0)}</strong>
               <input type="range" aria-label={c.diameter} min={r.min} max={r.max} step={r.step} value={dia} onChange={(e) => setDia(Number(e.target.value))} />
             </label>
+            <button type="button" className="size-link" onClick={() => setStep(1)}>{c.recal}</button>
           </div>
         ) : (
           <div className="size-body">
@@ -115,12 +121,12 @@ export default function SizeFinder({ piece, lang, onUse, onLater, onClose }:
           </div>
         )}
 
-        <div className="size-result" aria-live="polite">
+        {(method === "b" || step === 2) && <div className="size-result" aria-live="polite">
           {result ? <><strong>{p.result(result)}</strong><span>{p.detail(result)}</span></> : err ? <span className="size-err" role="alert">{err}</span> : <span className="muted">{method === "b" && !wrap ? "" : c.checking}</span>}
-        </div>
+        </div>}
         <footer>
           <button type="button" className="size-later" onClick={() => onLater(c.laterText)}>{c.later}</button>
-          <button type="button" className="size-use" disabled={!result} onClick={() => result && onUse(p.use(result))}>{c.use}</button>
+          <button type="button" className="size-use" disabled={!result || (method === "a" && step === 1)} onClick={() => result && onUse(p.use(result))}>{c.use}</button>
         </footer>
         <p className="size-note">{c.laterNote}</p>
       </div>

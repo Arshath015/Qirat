@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+const next = () => fireEvent.click(screen.getByRole("button", { name: "Next" }));  // step 1 is matching a bank card
 const mount = (piece: "ring" | "bangle" = "ring", lang: "en" | "ar" = "en") => {
   const onUse = vi.fn(), onLater = vi.fn(), onClose = vi.fn();
   render(<SizeFinder piece={piece} lang={lang} onUse={onUse} onLater={onLater} onClose={onClose} />);
@@ -25,6 +26,7 @@ const mount = (piece: "ring" | "bangle" = "ring", lang: "en" | "ar" = "en") => {
 
 it("shows the size for the circle the customer matched to their ring, and sends it as a message", async () => {
   const { onUse } = mount();
+  next();
   expect(await screen.findByText("Ring size 7")).toBeTruthy();
   expect(calls.some((c) => c.includes("/sizing/ring?diameter_mm=17"))).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Use this size" }));
@@ -33,6 +35,7 @@ it("shows the size for the circle the customer matched to their ring, and sends 
 
 it("changing the slider asks the server again", async () => {
   mount();
+  next();
   await screen.findByText("Ring size 7");
   fireEvent.change(screen.getByLabelText("Inside diameter (mm)"), { target: { value: "18.2" } });
   await waitFor(() => expect(calls.some((c) => c.includes("diameter_mm=18.2"))).toBe(true));
@@ -57,6 +60,7 @@ it("an impossible measurement shows the server's message and cannot be used", as
 
 it("the bangle finder reports the standard size in inches", async () => {
   const { onUse } = mount("bangle");
+  next();
   expect(await screen.findByText("Bangle size 2.4")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Use this size" }));
   expect(onUse).toHaveBeenCalledWith("My bangle size is 2.4");
@@ -64,6 +68,7 @@ it("the bangle finder reports the standard size in inches", async () => {
 
 it("decide later sends the words that leave the size for the jeweller; Escape closes", async () => {
   const { onLater, onClose } = mount();
+  next();
   await screen.findByText("Ring size 7");
   fireEvent.click(screen.getByRole("button", { name: /decide later/ }));
   expect(onLater).toHaveBeenCalledWith("I don't know my size, I will decide later");
@@ -73,6 +78,14 @@ it("decide later sends the words that leave the size for the jeweller; Escape cl
 
 it("the Arabic sheet reads right to left with Arabic text", async () => {
   mount("ring", "ar");
+  fireEvent.click(screen.getByRole("button", { name: "التالي" }));
   expect(await screen.findByText("مقاس الخاتم 7")).toBeTruthy();
   expect(screen.getByRole("dialog").getAttribute("dir")).toBe("rtl");
+});
+
+it("the first step is only the card: no size is offered until the customer has matched it", async () => {
+  mount();
+  expect(screen.getByText(/bank card/)).toBeTruthy();
+  expect(screen.queryByText("Ring size 7")).toBeNull();
+  expect((screen.getByRole("button", { name: "Use this size" }) as HTMLButtonElement).disabled).toBe(true);
 });

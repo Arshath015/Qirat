@@ -606,3 +606,5 @@ fieldset.stones legend { padding: 0 6px; font-size: 0.85rem; font-weight: 650; c
 .size-note { margin-top: 8px; font-size: 0.74rem; color: #8696a0; text-align: center; }
 @keyframes slide-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .size-back, .size-sheet { animation: none; } }
+.size-link { border: 0; background: none; color: #00a884; font-size: 0.8rem; cursor: pointer; text-decoration: underline; }
+.size-body .size-use { width: 100%; }
