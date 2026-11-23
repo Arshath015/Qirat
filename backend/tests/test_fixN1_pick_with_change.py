@@ -385,3 +385,27 @@ def test_the_customer_can_load_their_own_photo_and_nobody_else_can(client):
     assert client.get(msg["photo_url"], headers={"X-Case-Token": "wrong"}).status_code == 404
     other = begin(client, "a ring")
     assert client.get(msg["photo_url"], headers={"X-Case-Token": other["access_token"]}).status_code == 404  # another customer's token
+
+
+# ---------------------------------------------------------------- a guessed platinum, and the stuck case the customer was told was "being checked"
+def test_a_white_metal_photo_is_gold_not_a_guessed_platinum(monkeypatch):
+    from app.spec import extract
+    spec = extract.Spec()
+    raw = extract.RawSpec(metal="platinum", colour="white", piece_type="ring")
+    extract._fill_from_llm(spec, raw, "can i get anything like this?", has_image=True)
+    assert spec.metal.value == "gold"  # nobody said platinum
+    spec2 = extract.Spec()
+    extract._fill_from_llm(spec2, raw, "a platinum ring please", has_image=False)
+    assert spec2.metal.value == "platinum"  # unless the customer does
+
+
+def test_a_case_stuck_on_pricing_tells_the_customer_a_person_will_contact_them_and_shows_in_attention_with_times(client):
+    v = begin(client, "a platinum ring with a 0.5 carat diamond, size 7")
+    for _ in range(4):
+        if v["waiting"] == "jeweller":
+            break
+        v = say(client, v, "yes" if v["pending_fields"] in (["confirm"],) else "Custom quote" if v["pending_fields"] == ["stock_choice"] else "No fixed budget")
+    assert v["waiting"] == "jeweller" and v["needs_person"] is True, (v["waiting"], v.get("needs_person"), outs(v)[-2:])
+    q = client.get("/api/jeweller/queue", headers=JW).json()
+    [c] = q["needs_attention"]
+    assert c["summary"] and c["since"] and c["started"] and "platinum" in (c["reason"] or "")

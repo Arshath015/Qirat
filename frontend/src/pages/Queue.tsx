@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { aed, ApiError, Json, jewellerApi, range } from "../api";
 import Icon from "../components/Icon";
@@ -14,6 +14,12 @@ function ago(ts: string): string {
   return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
 
+/** The absolute time next to "x min ago", so two cases from the same hour can be told apart ("23 Nov, 10:46 PM"). */
+function stamp(ts: string): string {
+  const d = new Date(ts.endsWith("Z") ? ts : `${ts}Z`);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 const flagTone = (f: string) => (f.startsWith("over_budget") || f.startsWith("unsupported") || f.startsWith("implausible") ? "bad" : "warn");
 const flagLabel = (f: string) => (f === "size_unconfirmed" ? "size to confirm" : f.replace(/[:_]/g, " "));
 
@@ -21,6 +27,7 @@ export default function Queue() {
   const [data, setData] = useState<Json | null>(null);
   const [rate18, setRate18] = useState<Json | null>(null);
   const [error, setError] = useState("");
+  const [openCase, setOpenCase] = useState<string | null>(null);
   const nav = useNavigate();
   const toast = useToast();
 
@@ -106,29 +113,46 @@ export default function Queue() {
       )}
 
       {attention.length > 0 && (
-        <section className="section">
-          <h2>Needs attention</h2>
-          {attention.map((c) => (
-            <div key={c.case_id} className="card attention" data-testid="attention-case">
-              <div className="body">
-                <div className="row between">
-                  <div><strong>{c.case_id}</strong> <span className="badge warn">Needs attention</span></div>
-                  <Link to={`/jeweller/cases/${c.case_id}/trace`}>View trace</Link>
-                </div>
-                <p style={{ margin: "8px 0 2px" }}><strong>What happened:</strong> {c.reason ?? c.price_failure ?? c.escalation}</p>
-                {c.next_step && <p className="muted small" style={{ margin: "0 0 8px" }}><strong>What to do:</strong> {c.next_step}</p>}
-                {c.request && <p className="small" style={{ margin: "0 0 8px" }}><strong>Customer asked:</strong> {c.request}</p>}
-                {(c.spec_rows ?? []).length > 0 && (
-                  <table className="spec-table small"><thead><tr><th>Detail</th><th>Value</th><th>Source</th></tr></thead><tbody>
-                    {(c.spec_rows as Json[]).map((r, i) => (
-                      <tr key={`${r.field as string}-${i}`}><td>{(r.field as string).replace(/_/g, " ")}</td><td>{String(r.value)}</td><td className="muted">{(r.source as string) ?? ""}</td></tr>
-                    ))}
-                  </tbody></table>
-                )}
-              </div>
-            </div>
-          ))}
-        </section>
+        <div className="card flush" style={{ marginTop: 18 }}>
+          <header><h2>Needs attention</h2></header>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Case</th><th>Request</th><th>What happened</th><th>Since</th></tr></thead>
+              <tbody>
+                {[...attention].sort((x, y) => String(x.since).localeCompare(String(y.since))).map((c) => {
+                  const open = openCase === c.case_id;
+                  return (
+                    <Fragment key={c.case_id}>
+                      <tr className="clickable" data-testid="attention-case" onClick={() => setOpenCase(open ? null : (c.case_id as string))} aria-expanded={open}>
+                        <td><strong>{c.case_id}</strong><div><span className="badge warn">Needs attention</span></div></td>
+                        <td><strong>{c.summary ?? "Custom request"}</strong>{c.has_photo && <> <Icon name="image" label="has a photo" /></>}<div className="muted small">{c.request}</div></td>
+                        <td>{c.reason ?? c.price_failure ?? c.escalation}<div className="muted small">{c.next_step}</div></td>
+                        <td className="muted"><strong>{c.since ? ago(c.since as string) : ""}</strong>{c.since && <div className="small">{stamp(c.since as string)}</div>}</td>
+                      </tr>
+                      {open && (
+                        <tr className="attention-detail">
+                          <td colSpan={4}>
+                            <div className="row between" style={{ marginBottom: 8 }}>
+                              <span className="muted small">Started {c.started ? stamp(c.started as string) : ""}</span>
+                              <Link to={`/jeweller/cases/${c.case_id}/trace`}>View trace</Link>
+                            </div>
+                            {(c.spec_rows ?? []).length > 0 ? (
+                              <table className="spec-table small"><thead><tr><th>Detail</th><th>Value</th><th>Source</th></tr></thead><tbody>
+                                {(c.spec_rows as Json[]).map((r, i) => (
+                                  <tr key={`${r.field as string}-${i}`}><td>{(r.label as string) ?? (r.field as string).replace(/_/g, " ")}</td><td>{String(r.value)}</td><td className="muted">{(r.source as string) ?? ""}</td></tr>
+                                ))}
+                              </tbody></table>
+                            ) : <p className="muted small">Nothing was gathered before the case stopped.</p>}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
     </div>
   );

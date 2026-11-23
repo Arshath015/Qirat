@@ -99,7 +99,8 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
             "piece_type": ((st.get("spec") or {}).get("piece_type") or {}).get("value"),
-            "needs_person": str(st.get("escalation") or "").startswith("customer_"),  # waiting for the jeweller to call, not for a quote
+            "needs_person": (str(st.get("escalation") or "").startswith("customer_")
+                            or bool(st.get("price_failure") and st.get("quote_status") in (None, "draft"))),  # waiting for the jeweller to call, not for a quote
             "quick_replies": chips, "messages": conversation(ctx, case.id)}
 
 
@@ -357,6 +358,12 @@ def attention_view(ctx, case: Case) -> dict:
             flags = spec.flags
         except Exception:  # an old or partial snapshot must not hide the case itself
             rows = []
+    by = {r["field"]: str(r["value"]) for r in rows}
+    summary = " ".join(x for x in (by.get("karat"), by.get("colour") if by.get("karat") else None, by.get("piece_type")) if x) or "Custom request"
+    if by.get("centre_stone"):
+        summary += f" with {by['centre_stone'].split(',')[0]}"
     return {"case_id": case.id, "status": "Needs attention", "reason": what, "next_step": todo,
+            "summary": summary, "since": (case.updated_at or case.created_at).isoformat(), "started": case.created_at.isoformat(),
+            "has_photo": bool(case.photos_json), "waiting_for": st.get("waiting"),
             "escalation": st.get("escalation"), "price_failure": st.get("price_failure"), "language": case.language,
             "request": first.body if first else "", "spec_rows": rows, "flags": flags}

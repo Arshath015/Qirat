@@ -27,15 +27,18 @@ it("U3: a Needs attention case shows a plain-language reason, the request and th
     needs_attention: [{
       case_id: "C-2026-0004", status: "Needs attention", escalation: "customer_did_not_answer:colour", price_failure: null,
       reason: "The customer was asked about the gold colour and did not give a usable answer.",
-      next_step: "Contact the customer, or fill the detail in yourself.", request: "18K ring with 3 diamonds",
+      next_step: "Contact the customer, or fill the detail in yourself.", request: "18K ring with 3 diamonds", summary: "18K gold ring", since: new Date(Date.now() - 5 * 60000).toISOString().replace("Z", ""), started: "2026-01-01T00:00:00",
       spec_rows: [{ field: "karat", value: "18", confidence: 0.9, source: "text", flagged: false }],
     }],
   })));
   render(<MemoryRouter><Queue /></MemoryRouter>);
-  await screen.findByTestId("attention-case");
+  const row = await screen.findByTestId("attention-case");
   expect(screen.getByText(/did not give a usable answer/)).toBeTruthy();
   expect(screen.getByText(/Contact the customer/)).toBeTruthy();
   expect(screen.getByText(/18K ring with 3 diamonds/)).toBeTruthy();
+  expect(screen.getByText("18K gold ring")).toBeTruthy();  // what the case is, at a glance
+  expect(screen.getByText(/ago$/)).toBeTruthy();  // and when it stopped
+  fireEvent.click(row);  // the spec opens under the row
   expect(screen.getByText("karat")).toBeTruthy();
   expect(screen.queryByText("customer_did_not_answer:colour")).toBeNull();
 });

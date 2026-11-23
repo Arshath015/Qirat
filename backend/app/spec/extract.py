@@ -165,6 +165,10 @@ def _fill_from_llm(spec: Spec, raw: RawSpec, text: str, has_image: bool) -> None
     for name in ("piece_type", "metal", "karat", "colour", "centre_stone_change"):
         v = getattr(raw, name)
         attr: Attr = getattr(spec, name)
+        if name == "metal" and v in ("platinum", "silver") and not _literal(v, text):
+            # a white metal in a photo is NOT platinum just because the model guessed so: the shop's pieces are gold unless the customer
+            # says otherwise (a guessed platinum made a normal white-gold request unpriceable and sent it to "needs attention")
+            v = "gold"
         if v is not None and not attr.present:
             _set(attr, v, *conf_for(v))
     if raw.budget_aed is not None and not spec.budget_aed.present:
