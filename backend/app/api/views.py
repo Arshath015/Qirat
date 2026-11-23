@@ -7,6 +7,7 @@ from pathlib import Path
 from app.approval.service import ack_required
 from app.api.catalog import catalog_url
 from app.messages.quick import quick_replies
+from app.planner.guard import help_chips
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, PriceBook, QuoteBundle, QuoteRow
 from app.pricing.types import Quote
 from app.spec.schema import Spec
@@ -64,12 +65,16 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
 
 def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
+    chips = quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", []),
+                          ((st.get("spec") or {}).get("size_candidates") or []), st.get("stock_options") or [],
+                          ((st.get("spec") or {}).get("karat_candidates") or []))
+    if st.get("help_chips") and not st.get("finished"):  # after an out-of-scope or unreadable message: the way back, as taps
+        offer_stock = bool(ctx.settings.stock_choice_enabled and st.get("stock_step") is None and not st.get("quote_id"))
+        chips = chips[:12] + help_chips(case.language, stock=offer_stock)
     return {"case_id": case.id, "status": case.status, "language": case.language, "waiting": st.get("waiting"),
             "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
-            "quick_replies": quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", []),
-                                  ((st.get("spec") or {}).get("size_candidates") or []), st.get("stock_options") or [],
-                                  ((st.get("spec") or {}).get("karat_candidates") or [])), "messages": conversation(ctx, case.id)}
+            "quick_replies": chips, "messages": conversation(ctx, case.id)}
 
 
 def stone_rows(spec: Spec, flag_below: float) -> list[dict]:
@@ -250,6 +255,8 @@ def attention_reason(escalation: str | None, price_failure: str | None) -> tuple
         fields = [_FIELD_WORDS.get(f, f) for f in esc.partition(":")[2].split(",") if f]
         return (f"The customer was asked about {', '.join(fields) or 'a required detail'} and did not give a usable answer.",
                 "Contact the customer, or fill the detail in yourself.")
+    if esc.startswith("customer_asked_for_jeweller"):
+        return ("The customer asked to talk to the jeweller.", "Contact the customer.")
     if esc == "number_check_blocked":
         return ("A message did not pass the automatic number check, so nothing was sent to the customer.",
                 "Open the trace to see which number differed.")

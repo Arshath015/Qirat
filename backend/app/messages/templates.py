@@ -27,6 +27,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
     "en": {
         "greeting": "Hello! Tell us about the piece you would like. You can send a photo, a description, or both.",
         "ask_piece_type": "What type of piece is it: ring, necklace, bracelet, earrings, pendant or bangle?",
+        "help_unsupported": "I can't help with that here, but the jeweller can. I can price custom jewellery and show you stock pieces.",
+        "help_unclear": "Sorry, I didn't catch that.",
+        "help_human": "Of course. I've asked the jeweller to contact you.",
+        "help_stuck": "I'm having trouble understanding. I've asked the jeweller to contact you.",
         "ask_karat": "Which gold karat would you like: {karat_options}?",
         "ask_karat_clarify": "You mentioned {karat_options}. Which one should we quote?",
         "ask_colour": "Which gold colour would you like: yellow, white or rose?",
@@ -78,6 +82,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
     "ar": {
         "greeting": "أهلاً بك! أخبرنا عن القطعة التي تريدها. يمكنك إرسال صورة أو وصف أو كليهما.",
         "ask_piece_type": "ما نوع القطعة: خاتم أو عقد أو سوار أو أقراط أو دلاية أو إسورة؟",
+        "help_unsupported": "لا أستطيع المساعدة في ذلك هنا، لكن الصائغ يستطيع. يمكنني تسعير المجوهرات المصممة حسب الطلب وعرض القطع المتوفرة.",
+        "help_unclear": "عذراً، لم أفهم ذلك.",
+        "help_human": "بالتأكيد. طلبت من الصائغ التواصل معك.",
+        "help_stuck": "أواجه صعوبة في الفهم. طلبت من الصائغ التواصل معك.",
         "ask_karat": "ما عيار الذهب الذي تريده: {karat_options}؟",
         "ask_karat_clarify": "ذكرت {karat_options}. أيهما تريد أن نسعّر؟",
         "ask_colour": "ما لون الذهب الذي تريده: أصفر أو أبيض أو وردي؟",

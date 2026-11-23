@@ -23,7 +23,7 @@ from app.messages import templates as T
 from app.spec import hedge, rules
 from app.tools.core import REGISTRY, ToolContext, next_id
 
-from . import policy, stock_choice
+from . import guard, policy, stock_choice
 from .policy import FINISH, WAIT_CUSTOMER, WAIT_JEWELLER
 from .state import CaseState
 
@@ -254,6 +254,8 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
         if image_path:
             acknowledge_photo(ctx, state)
         note_stock_first(ctx, state, text, [])
+        if not image_path:
+            guard_message(ctx, state, guard.classify(text))
     save_state(ctx, case, state)
     return advance(ctx, case_id)
 
@@ -264,6 +266,16 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     if detect_language(text, state.language) == "ar":
         state.language = "ar"
     state.last_customer_text = text
+    state.help_chips = False
+    kind = None if image_path else guard.classify(text)
+    if kind:  # they asked for something we do not do, or for a person: say so briefly and give them choices
+        guard_message(ctx, state, kind)
+        if kind == "human":
+            state.confirming, state.pending_fields = [], []
+        elif state.pending_fields and state.stock_step not in ("answer", "pick_answer"):
+            _reask(state)  # the open question is asked again after the message (it is not counted against the customer)
+        save_state(ctx, case, state)
+        return advance(ctx, case_id)
     if stock_choice.handle_reply(state, text, has_image=bool(image_path)):
         # an answer to the stock-or-custom question: nothing else in it to read
         state.suggestion = None
@@ -276,6 +288,7 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
     base = {"text": text, "language": state.language, "existing_spec": state.spec, "image_path": image_path,
             "asked": list(state.pending_fields), "suggestion": sug_words}
     out = None
+    spec_before = _fingerprint(state.spec)
     confirmed = [f for f in state.confirming if f in state.pending_fields]
     if confirmed and rules.is_affirmative(text) and not hedge.message_hedged(text):
         # a plain "yes" to "just to be sure, is it 18K?": confirm exactly what was read back
@@ -322,9 +335,45 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             "path": image_path,
             "expires_at": (ctx.now() + timedelta(days=ctx.settings.retention_days)).isoformat()}]
     note_stock_first(ctx, state, text, required)
+    progressed = _fingerprint(state.spec) != spec_before
+    if progressed or image_path or confirmed:
+        state.unclear_streak = 0
+    elif (required and text.strip() and not guard.is_smalltalk(text) and not state.defer_to_stock and not state.escalation
+          and not (state.spec is not None and (state.spec.size_candidates or state.spec.karat_candidates))):  # "6 or 7" was understood
+        state.unclear_streak += 1  # the message could not be read as an answer to what was asked
+        if state.unclear_streak >= guard.UNCLEAR_LIMIT:
+            post(ctx, state, "help_stuck", kind="help")
+            state.escalation = "customer_did_not_answer:" + ",".join(required)  # the same hand-over as asking twice with no usable answer
+        else:
+            post(ctx, state, "help_unclear", kind="help")
+            state.help_chips = True
+            for f in required:  # asked again below, without counting this reply as an attempt
+                state.ask_attempts[f] = max(0, state.ask_attempts.get(f, 0) - 1)
     state.pending_fields = []
     save_state(ctx, case, state)
     return advance(ctx, case_id)
+
+
+def _fingerprint(spec) -> str | None:
+    """The spec as the customer would see it change (the version counter ticks on every read, so it is left out)."""
+    return spec.model_dump_json(exclude={"version"}) if spec is not None else None
+
+
+def guard_message(ctx: ToolContext, state: CaseState, kind: str | None) -> None:
+    """One short line for an out-of-scope request or a request for a person; the choices appear with it."""
+    if kind == "human":
+        post(ctx, state, "help_human", kind="help")
+        state.escalation = "customer_asked_for_jeweller"
+    elif kind == "unsupported":
+        post(ctx, state, "help_unsupported", kind="help")
+        state.help_chips = True
+
+
+def _reask(state: CaseState) -> None:
+    for f in state.pending_fields:
+        if f not in policy.OPTIONAL_FIELDS:
+            state.ask_attempts[f] = max(0, state.ask_attempts.get(f, 0) - 1)
+    state.pending_fields, state.confirming = [], []
 
 
 def note_stock_first(ctx: ToolContext, state: CaseState, text: str, required: list[str]) -> None:

@@ -46,6 +46,9 @@ class CaseState(BaseModel):
     # the customer asked to see the available pieces before answering the remaining questions ("show me what you have, I will
     # pick the size later"): the questions are skipped while stock is shown; cleared when there is nothing to show or they want custom
     defer_to_stock: bool = False
+    # out-of-scope / unclear messages (planner/guard.py)
+    help_chips: bool = False  # show the "See stock pieces / Talk to the jeweller" choices with the current question
+    unclear_streak: int = 0  # unreadable replies in a row
     stock_step: str | None = None  # None | choose | answer | show | pick_answer | done  (the customer-facing steps)
     stock_choice: str | None = None  # stock | custom | both | skipped (the customer did not engage: the plain path runs)
     stock_options: list[dict] = Field(default_factory=list)  # the pieces offered: sku, names, exact price, score, photo path
