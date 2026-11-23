@@ -53,7 +53,8 @@ it("renders Arabic conversations right-to-left with Arabic interface text", asyn
     messages: [{ direction: "out", kind: "question", body: "ما مقاس الخاتم؟", ts: "2026-01-01T10:00:00", pdf_url: null, quote: null }] });
   const { container } = mount();
   expect(await screen.findByText("ما مقاس الخاتم؟")).toBeTruthy();
-  expect(container.querySelector('[dir="rtl"]')).not.toBeNull();
+  expect(container.querySelector(".wa-stage")!.getAttribute("dir")).toBe("ltr");  // the WhatsApp frame does not mirror
+  expect(container.querySelector(".bubble")!.getAttribute("dir")).toBe("auto");  // the message text picks its own direction
   expect(screen.getByLabelText("Your message").getAttribute("placeholder")).toBe("اكتب رسالة");
 });
 

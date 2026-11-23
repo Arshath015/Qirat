@@ -52,7 +52,7 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
       {options.map((o) => (
         <figure key={o.sku as string} className="stock-card" role="listitem">
           {o.image_url ? <img src={o.image_url as string} alt={o.name as string} loading="lazy" /> : <div className="stock-noimg" aria-hidden="true" />}
-          <figcaption>
+          <figcaption dir="auto">
             <strong>{o.name as string}</strong>
             <span className="stock-price"><small>{t.aed}</small> {aed(o.price as string)}</span>
             <span className="muted small">{t.exactPrice}</span>
@@ -76,7 +76,7 @@ function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; 
         <div className="qc-label">{q.kind === "exact" ? t.total : t.estimate}</div>
         <div className="qc-amount"><small>{t.aed}</small>{range(q.total_low, q.total_high)}</div>
       </div>
-      <p className="qc-text">{m.body}</p>
+      <p className="qc-text" dir="auto">{m.body}</p>
       {m.pdf_url && (
         <a className="wa-doc" href={m.pdf_url as string} target="_blank" rel="noreferrer">
           <span className="wa-doc-icon" aria-hidden="true"><Icon name="file" /></span>
@@ -201,7 +201,7 @@ export default function Chat() {
   const hasContent = !!text.trim() || !!file;
 
   return (
-    <div className="wa-stage" dir={uiLang === "ar" ? "rtl" : "ltr"}>
+    <div className="wa-stage" dir="ltr" lang={uiLang}>{/* the WhatsApp frame (header, profile, buttons) never mirrors; only message text changes direction */}
       <Link to="/" className="wa-home"><Icon name="back" /> Qirat demo</Link>
       <div className="wa-phone">
         <div className="wa-status" aria-hidden="true"><span>9:41</span><span className="wa-status-icons"><i className="sig" /><i className="wifi" /><i className="batt" /></span></div>
@@ -232,7 +232,7 @@ export default function Chat() {
           <div className="wa-log chat-log" aria-live="polite">
             <div className="wa-notice"><Icon name="lock" /> <span>{t.encrypted}</span></div>
             {messages.length === 0 ? (
-              <div className="welcome wa-intro">
+              <div className="welcome wa-intro" dir={uiLang === "ar" ? "rtl" : "ltr"}>
                 <span className="wa-intro-avatar" aria-hidden="true"><Logo /></span>
                 <h1>{t.title}</h1>
                 <p>{t.sub}</p>
@@ -250,7 +250,7 @@ export default function Chat() {
               const mine = m.direction === "in";
               return (
                 <div key={i} className={`msg ${m.direction}${m.sending ? " sending" : ""}${m.quote ? " has-card" : ""}`} aria-busy={m.sending ? true : undefined}>
-                  <div className="bubble">
+                  <div className="bubble" dir="auto">
                     {m.quote ? (
                       <QuoteCard m={m} t={t}
                         canAccept={(m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
@@ -300,7 +300,7 @@ export default function Chat() {
                   <div className="wa-pill">
                     <span className="wa-emoji" aria-hidden="true"><Icon name="smile" /></span>
                     <textarea
-                      value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={1} aria-label="Your message" placeholder={t.placeholder}
+                      value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={1} dir="auto" aria-label="Your message" placeholder={t.placeholder}
                       onPaste={(e) => {
                         const f = Array.from(e.clipboardData?.files ?? []).find((x) => x.type.startsWith("image/"));
                         if (!f) return;

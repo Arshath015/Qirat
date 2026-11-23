@@ -204,8 +204,6 @@ tbody tr.clickable:hover td { background: rgba(176, 26, 47, 0.1); }
 .wa-iconbtn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: #aebac1; cursor: pointer; text-decoration: none; flex: none; }
 .wa-iconbtn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .wa-iconbtn .icon { width: 20px; height: 20px; }
-[dir="rtl"] .wa-iconbtn .icon { transform: scaleX(-1); }
-[dir="rtl"] .wa-iconbtn[aria-label^="بدء"] .icon { transform: none; }
 .wa-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--grad-red); background-size: auto; color: #fff; flex: none; border: 1px solid rgba(255, 190, 196, 0.4); }
 .wa-avatar .icon { width: 21px; height: 21px; }
 .wa-title { min-width: 0; flex: 1; display: grid; line-height: 1.2; }
@@ -237,13 +235,9 @@ tbody tr.clickable:hover td { background: rgba(176, 26, 47, 0.1); }
 .bubble { position: relative; max-width: 84%; padding: 6px 9px 6px; border-radius: 9px; background: #202c33; color: #e9edef; font-size: 0.92rem; line-height: 1.38; box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.4); white-space: pre-wrap; overflow-wrap: anywhere; border: 0; }
 .msg.in .bubble { background: #005c4b; border-top-right-radius: 0; }
 .msg.out .bubble { border-top-left-radius: 0; }
-[dir="rtl"] .msg.in .bubble { border-top-right-radius: 9px; border-top-left-radius: 0; }
-[dir="rtl"] .msg.out .bubble { border-top-left-radius: 9px; border-top-right-radius: 0; }
 .msg.in .bubble::before, .msg.out .bubble::before { content: ""; position: absolute; top: 0; width: 8px; height: 13px; }
 .msg.in .bubble::before { right: -7px; background: #005c4b; clip-path: polygon(0 0, 100% 0, 0 100%); }
 .msg.out .bubble::before { left: -7px; background: #202c33; clip-path: polygon(0 0, 100% 0, 100% 100%); }
-[dir="rtl"] .msg.in .bubble::before { right: auto; left: -7px; clip-path: polygon(0 0, 100% 0, 100% 100%); }
-[dir="rtl"] .msg.out .bubble::before { left: auto; right: -7px; clip-path: polygon(0 0, 100% 0, 0 100%); }
 .msg .wa-text { white-space: pre-wrap; }
 .wa-meta { float: inline-end; display: inline-flex; align-items: center; gap: 3px; margin-block: 6px -3px; margin-inline: 14px 0; padding-inline-start: 0; font-size: 0.66rem; color: #8696a0; line-height: 1; }
 .msg.in .wa-meta { color: #99beb7; }
@@ -318,7 +312,6 @@ tbody tr.clickable:hover td { background: rgba(176, 26, 47, 0.1); }
 .wa-send:hover:not(:disabled) { background: #0bbf98; transform: scale(1.04); }
 .wa-send:disabled { cursor: default; opacity: 1; }
 .wa-send .icon { width: 21px; height: 21px; }
-[dir="rtl"] .wa-send .icon { transform: scaleX(-1); }
 .wa-pillbtn { width: 100%; border: 0; border-radius: 999px; background: #202c33; color: #00a884; font-weight: 650; padding: 11px 16px; cursor: pointer; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.4); }
 .wa-note, .wa-error { font-size: 0.78rem; padding: 4px 10px 6px; }
 .wa-note { color: #8696a0; }
@@ -579,3 +572,7 @@ fieldset.stones legend { padding: 0 6px; font-size: 0.85rem; font-weight: 650; c
 [dir="rtl"] .drawer { animation: none; }
 @media (prefers-reduced-motion: reduce) { .drawer, .drawer-back, .modal-back { animation: none; } .piece { transition: none; } }
 @media (max-width: 560px) { .stone-row { grid-template-columns: 1fr 60px auto; } .stone-row input[inputmode="decimal"], .stone-nocarat { grid-column: 1 / span 2; } }
+
+/* Arabic: only the message text changes direction (bubbles use dir="auto"); cards and carousels keep the WhatsApp layout */
+.msg.has-card .bubble, .wa-carousel { direction: ltr; }
+.wa-text { text-align: start; }
