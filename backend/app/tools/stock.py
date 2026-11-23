@@ -64,12 +64,33 @@ def _mismatch_note(ctx: ToolContext, inp: StockQuestionIn) -> None:
         wanted_colour = None
     skus = {o["sku"] for o in st["stock_options"]}
     pieces = [r for r in load_price_book(ctx.session) if r.row_type is RowType.STOCK_PIECE and r.sku in skus]
-    if not pieces or (wanted_karat is None and wanted_colour is None):
+    if not pieces:
         return
     karats = sorted({p.karat for p in pieces if p.karat}, reverse=True)
     colours = sorted({p.colour for p in pieces if p.colour})
     karat_off = wanted_karat is not None and wanted_karat not in karats
     colour_off = wanted_colour is not None and wanted_colour not in colours
+    # the centre stone's size: pieces whose main stone is far from the size asked for (3 carat asked, 0.3 offered)
+    wc = spec.centre_stone()
+    carat_note = None
+    if wc is not None and wc.carat_each is not None and wc.type not in ("", "unknown"):
+        mains = []
+        rates = {r.id: r for r in load_price_book(ctx.session) if r.row_type is RowType.STONE_RATE}
+        for p in pieces:
+            best = max(p.stones, key=lambda x: (x.carat_each or 0) * x.count, default=None)
+            if best is not None and best.carat_each is not None:
+                mains.append(best.carat_each)
+        if mains and all(not (wc.carat_each * 2 / 3 <= m <= wc.carat_each * 3 / 2) for m in mains):
+            carat_note = (wc.carat_each, sorted(set(mains)), wc.type)
+    if carat_note is not None:
+        from decimal import Decimal as _D
+        lang0 = inp.language if inp.language in T.TEMPLATES else "en"
+        from app.tools.impl import _STONE_NAMES
+        sep0 = " or " if lang0 == "en" else " أو "
+        body0 = T.render("stock_note_carat", lang0, carat_value=_D(carat_note[0]), stone=_STONE_NAMES[lang0].get(carat_note[2], carat_note[2]),
+                         stock_carats=sep0.join(T.format_number(c, lang0) for c in carat_note[1]))
+        ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="status", language=inp.language, body=body0, sent_at=ctx.now()))
+        ctx.session.flush()
     if not (karat_off or colour_off):
         return
     lang = inp.language if inp.language in T.TEMPLATES else "en"
@@ -82,9 +103,8 @@ def _mismatch_note(ctx: ToolContext, inp: StockQuestionIn) -> None:
     if colour_off:
         slots["colour"] = T.COLOURS[lang].get(wanted_colour, wanted_colour)
     name = "stock_note_both" if karat_off and colour_off else "stock_note_karat" if karat_off else "stock_note_colour"
-    composed = speak(ctx, name, inp.language, purpose="warn that the stock pieces differ from the karat or colour asked for",
-                     customer_said=inp.customer_said, **slots)
-    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="status", language=inp.language, body=composed.text, sent_at=ctx.now()))
+    body = T.render(name, lang, **slots)  # fixed text: what is said about the stock must be exactly what the code knows
+    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="status", language=inp.language, body=body, sent_at=ctx.now()))
     ctx.session.flush()
 
 
@@ -199,26 +219,27 @@ def _summary(spec: Spec, lang: str) -> str:
         first = ("" if spec.karat_options else (karat or "")) or (colour or piece or "x")
         first = first.lower()
         article = "an" if (first[:2] in ("18", "11", "8") or first[0] in "aeiou" or first[:2] == "8k") else "a"
-        parts = [f"{article} {head}"]
+        text = f"{article} {head}"
         if centre is not None and centre.type not in ("", "unknown"):
             ct = f"{n(centre.carat_each)} carat " if centre.carat_each is not None else ""
-            parts.append(f"with a {ct}{_STONE_NAMES['en'].get(centre.type, centre.type)}")
+            text += f" with a {ct}{_STONE_NAMES['en'].get(centre.type, centre.type)}"
+        extras = []
         side = spec.claimed_side_stones()
         if side:
-            s = side[0]
-            parts.append(f"and {n(sum(x.count for x in side))} side {_STONE_NAMES['en'].get(s.type, 'stone')}"
-                         + (f"s of {n(s.carat_each)} carat each" if s.carat_each is not None else "s"))
+            s0, total = side[0], sum(x.count for x in side)
+            word = _STONE_NAMES["en"].get(s0.type, "stone") + ("" if total == 1 else "s")
+            extras.append(f"plus {n(total)} side {word}" + (f" of {n(s0.carat_each)} carat each" if s0.carat_each is not None else ""))
         if spec.based_on_name:
-            parts.append(f"made like our {spec.based_on_name}")
+            extras.append(f"made like our {spec.based_on_name}")
         if spec.engraving.present:
-            parts.append(f'with the engraving "{spec.engraving.value}"')
+            extras.append(f'with the engraving "{spec.engraving.value}"')
         if spec.style_notes.present and spec.style_notes.source and spec.style_notes.source.value == "customer_modification":
-            parts.append(f'and a note for the jeweller: "{spec.style_notes.value}"')
+            extras.append(f'and a note for the jeweller: "{spec.style_notes.value}"')
         if piece in ("ring", "bangle") and spec.size.present:
-            parts.append(f"in size {n(spec.size.value.number)}")
+            extras.append(f"in size {n(spec.size.value.number)}")
         elif piece in ("ring", "bangle") and spec.size_deferred:
-            parts.append("with the size to be decided later")
-        return " ".join(parts)
+            extras.append("size to be decided later")
+        return text + "".join(f", {e}" for e in extras)
     head = " ".join(x for x in (piece, f"من الذهب {colour}" if colour else "من الذهب", f"عيار {karat}" if karat else None) if x)
     parts = [head]
     if centre is not None and centre.type not in ("", "unknown"):
@@ -235,18 +256,20 @@ def _summary(spec: Spec, lang: str) -> str:
 
 @tool("confirm_details", "Read the gathered details (and the budget) back to the customer before a custom quote is prepared.", ConfirmIn)
 def confirm_details(ctx: ToolContext, inp: ConfirmIn) -> ConfirmOut:
+    """Word for word from the templates (a few phrasings, chosen by the case), never through the wording model: it once told a
+    customer 'the second option is priced at AED 10,000' when 10,000 was their budget. What is read back must be exactly what is known."""
     from decimal import Decimal
-    from app.messages.speak import speak
-    summary = _summary(inp.spec, inp.language)
+    from app.messages import templates as T
+    lang = inp.language if inp.language in T.TEMPLATES else "en"
+    variant = ("", "_b", "_c")[sum(ord(c) for c in inp.case_id) % 3]
+    summary = _summary(inp.spec, lang)
     if inp.spec.budget_aed.present:
-        composed = speak(ctx, "readback_budget", inp.language, purpose="read the details back and ask whether the budget is fixed",
-                         customer_said=inp.customer_said, summary=summary, budget=Decimal(str(inp.spec.budget_aed.value)))
+        body = T.render("readback_budget" + variant, lang, summary=summary, budget=Decimal(str(inp.spec.budget_aed.value)))
     else:
-        composed = speak(ctx, "readback", inp.language, purpose="read the details back and ask if they are right",
-                         customer_said=inp.customer_said, summary=summary)
-    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language, body=composed.text, sent_at=ctx.now()))
+        body = T.render("readback" + variant, lang, summary=summary)
+    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language, body=body, sent_at=ctx.now()))
     ctx.session.flush()
-    return ConfirmOut(message=composed.text)
+    return ConfirmOut(message=body)
 
 
 # ---------------------------------------------------------------- approval and sending

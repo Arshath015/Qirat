@@ -232,3 +232,34 @@ def test_yes_but_cheaper_is_recorded_for_the_jeweller_and_nothing_is_promised(cl
     assert not any("adjust" in b.lower() or "discount" in b.lower() for b in outs(v)[-1:]), outs(v)[-1]
     d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
     assert any(r["field"] == "customer_note" and "lower" in r["value"] for r in d["spec_rows"])
+
+
+def test_the_stock_note_also_covers_the_stone_size_and_is_fixed_text(client):
+    v = begin(client, "a yellow gold ring with an emerald 3 carat, 22K, size 7")
+    v = say(client, v, "Stock options")
+    notes = [b for b in outs(v) if b.startswith("Please note")]
+    assert any("3 carat emerald" in b for b in notes), outs(v)[-4:]
+    assert next(b for b in notes if "3 carat emerald" in b).endswith("We can make a custom piece with a 3 carat emerald.")
+
+
+def test_the_read_back_is_fixed_text_that_never_calls_the_budget_a_price(client):
+    from app.tools.stock import _summary
+    v = say(client, begin(client, "a yellow gold ring with an emerald 0.3 carat, 22K, size 7, budget AED 10000"), "Custom quote")
+    last = outs(v)[-1]
+    assert "AED 10,000" in last and "priced at" not in last and "price" not in last.lower().replace("prepare your quote", ""), last
+    assert last.count("AED") == 1
+
+
+def test_a_summary_reads_naturally_with_commas():
+    from app.spec.schema import Attr, Spec, StoneSpec
+    from decimal import Decimal as D
+    sp = Spec()
+    sp.piece_type, sp.karat, sp.colour = Attr(value="ring", confidence=1), Attr(value=22, confidence=1), Attr(value="yellow", confidence=1)
+    sp.stones.value = [StoneSpec(type="emerald", carat_each=D("0.3"), role="center"), StoneSpec(type="diamond", count=10, carat_each=D("0.05"), role="side")]
+    for st in sp.stones.value:
+        st.stamp(1.0, "customer_answer")
+    sp.size_deferred = True
+    sp.based_on_name = "Yellow gold emerald solitaire ring"
+    from app.tools.stock import _summary
+    assert _summary(sp, "en") == ("a 22K yellow gold ring with a 0.3 carat emerald, plus 10 side diamonds of 0.05 carat each, "
+                                   "made like our Yellow gold emerald solitaire ring, size to be decided later")

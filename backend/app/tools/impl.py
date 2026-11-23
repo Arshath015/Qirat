@@ -193,7 +193,8 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
         if counted and known:
             if n == 1:
                 return "ask_side_stone_carat_one", {"stone": _STONE_WORDS[lang].get(s.type, "") or ("stone" if lang == "en" else "الحجر")}
-            return "ask_side_stone_carat", {"count": n, "stone": _STONE_WORDS[lang].get(s.type, "")}
+            word = _STONE_WORDS[lang].get(s.type, "")
+            return "ask_side_stone_carat", {"count": n, "stone": word + "s" if lang == "en" and word and not word.endswith("s") and n > 1 else word}
         return "ask_side_stone_carat_generic", {}
     if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
         return _confirm_part(field, spec, lang)

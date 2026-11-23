@@ -50,6 +50,11 @@ TEMPLATES: dict[str, dict[str, str]] = {
                             "or would you like to change something?"),
         "readback_budget": ("Before I prepare your quote, let me check I have this right: {summary}, with a budget of AED {budget}. "
                                    "Is that all correct, and is the budget fixed or is there some room?"),
+        "readback_b": "Let me make sure I have this right before I prepare your quote: {summary}. Is everything correct, or would you like to change something?",
+        "readback_c": "Here is what I have so far: {summary}. Is that all correct, or would you like to change something?",
+        "readback_budget_b": ("Let me make sure I have this right before I prepare your quote: {summary}, with a budget of AED {budget}. "
+                              "Is everything correct, and is the budget fixed or is there some room?"),
+        "readback_budget_c": "Here is what I have so far: {summary}, with a budget of AED {budget}. Is that all correct, and is the budget fixed or flexible?",
         "readback_change": "Of course. What would you like to change?",
         "ask_stone_carat_clarify": "We can make the {stone} in either size. You mentioned {carat_options} carat: which one would you like?",
         "ask_colour": "Which gold colour would you like: yellow, white or rose?",
@@ -68,6 +73,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
                              "We can make a custom piece in {karat_value}K."),
         "stock_note_colour": ("Please note: none of these pieces is {colour} gold. The closest we have are {stock_colours} gold. "
                               "We can make a custom piece in {colour} gold."),
+        "stock_note_carat": ("Please note: none of these pieces has a {carat_value} carat {stone}. The closest we have are about {stock_carats} "
+                             "carat. We can make a custom piece with a {carat_value} carat {stone}."),
         "stock_note_both": ("Please note: none of these pieces is {karat_value}K {colour} gold, as you asked. The closest we have are "
                             "{stock_karats} {stock_colours} gold. We can make a custom piece exactly to your spec."),
         "order_confirmed": ("Thank you, your order is confirmed. Your reference is {ref}. Our workshop will start on your piece "
@@ -133,6 +140,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "readback": "قبل أن أجهّز عرض السعر، أتأكد أنني فهمت طلبك: {summary}. هل كل شيء صحيح، أم تريد تغيير شيء؟",
         "readback_budget": ("قبل أن أجهّز عرض السعر، أتأكد أنني فهمت طلبك: {summary}، وميزانيتك {budget} درهم. "
                                    "هل كل شيء صحيح، وهل الميزانية ثابتة أم يوجد مجال؟"),
+        "readback_b": "للتأكد قبل أن أجهّز عرض السعر: {summary}. هل كل شيء صحيح، أم تريد تغيير شيء؟",
+        "readback_c": "هذا ما لدي حتى الآن: {summary}. هل هو صحيح، أم تريد تغيير شيء؟",
+        "readback_budget_b": "للتأكد قبل أن أجهّز عرض السعر: {summary}، وميزانيتك {budget} درهم. هل كل شيء صحيح، وهل الميزانية ثابتة أم يوجد مجال؟",
+        "readback_budget_c": "هذا ما لدي حتى الآن: {summary}، وميزانيتك {budget} درهم. هل هو صحيح، وهل الميزانية ثابتة أم مرنة؟",
         "readback_change": "بالتأكيد. ماذا تريد أن تغيّر؟",
         "ask_stone_carat_clarify": "يمكننا صنع {stone} بأي من الحجمين. ذكرت {carat_options} قيراط: أيهما تريد؟",
         "ask_colour": "ما لون الذهب الذي تريده: أصفر أو أبيض أو وردي؟",
@@ -151,6 +162,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
                              "يمكننا صنع قطعة مخصصة بعيار {karat_value}."),
         "stock_note_colour": ("ملاحظة: لا توجد بين هذه القطع قطعة بذهب {colour}. أقرب ما لدينا هو ذهب {stock_colours}. "
                               "يمكننا صنع قطعة مخصصة بذهب {colour}."),
+        "stock_note_carat": ("ملاحظة: لا توجد بين هذه القطع قطعة بحجر {stone} بوزن {carat_value} قيراط. أقرب ما لدينا حوالي {stock_carats} قيراط. "
+                             "يمكننا صنع قطعة مخصصة بحجر {stone} بوزن {carat_value} قيراط."),
         "stock_note_both": ("ملاحظة: لا توجد بين هذه القطع قطعة بعيار {karat_value} وبذهب {colour} كما طلبت. أقرب ما لدينا هو "
                             "{stock_karats} بذهب {stock_colours}. يمكننا صنع قطعة مخصصة تماماً حسب مواصفاتك."),
         "order_confirmed": "شكراً لك، تم تأكيد طلبك. رقمك المرجعي {ref}. سيبدأ الورشة العمل على قطعتك وسنوافيك بالمستجدات هنا.",

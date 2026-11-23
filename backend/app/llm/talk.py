@@ -49,7 +49,7 @@ SYSTEM = (
     "drop or change any fact, question or offer, and do not ask anything the draft does not ask. (2) Keep every {{placeholder}} "
     "from the draft exactly as written, in curly braces. Never write any number, digit, amount or number word yourself. You MAY "
     "use a placeholder listed under optional to acknowledge something the customer told us, such as their own budget. "
-    "(3) At most three short sentences. (4) Do not invent prices, discounts, delivery times or promises. "
+    "(3) At most three short sentences. (4) Do not invent prices, discounts, delivery times or promises. (5) A figure listed under " "optional is the CUSTOMER'S OWN number (their budget): never call it a price, a cost or the price of any piece. "
     'Reply with ONLY JSON: {{"text": "<the rewritten message>"}}.'
 )
 
