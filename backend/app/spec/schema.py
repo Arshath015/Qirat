@@ -138,6 +138,7 @@ class Spec(BaseModel):
     stone_count_change: Attr[int] = Field(default_factory=Attr)
     # the customer said "6 or 7": neither is chosen for them. Kept so the next question can offer exactly those two.
     size_candidates: list[Decimal] = Field(default_factory=list)
+    karat_candidates: list[int] = Field(default_factory=list)  # likewise "18 or 21" for the karat
     reference_images: list[str] = Field(default_factory=list)
     photo: PhotoReading | None = None
     flags: list[str] = Field(default_factory=list)
@@ -199,6 +200,8 @@ class Spec(BaseModel):
         self.sync_stones()
         if self.size.present:
             self.size_candidates = []
+        if self.karat.present:
+            self.karat_candidates = []
         flags: list[str] = []
         for name in ("piece_type", "karat", "colour", "stones", "size"):
             a: Attr = getattr(self, name)

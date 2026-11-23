@@ -201,6 +201,10 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
             return "ask_size_clarify", {"size_options": sep.join(T.format_number(c, lang) for c in spec.size_candidates)}
         return ("ask_size_ring" if spec.piece_type.value in (None, "ring") else "ask_size_length"), {}
     if field == "karat":
+        if spec.karat_candidates:  # "18 or 21": offer exactly those, instead of repeating the whole list
+            sep = " or " if lang == "en" else " أو "
+            names = [f"{T.format_number(k, lang)}K" if lang == "en" else T.format_number(k, lang) for k in spec.karat_candidates]
+            return "ask_karat_clarify", {"karat_options": sep.join(names)}
         return "ask_karat", {"karat_options": T.karat_options(lang)}
     if field == "stone_carat":
         stone = _stone_phrase(spec, lang)

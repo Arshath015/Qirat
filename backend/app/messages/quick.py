@@ -30,7 +30,8 @@ NONE_OF_THESE = {"en": ("None of these", "None of these, a custom quote"), "ar":
 
 
 def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confirming: list[str] | None = None,
-                  size_options: list | None = None, stock_options: list[dict] | None = None) -> list[dict]:
+                  size_options: list | None = None, stock_options: list[dict] | None = None,
+                  karat_candidates: list | None = None) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
     for field in pending:
@@ -46,9 +47,9 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
             out.append({"field": field, "label": NONE_OF_THESE[lang][0], "value": NONE_OF_THESE[lang][1]})
         elif field == "size" and size_options:  # undecided between two sizes: one tap for each
             out += [{"field": field, "label": format_number(Decimal(str(c)), lang), "value": str(c)} for c in size_options]
-        elif field == "karat":
+        elif field == "karat":  # undecided between two karats: one tap for each of those, not the whole list
             out += [{"field": field, "label": f"{format_number(k, lang)}K" if lang == "en" else f"{format_number(k, lang)}",
-                     "value": f"{k}K" if lang == "en" else f"عيار {k}"} for k in KARATS]
+                     "value": f"{k}K" if lang == "en" else f"عيار {k}"} for k in (karat_candidates or KARATS)]
         elif field == "colour":
             out += [{"field": field, "label": label, "value": label} for label in COLOUR[lang].values()]
         elif field == "piece_type":

@@ -61,13 +61,37 @@ def _earliest(text: str, mapping: dict[str, list[str]]) -> str | None:
     return best[1] if best else None
 
 
-def extract_karat(t: str) -> int | None:
-    for pat in (r"\b(\d{1,2})\s*(?:k|kt|karat|carat)\b", r"\bkarat\s*(\d{1,2})\b", r"عيار\s*(\d{1,2})", r"(\d{1,2})\s*قيراط\s*ذهب"):
+_KARAT_CUES = (r"\b(\d{1,2})\s*(?:k|kt|karat|carat)\b", r"\bkarat\s*(\d{1,2})\b", r"عيار\s*(\d{1,2})", r"(\d{1,2})\s*قيراط\s*ذهب")
+
+
+def _cued_karats(t: str) -> list[int]:
+    out: list[int] = []
+    for pat in _KARAT_CUES:
         for m in re.finditer(pat, t):
             n = int(m.group(1))
-            if n in KARATS:
-                return n
-    return None
+            if n in KARATS and n not in out:
+                out.append(n)
+    return out
+
+
+def extract_karat_alternatives(t: str, bare: bool = False) -> list[int]:
+    """Two or more karats offered as a choice ("18 or 21", "18K or 21K"): the customer has not chosen. ``bare`` also counts plain
+    numbers (only safe when the customer is answering a karat question)."""
+    if not re.search(r"\bor\b|او|/", t):
+        return []
+    found = _cued_karats(t)
+    if bare:
+        for n in (int(x) for x in re.findall(r"(?<![\d.])(\d{1,2})(?![\d.])", t)):
+            if n in KARATS and n not in found:
+                found.append(n)
+    return found if len(found) >= 2 else []
+
+
+def extract_karat(t: str) -> int | None:
+    found = _cued_karats(t)
+    if len(found) >= 2 and extract_karat_alternatives(t):
+        return None  # "18K or 21K" is not an answer: nothing is picked for the customer
+    return found[0] if found else None
 
 
 def _num(s: str) -> Decimal | None:
@@ -233,6 +257,8 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
     t = prepare(text).strip()
     if has_alternatives(t) and field in ("size", "karat", "stone_carat"):
         return None  # "6 or 7": the customer has not chosen
+    if field == "karat" and extract_karat_alternatives(t, bare=True):
+        return None  # "18K or 21", "18 or 21K": two karats, still no choice
     # a hedged answer is still an answer ("maybe 7", "7 i think?", "around 7"): read the value, the caller caps its confidence
     core = re.sub(r"\s+", " ", _HEDGE_WORDS.sub(" ", t)).strip(" .,!?؟،")
     bare = re.fullmatch(r"(?:size\s*|مقاس\s*|عيار\s*)?(\d+(?:\.\d+)?)\s*(k|kt|karat|cm|سم)?", core)
