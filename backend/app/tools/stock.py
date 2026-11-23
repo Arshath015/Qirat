@@ -223,6 +223,8 @@ def _summary(spec: Spec, lang: str) -> str:
         if centre is not None and centre.type not in ("", "unknown"):
             ct = f"{n(centre.carat_each)} carat " if centre.carat_each is not None else ""
             text += f" with a {ct}{_STONE_NAMES['en'].get(centre.type, centre.type)}"
+            if centre.carat_each is None and spec.carat_deferred:
+                text += " (its size matched to your photo by the jeweller)"
         extras = []
         side = spec.claimed_side_stones()
         if side:

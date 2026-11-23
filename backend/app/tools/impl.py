@@ -401,6 +401,8 @@ def spec_to_request(spec: Spec, sku: str | None, confirmed_weight_g, making_over
     for s in spec.stones.value or []:
         if s.type in ("", "unknown") or (s.role == "side" and not s.claimed):
             continue  # seen only in the photo: listed for the jeweller (see photo_stone_note), never priced on a guess
+        if s.role == "center" and s.carat_each is None and spec.carat_deferred:
+            continue  # "idk, like the image": the jeweller sizes this stone from the photo; the estimate leaves it out and says so
         stones.append(StoneRequest(type=s.type, quality=s.quality, count=s.count, carat_each=s.carat_each, role=s.role))
     return PriceRequest(sku=sku, karat=spec.karat.value, piece_type=spec.piece_type.value, size_class=size_class,
                         stones=stones, confirmed_weight_g=confirmed_weight_g, making_override_aed=making_override_aed)
@@ -471,6 +473,12 @@ def price_quote(ctx: ToolContext, inp: PriceQuoteIn) -> PriceQuoteOut:
     qid = next_id(ctx.session, QuoteRow, "Q", now)
     # (a stock piece's own stones are all priced; the "stones seen in your photo are not included" note is for custom estimates)
     flags = [*inp.spec.flags, *(apply_spec_notes(quote, inp.spec, notes) if inp.sku is None else notes)]
+    centre0 = inp.spec.centre_stone()
+    if inp.spec.carat_deferred and centre0 is not None and centre0.carat_each is None and inp.sku is None:
+        stone_note = (f"The centre stone ({centre0.type}) is NOT included in this estimate: the customer does not know its size and "
+                      "wants it like the reference photo. The jeweller sizes and prices it.")
+        if stone_note not in quote.assumptions:
+            quote.assumptions.append(stone_note)
     if inp.spec.engraving.present:
         engr = f'Engraving ("{inp.spec.engraving.value}") is not included in this price; the jeweller confirms its cost.'
         if engr not in quote.assumptions:

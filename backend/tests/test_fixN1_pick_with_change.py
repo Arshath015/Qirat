@@ -280,3 +280,57 @@ def test_a_bare_yes_to_stock_or_custom_is_asked_again_not_guessed(client):
     assert [c["label"] for c in v["quick_replies"]] == ["Stock options", "Custom quote", "Both"]
     v = say(client, v, "ok")  # still not an answer after one explanation: the plain path, not a loop
     assert v["pending_fields"] != ["stock_choice"]
+
+
+# ---------------------------------------------------------------- "idk, I want just like the image" (stone size left to the jeweller)
+def test_reading_idk_like_the_image():
+    from app.spec import rules as r
+    for t in ("idk, i want just like the image", "I don't know, same as the photo", "not sure, like the picture", "no idea", "up to you"):
+        assert r.wants_detail_later(r.prepare(t)), t
+    assert not r.wants_detail_later(r.prepare("half a carat please"))
+
+
+def test_idk_like_the_image_moves_on_quotes_without_the_stone_and_tells_the_jeweller(client):
+    v = begin(client, "a yellow gold ring with an emerald, 22K, size 7")
+    assert "stone_carat" in v["pending_fields"]
+    assert "Not sure, like my photo" in [c["label"] for c in v["quick_replies"]]
+    v = say(client, v, "idk, i want just like the image")
+    assert "stone_carat" not in v["pending_fields"], (v["pending_fields"], outs(v)[-2:])
+    assert "Sorry, I didn't catch that." not in outs(v)
+    for _ in range(4):  # skip over any further questions (budget, stock or custom, the read-back)
+        if v["waiting"] == "jeweller":
+            break
+        text = ("Custom quote" if v["pending_fields"] == ["stock_choice"] else "No fixed budget" if v["pending_fields"] == ["budget_aed"] else "yes")
+        v = say(client, v, text)
+    assert v["waiting"] == "jeweller", (v["pending_fields"], outs(v)[-2:])
+    q = pending(client)[0]
+    d = client.get(f"/api/jeweller/quotes/{q['quote_id']}", headers=JW).json()
+    assert "stone_size_unconfirmed" in d["flags"]
+    assert any("centre stone (emerald) is NOT included" in a for a in d["quote"]["assumptions"])
+    assert not any(l["label"].startswith("emerald") for l in d["quote"]["lines"])  # no invented stone price
+    assert any(r["field"] == "centre_stone" and "matched to the photo" in r["value"] for r in d["spec_rows"])
+
+
+def test_idk_to_the_karat_gets_advice_and_the_same_choices_then_a_person_on_the_second_idk(client):
+    v = begin(client, "a ring please")
+    assert v["pending_fields"] == ["karat"]
+    v = say(client, v, "idk")
+    assert "Sorry, I didn't catch that." not in outs(v)
+    assert any(b.startswith("No problem. 22K is the classic choice") for b in outs(v)), outs(v)[-2:]
+    assert v["pending_fields"] == ["karat"] and "22K" in [c["label"] for c in v["quick_replies"]] and v["waiting"] == "customer"
+    v = say(client, v, "not sure honestly")
+    assert v["waiting"] == "jeweller" and any("asked the jeweller to contact you" in b for b in outs(v))
+
+
+def test_idk_to_the_gold_colour_gets_advice(client):
+    v = begin(client, "an 18K ring with a 0.5 carat diamond, size 7")
+    assert v["pending_fields"] == ["colour"]
+    v = say(client, v, "idk")
+    assert any(b.startswith("No problem. Yellow gold is the traditional choice") for b in outs(v))
+    assert v["pending_fields"] == ["colour"]
+
+
+def test_a_real_karat_in_the_same_message_is_not_treated_as_idk(client):
+    v = say(client, begin(client, "a ring please"), "not sure but maybe 18k")
+    assert "karat" not in v["pending_fields"] or v["pending_fields"] == ["karat"]  # read as a (hedged) answer, never as 'idk'
+    assert not any(b.startswith("No problem.") for b in outs(v))

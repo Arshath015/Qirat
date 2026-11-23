@@ -289,6 +289,22 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         state.help_chips = False
         save_state(ctx, case, state)
         return advance(ctx, case_id)
+    advised = next((f for f in state.pending_fields if f in ("karat", "colour")), None)
+    if (advised and state.spec is not None and state.spec.is_missing(advised) and not image_path and len(text.split()) <= 10 and rules.wants_detail_later(rules.prepare(text))
+            and not rules.extract_karat(rules.prepare(text)) and rules.parse_answer("colour", text) is None):
+        # "idk" to the karat or the colour: a short piece of advice and the same choices, not "sorry, I didn't catch that". A second
+        # "idk" is handed to the jeweller, who advises in person.
+        if advised in state.advised:
+            state.escalation = "customer_did_not_answer:" + advised
+            post_fixed(ctx, state, "help_handover")
+            state.pending_fields, state.confirming = [], []
+        else:
+            state.advised.append(advised)
+            post_fixed(ctx, state, "advice_karat" if advised == "karat" else "advice_colour", karat_a=22, karat_b=18)
+            _reask(state)
+            state.last_customer_text = None
+        save_state(ctx, case, state)
+        return advance(ctx, case_id)
     kind = None if image_path else guard.classify(text)
     if kind:  # they asked for something we do not do, or for a person: say so briefly and give them choices
         guard_message(ctx, state, kind)

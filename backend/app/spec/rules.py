@@ -213,6 +213,18 @@ _SIZE_LATER = re.compile(
     r"لا اعرف|ما اعرف|مش عارف|مو متاكد|لست متاكد|لاحقا|بعدين|في المحل|اجرب|اقيس")
 
 
+_DETAIL_LATER = re.compile(
+    r"\bidk\b|don'?t know|do not know|dont know|not sure|no idea|unsure|you decide|up to you|"
+    r"(?:just |exactly |same )?(?:like|as|same as) (?:the |this |that |in the )?(?:image|photo|picture|pic|reference|one i sent|one in)|"
+    r"as (?:in|shown in|per) (?:the )?(?:image|photo|picture)|the same as (?:the )?(?:image|photo|picture)|"
+    r"لا اعرف|ما اعرف|مش عارف|مثل الصورة|زي الصورة|نفس الصورة")
+
+
+def wants_detail_later(t: str) -> bool:
+    """'idk, I want just like the image': the customer cannot say a stone's size and points at the photo."""
+    return bool(_DETAIL_LATER.search(t))
+
+
 def wants_size_later(t: str) -> bool:
     """'I don't know my size', 'I'll try it on in the shop', 'see the size later': the size is left for the jeweller."""
     return bool(_SIZE_LATER.search(t))

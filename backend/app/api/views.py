@@ -113,6 +113,8 @@ def stone_rows(spec: Spec, flag_below: float) -> list[dict]:
         text = f"{s.count} x {what}" if s.role == "side" else what
         if s.carat_each is not None:
             text += f", {s.carat_each} ct" + (" each" if s.role == "side" else "")
+        elif s.role == "center" and spec.carat_deferred:
+            text += ", size to be matched to the photo"
         sources = sorted({p.source for p in provs if p.source})
         rows.append({"field": "centre_stone" if s.role == "center" else "side_stones", "value": text,
                      "confidence": low.confidence, "source": ", ".join(sources) or None,

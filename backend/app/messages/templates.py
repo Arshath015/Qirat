@@ -35,6 +35,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
                                 "estimate that the jeweller confirms. Which would you like: stock options, a custom quote, or both?"),
         "help_pick_again": ("These are the closest pieces we have in stock. Tap one to choose it, tell me which one you mean, or choose "
                             "None of these and I will prepare a custom quote."),
+        "advice_karat": ("No problem. {karat_a}K is the classic choice for gold jewellery, and {karat_b}K is the usual choice for a piece set "
+                         "with stones because it is harder-wearing. Which would you like? You can also tap Talk to the jeweller."),
+        "advice_colour": ("No problem. Yellow gold is the traditional choice, rose gold looks warm and modern, and white gold suits "
+                          "diamonds. Which would you like?"),
         "handover_wait": "Noted. The jeweller already has your request and will contact you shortly.",
         "help_handover": "I could not get everything I need to price this, so I've asked the jeweller to contact you.",
         "help_human": "Of course. I've asked the jeweller to contact you.",
@@ -128,6 +132,9 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "help_choice_explain": ("القطعة الجاهزة مصنوعة مسبقاً وسعرها نهائي. القطعة المخصصة تُصنع حسب مواصفاتك وسعرها تقديري يؤكده الصائغ. "
                                 "ماذا تفضل: خيارات المخزون أم عرض مخصص أم الاثنين؟"),
         "help_pick_again": "هذه أقرب القطع المتوفرة لدينا. اضغط على قطعة لاختيارها، أو أخبرني أيها تقصد، أو اختر لا شيء منها لأجهّز لك عرضاً مخصصاً.",
+        "advice_karat": ("لا مشكلة. عيار {karat_a} هو الخيار الكلاسيكي للمجوهرات الذهبية، وعيار {karat_b} هو المعتاد للقطع المرصعة لأنه أكثر متانة. "
+                         "أيهما تفضل؟ ويمكنك أيضاً الضغط على التحدث مع الصائغ."),
+        "advice_colour": "لا مشكلة. الذهب الأصفر هو الخيار التقليدي، والوردي دافئ وعصري، والأبيض يناسب الألماس. أيها تفضل؟",
         "handover_wait": "تم التسجيل. الصائغ لديه طلبك وسيتواصل معك قريباً.",
         "help_handover": "لم أستطع الحصول على كل ما يلزم للتسعير، لذلك طلبت من الصائغ التواصل معك.",
         "help_human": "بالتأكيد. طلبت من الصائغ التواصل معك.",

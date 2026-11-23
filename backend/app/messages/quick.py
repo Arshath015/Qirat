@@ -96,4 +96,6 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
                 out.append({"field": field, "label": YES[lang], "value": "yes" if lang == "en" else "نعم"})
             out += [{"field": field, "label": f"{format_number(c, lang)} ct" if lang == "en" else f"{format_number(c, lang)} قيراط",
                      "value": f"{c} carat" if lang == "en" else f"{c} قيراط"} for c in CARAT_OPTIONS_SHORT]
+            out.append({"field": field, "label": "Not sure, like my photo" if lang == "en" else "لست متأكداً، مثل صورتي",
+                        "value": "I don't know the size, I want it just like the photo" if lang == "en" else "لا أعرف الحجم، أريده مثل الصورة"})
     return out[:14]

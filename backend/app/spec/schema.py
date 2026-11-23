@@ -149,6 +149,9 @@ class Spec(BaseModel):
     # is still to be confirmed and the jeweller settles it before the piece is made
     size_deferred: bool = False
     # the customer picked a stock piece but wants it changed ("the 2nd one, but in 22K"): a custom piece made like that one
+    # "idk, I want just like the image": the centre stone's size is left to the jeweller, who matches it to the photo; the estimate then
+    # leaves that stone out and says so
+    carat_deferred: bool = False
     based_on_sku: str | None = None
     based_on_name: str | None = None
     budget_flex: str | None = None  # the customer's answer to "is the budget fixed?": "fixed" | "flexible"
@@ -220,6 +223,7 @@ class Spec(BaseModel):
         c = self.centre_stone()
         if c is not None and c.carat_each is not None:
             self.carat_candidates = []
+            self.carat_deferred = False
         if self.karat.present and not self.karat.hedged:
             self.karat_candidates = []
             self.karat_options = []
@@ -259,6 +263,8 @@ class Spec(BaseModel):
                 flags.append("photo:two_tone")
             if self.photo.warnings:
                 flags.append("photo:low_quality")
+        if self.carat_deferred and self.centre_stone() is not None:
+            flags.append("stone_size_unconfirmed")  # the jeweller matches the centre stone's size to the photo
         self.flags = flags
         # Weakest present core field; 0 if the piece type or karat is still unknown.
         present = [getattr(self, n).confidence for n in ("piece_type", "karat", "colour", "stones", "size")
@@ -321,7 +327,8 @@ class Spec(BaseModel):
             if centre.p("type").confidence < max(ask_below, KARAT_ASK_BELOW):
                 out.append("stone_type")
             # A stone without a carat weight cannot be priced per carat (pearls are priced per piece); a hedged one is re-asked.
-            if centre.type != "pearl" and (centre.carat_each is None or centre.p("carat").confidence < ask_below):
+            if (centre.type != "pearl" and not self.carat_deferred
+                    and (centre.carat_each is None or centre.p("carat").confidence < ask_below)):
                 out.append("stone_carat")
         # ANY stone that is priced needs its type and weight settled first (F3.3: a case with only side stones was priced
         # without asking and failed with "Carat weight needed to price diamond x3")

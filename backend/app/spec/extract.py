@@ -345,6 +345,14 @@ def apply_corrections(existing: Spec | None, text: str) -> tuple[Spec | None, li
     return out, changed
 
 
+def _note_carat_deferred(spec: Spec, text: str, asked: list[str]) -> None:
+    """'idk, I want just like the image' to 'what carat size?': the stone's size is left for the jeweller to match to the photo."""
+    if "stone_carat" not in asked or not spec.is_missing("stone_carat") or spec.carat_candidates:
+        return
+    if rules.wants_detail_later(rules.prepare(text)):
+        spec.carat_deferred = True
+
+
 def _note_size_deferred(spec: Spec, text: str, asked: list[str]) -> None:
     """'I don't know my size' / 'I will try it on in the shop': a ring or bangle size can wait for the jeweller. Only when the size is
     what is being asked about (or named in the message), so 'I am not sure about the karat' never defers the size."""
@@ -651,4 +659,5 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
     _note_karat_candidates(merged, text, asked or [])
     _note_carat_candidates(merged, text, asked or [])
     _note_size_deferred(merged, text, asked or [])
+    _note_carat_deferred(merged, text, asked or [])
     return ExtractionResult(spec=refresh(merged), method=method, events=events, accepts_suggestion=accepts)
