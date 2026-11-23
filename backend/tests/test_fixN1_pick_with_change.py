@@ -354,3 +354,34 @@ def test_pick_with_a_change_after_the_size_was_asked_twice_asks_the_size_not_a_h
     assert v["waiting"] != "jeweller", outs(v)[-2:]
     assert not any("asked the jeweller to contact you" in b for b in outs(v))
     assert v["pending_fields"] == ["size"], v["pending_fields"]
+
+
+# ---------------------------------------------------------------- the first reply and the customer's own photo
+def test_the_first_reply_is_one_message_with_a_greeting_and_the_greeting_varies_between_cases(client):
+    from app.messages.greetings import GREETINGS, greeting
+    firsts = []
+    for i in range(6):
+        v = begin(client, f"a ring please {i}")
+        bodies = outs(v)
+        assert len(bodies) == 1, bodies
+        assert any(bodies[0].startswith(g) for g in GREETINGS["en"]["text"]), bodies[0]
+        firsts.append(bodies[0].split("!")[0])
+        v = say(client, v, "18K")  # later messages carry no greeting
+        assert not any(outs(v)[-1].startswith(g) for g in GREETINGS["en"]["text"])
+    assert len(set(firsts)) >= 3, firsts
+    assert greeting("C-2026-0001", "en", False) == greeting("C-2026-0001", "en", False)  # stable for one case
+
+
+def test_the_customer_can_load_their_own_photo_and_nobody_else_can(client):
+    png = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0"
+           b"\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82")
+    r = client.post("/api/cases", data={"text": "like this please", "consent": "true"}, files={"image": ("a.png", png, "image/png")})
+    v = r.json()
+    msg = next(m for m in v["messages"] if m["direction"] == "in")
+    assert msg["has_image"] and msg["photo_url"].startswith(f"/api/cases/{v['case_id']}/photo/")
+    ok = client.get(msg["photo_url"], headers={"X-Case-Token": v["access_token"]})
+    assert ok.status_code == 200 and ok.content[:4] == b"\x89PNG"
+    assert client.get(msg["photo_url"]).status_code == 404  # no token
+    assert client.get(msg["photo_url"], headers={"X-Case-Token": "wrong"}).status_code == 404
+    other = begin(client, "a ring")
+    assert client.get(msg["photo_url"], headers={"X-Case-Token": other["access_token"]}).status_code == 404  # another customer's token

@@ -46,7 +46,8 @@ def piece_facts(ctx: ToolContext, sku: str, ar: bool) -> dict:
 
 def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     msgs = [{"direction": "in", "kind": "message", "body": m.body, "ts": m.ts.isoformat(),
-             "has_image": bool(m.image_path), "pdf_url": None, "quote": None} for m in
+             "has_image": bool(m.image_path), "photo_url": f"/api/cases/{case_id}/photo/{m.id}" if m.image_path else None,
+             "pdf_url": None, "quote": None} for m in
             ctx.session.query(Inbox).filter_by(case_id=case_id)]
     quotes = {q.id: q for q in ctx.session.query(QuoteRow).filter_by(case_id=case_id)}
     case = ctx.session.get(Case, case_id)

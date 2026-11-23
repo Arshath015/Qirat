@@ -269,12 +269,23 @@ def start_case(ctx: ToolContext, text: str, *, language: str | None = None, imag
         apply_result(ctx, state, "extract_spec", out)
         if image_path:
             acknowledge_photo(ctx, state)
-            say_what_the_photo_shows(ctx, state)
         note_stock_first(ctx, state, text, [])
         if not image_path:
             guard_message(ctx, state, guard.classify(text))
     save_state(ctx, case, state)
-    return advance(ctx, case_id)
+    result = advance(ctx, case_id)
+    _open_with_greeting(ctx, case_id, lang, bool(image_path))
+    return result
+
+
+def _open_with_greeting(ctx: ToolContext, case_id: str, language: str, with_photo: bool) -> None:
+    """The first reply opens with a short warm line, in the SAME message as the first question (never a separate message of its own).
+    Not added to anything that is not a plain question (a hand-over or a refusal keeps its own wording)."""
+    from app.messages.greetings import greeting
+    first = (ctx.session.query(Outbox).filter_by(case_id=case_id).order_by(Outbox.id).first())
+    if first is not None and first.kind == "question" and first.body:
+        first.body = f"{greeting(case_id, language, with_photo)} {first.body}"
+        ctx.session.flush()
 
 
 def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str | None = None) -> CaseState:

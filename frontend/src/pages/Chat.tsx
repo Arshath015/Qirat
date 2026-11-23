@@ -8,6 +8,34 @@ import SizeFinder from "../components/SizeFinder";
 
 const KEY = "qirat.case";
 
+const photoCache = new Map<string, string>();  // photo url -> blob url, so a photo already shown does not flash when the thread refreshes
+
+/** The photo the customer sent, shown in their bubble the way WhatsApp shows an attached image. The file is private to the case, so it is
+ *  fetched with the case token; the picture they just attached is shown straight from their own file. */
+function ChatPhoto({ src, local, token, alt }: { src?: string | null; local?: string | null; token?: string; alt: string }) {
+  const [url, setUrl] = useState<string | null>(local ?? (src ? photoCache.get(src) ?? null : null));
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (local) { setUrl(local); return; }
+    if (!src || !token) return;
+    const hit = photoCache.get(src);
+    if (hit) { setUrl(hit); return; }
+    let alive = true;
+    fetch(src, { headers: { "X-Case-Token": token } })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error("photo"))))
+      .then((b) => { const u = URL.createObjectURL(b); photoCache.set(src, u); if (alive) setUrl(u); })
+      .catch(() => { /* the bubble keeps its text; nothing to show */ });
+    return () => { alive = false; };
+  }, [src, local, token]);
+  if (!url) return <div className="wa-photo wa-photo-wait" aria-label={alt}><Icon name="image" /></div>;
+  return (
+    <>
+      <button type="button" className="wa-photo" onClick={() => setFull(true)} aria-label={`Open ${alt}`}><img src={url} alt={alt} /></button>
+      {full && <div className="wa-photo-full" role="dialog" aria-label={alt} onClick={() => setFull(false)}><img src={url} alt={alt} /></div>}
+    </>
+  );
+}
+
 const COPY = {
   en: {
     placeholder: "Message", send: "Send", note: "Your earlier request is no longer available here, so we started a new one.",
@@ -145,7 +173,7 @@ export default function Chat() {
     setError("");
     setNotice("");
     // optimistic: the message appears in the thread and the box clears immediately; the server's copy replaces it on success
-    setOutgoing({ direction: "in", kind: "message", body, has_image: !!file, ts: new Date().toISOString().replace("Z", ""), sending: true });
+    setOutgoing({ direction: "in", kind: "message", body, has_image: !!file, photo_local: file ? URL.createObjectURL(file) : null, ts: new Date().toISOString().replace("Z", ""), sending: true });
     if (sent.typed) setText("");
     setFile(null);
     setConsent(false);
@@ -263,8 +291,8 @@ export default function Chat() {
                         accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
                     ) : (
                       <>
-                        <span className="wa-text">{m.body}</span>
-                        {m.has_image && <div className="wa-photo-tag"><Icon name="image" /> photo</div>}
+                        {m.has_image && <ChatPhoto src={m.photo_url as string | undefined} local={m.photo_local as string | undefined} token={session?.token} alt="Your photo" />}
+                        {m.body && <span className="wa-text">{m.body}</span>}
                         {m.options && <StockOptions options={m.options as Json[]} t={t} enabled={canPick && i === lastOptionsIdx && !busy} onPick={(name) => void send(name)} />}
                       </>
                     )}

@@ -25,8 +25,10 @@ def test_the_first_reply_to_a_photo_says_what_was_seen(client):
     r = client.post("/api/cases", data={"text": "can you make something like this in 18K rose gold, size 7?", "consent": "true"},
                     files={"image": ("r.png", ring_png(), "image/png")})
     assert r.status_code == 200, r.text
-    seen = [b for b in outs(r.json()) if b.startswith("Thanks for the photo. I can see")]
-    assert seen and "rose-gold metal" in seen[0] and "small stones" in seen[0], outs(r.json())
+    # ONE reply: a short warm opening joined to the first question (no separate "I see the photo" message before it)
+    from app.messages.greetings import GREETINGS
+    bodies = outs(r.json())
+    assert len(bodies) == 1 and any(bodies[0].startswith(g) for g in GREETINGS["en"]["photo"]), bodies
 
 
 def test_the_budget_question_offers_ranges_and_no_fixed_budget():

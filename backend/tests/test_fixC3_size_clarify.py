@@ -1,3 +1,4 @@
+from app.messages.greetings import strip_greeting
 """An ambiguous size ("somewhere around 6 or 7") gets one clarifying question naming the two candidates, the same pattern as the
 hedged karat's read-back, before anything escalates (it used to repeat "What is your ring size?" and then escalate)."""
 from decimal import Decimal as D
@@ -11,7 +12,7 @@ AMBIGUOUS = "somewhere around 6 or 7"
 
 
 def questions(db):
-    return [m.body for m in db.query(Outbox).filter_by(kind="question").order_by(Outbox.id)]
+    return [strip_greeting(m.body) for m in db.query(Outbox).filter_by(kind="question").order_by(Outbox.id)]
 
 
 def test_an_ambiguous_size_gets_one_clarifying_question_naming_both_sizes(ctx, db):

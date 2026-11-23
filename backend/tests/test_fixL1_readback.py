@@ -2,6 +2,7 @@
 straight to 'your quote is being checked'."""
 from datetime import datetime
 
+from app.messages.greetings import strip_greeting
 import pytest
 from fastapi.testclient import TestClient
 
@@ -57,7 +58,7 @@ def test_reading_the_replies():
 
 def test_the_details_are_read_back_with_the_budget_before_anything_is_quoted(client):
     v = begin(client)
-    last = outs(v)[-1]
+    last = strip_greeting(outs(v)[-1])
     assert last.startswith("Before I prepare your quote") and "24K" in last and "rose gold ring" in last and "4 carat" in last and "8,000" in last, last
     assert "size 7" in last and "fixed or is there some room" in last
     assert v["pending_fields"] == ["confirm"] and v["waiting"] == "customer"

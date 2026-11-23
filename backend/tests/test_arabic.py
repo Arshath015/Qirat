@@ -2,6 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal as D
 
+from app.messages.greetings import strip_greeting
 import pytest
 
 from app.approval.service import approve
@@ -64,7 +65,7 @@ def test_arabic_conversation_end_to_end(ctx, db):
     ctx.pdf_renderer = render_quote_pdf
     st = start_case(ctx, "أريد خاتم ذهب عيار ١٨ لون وردي بألماس ٠٫٥ قيراط، ميزانيتي ٦٠٠٠ درهم")
     assert st.language == "ar" and st.pending_fields == ["size"]
-    q1 = db.query(Outbox).filter_by(kind="question").one().body
+    q1 = strip_greeting(db.query(Outbox).filter_by(kind="question").one().body)
     assert q1 == T.TEMPLATES["ar"]["ask_size_ring"]
     st = customer_reply(ctx, st.case_id, "مقاس ١٤")
     assert st.waiting == "jeweller" and st.language == "ar"

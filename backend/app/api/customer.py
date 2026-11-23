@@ -10,7 +10,7 @@ import secrets
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
-from app.db.models import Case, Customer
+from app.db.models import Case, Customer, Inbox
 from app.planner.loop import customer_reply, start_case
 
 from .deps import CtxDep
@@ -100,6 +100,16 @@ def accept(case_id: str, quote_id: str | None = None, x_case_token: str | None =
     if load_state(ctx, case_id)[1].bundle_id:
         advance(ctx, case_id)  # the accepted option's job ticket is opened
     return case_view(ctx, ctx.session.get(Case, case_id))
+
+
+@router.get("/cases/{case_id}/photo/{message_id}")
+def customer_photo(case_id: str, message_id: int, x_case_token: str | None = Header(default=None), ctx=CtxDep):
+    """The photo a customer sent, shown back to them in the chat. Needs the case's secret token (uploads are otherwise jeweller-only)."""
+    _authorised(ctx, case_id, x_case_token)
+    row = ctx.session.get(Inbox, message_id)
+    if row is None or row.case_id != case_id or not row.image_path or not Path(row.image_path).is_file():
+        raise HTTPException(404, "Not found.")
+    return FileResponse(row.image_path, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/media/{path:path}")

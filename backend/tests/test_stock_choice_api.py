@@ -1,6 +1,7 @@
 """The stock options reach the CUSTOMER: real catalog photo and exact price for each piece, through the customer API."""
 from datetime import datetime
 
+from app.messages.greetings import strip_greeting
 import pytest
 from fastapi.testclient import TestClient
 
@@ -46,7 +47,7 @@ def test_the_customer_is_asked_with_three_chips_through_the_api(client):
     v = begin(client)
     assert v["pending_fields"] == ["stock_choice"] and v["waiting"] == "customer"
     assert [c["label"] for c in v["quick_replies"]] == ["Stock options", "Custom quote", "Both"]
-    assert v["messages"][-1]["body"].startswith("We have some similar pieces in stock")
+    assert strip_greeting(v["messages"][-1]["body"]).startswith("We have some similar pieces in stock")
 
 
 def test_asking_for_stock_options_shows_each_piece_with_its_photo_and_exact_price(client):

@@ -1,4 +1,5 @@
 """LLM understanding and LLM-written replies, with the rule that no number comes from the model."""
+from app.messages.greetings import strip_greeting
 import json
 from decimal import Decimal as D
 
@@ -189,7 +190,7 @@ def test_budget_conversation_end_to_end_with_a_suggestion_and_a_yes(ctx, db):
     ])
     st = start_case(ctx, SENTENCE)
     assert st.pending_fields == ["karat"]  # one field per message; not the stone size yet: it needs the karat first
-    first = db.query(Outbox).filter_by(kind="question").one().body
+    first = strip_greeting(db.query(Outbox).filter_by(kind="question").one().body)
     assert first.startswith("Certainly.") and "karat" in first.lower() and "ring size" not in first.lower()
 
     st = customer_reply(ctx, st.case_id, "18K, ring size 12")
@@ -236,7 +237,7 @@ def test_the_model_cannot_put_a_number_in_front_of_the_customer(ctx, db):
 def test_wording_in_arabic_is_validated_the_same_way(ctx, db):
     ctx.llm = FakeLLM(lambda s, u: json.dumps({"text": "بالتأكيد. " + json.loads(u)["draft"]}) if '"draft"' in u else "{}")
     st = start_case(ctx, "خاتم ذهب عيار ١٨ وردي")
-    body = db.query(Outbox).filter_by(kind="question").one().body
+    body = strip_greeting(db.query(Outbox).filter_by(kind="question").one().body)
     assert body.startswith("بالتأكيد") and "مقاس" in body and st.language == "ar"
 
 
@@ -268,7 +269,7 @@ def test_the_wording_may_acknowledge_the_budget_with_its_currency_through_a_plac
         return "{}"
     ctx.llm = FakeLLM(fn)
     start_case(ctx, "gold ring, centre stone smaller, budget around AED 5,000")
-    body = db.query(Outbox).filter_by(kind="question").first().body
+    body = strip_greeting(db.query(Outbox).filter_by(kind="question").first().body)
     assert body.startswith("Happy to keep it within AED 5,000.")
     assert "budget_text" in seen["prompt"]["optional"]
 

@@ -1,4 +1,5 @@
 """The stock-or-custom choice: the customer-facing question, and the three outcomes (custom only, stock only, both)."""
+from app.messages.greetings import strip_greeting
 import re
 from datetime import datetime
 
@@ -66,7 +67,7 @@ def test_after_matching_and_before_any_quote_the_customer_is_asked_stock_custom_
     st = start_case(sctx, REQUEST)
     assert st.pending_fields == ["stock_choice"] and st.waiting == "customer" and st.stock_step == "answer"
     assert quotes(sctx) == []  # nothing is priced for the jeweller yet
-    assert messages(sctx, "question")[-1].body == QUESTION_EN
+    assert strip_greeting(messages(sctx, "question")[-1].body) == QUESTION_EN
     chips = quick_replies(st.pending_fields, None, "en", [], [], st.stock_options)
     assert [c["label"] for c in chips] == ["Stock options", "Custom quote", "Both"]  # a three-way choice, not free text
     assert [parse_choice(c["value"]) for c in chips] == ["stock", "custom", "both"]
