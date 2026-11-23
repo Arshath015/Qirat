@@ -207,11 +207,26 @@ _SEE_STOCK = re.compile(
     r"|اعرض|ورين|وريني|المتوفر|المتاح")
 
 
+_ANY_STOCK = re.compile(
+    r"\b(?:any|some|other|more|what|which)\s+(?:options?|pieces?|ones?|designs?|rings?|models?|collection|stock)\b"
+    r"|\b(?:options?|pieces?|ones?|designs?|rings?|stock)\s+(?:available|in stock|ready|you have)\b"
+    r"|\bavailable\b|\bin stock\b|\bready.?made\b|\bready to (?:buy|take|go)\b"
+    r"|\b(?:do )?you (?:have|got|sell|carry) (?:any|some|anything|something|similar|one)\b"
+    r"|\bcatalog(?:ue)?\b|\bwhat(?:'s| is) available\b|هل عندكم|هل لديكم|عندكم|متوفر|المتاح")
+
+
+def asks_what_exists(text: str) -> bool:
+    """'well you have any options available?': a question about what the shop already has. Numbers in it ("anything with 3 or 4 carat")
+    make it an answer to the stone-size question instead, and words about a custom piece cancel it."""
+    t = rules.prepare(text)
+    return bool(_ANY_STOCK.search(t)) and not re.search(r"\d", t) and not _CUSTOM.search(t)
+
+
 def wants_stock_first(text: str) -> bool:
     """'just show me the available ones, I will pick the size later': they want to see stock before answering more questions.
     Words about a custom piece cancel it (that is the custom path)."""
     t = rules.prepare(text)
-    return bool(_SEE_STOCK.search(t)) and not _CUSTOM.search(t)
+    return (bool(_SEE_STOCK.search(t)) and not _CUSTOM.search(t)) or asks_what_exists(text)
 
 
 _ORDINALS = [r"\bfirst\b|\b1st\b|الاول", r"\bsecond\b|\b2nd\b|الثاني", r"\bthird\b|\b3rd\b|الثالث"]

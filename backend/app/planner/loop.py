@@ -450,7 +450,7 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             post_fixed(ctx, state, "help_stuck")
             state.escalation = "customer_did_not_answer:" + ",".join(required)  # the same hand-over as asking twice with no usable answer
         else:
-            post_fixed(ctx, state, "help_unclear")
+            post_fixed(ctx, state, "help_question" if ("?" in text or stock_choice.looks_like_a_question(text)) else "help_unclear")
             state.help_chips = True
             for f in required:  # asked again below, without counting this reply as an attempt
                 state.ask_attempts[f] = max(0, state.ask_attempts.get(f, 0) - 1)

@@ -409,3 +409,18 @@ def test_a_case_stuck_on_pricing_tells_the_customer_a_person_will_contact_them_a
     q = client.get("/api/jeweller/queue", headers=JW).json()
     [c] = q["needs_attention"]
     assert c["summary"] and c["since"] and c["started"] and "platinum" in (c["reason"] or "")
+
+
+def test_do_you_have_any_options_available_at_the_stone_size_question_shows_the_stock(client):
+    v = begin(client, "a yellow gold ring with a ruby, 22K, size 6")
+    assert "stone_carat" in v["pending_fields"]
+    v = say(client, v, "well you have any options available?")
+    assert "Sorry, I didn't catch that." not in outs(v), outs(v)[-2:]
+    assert v["pending_fields"] == ["stock_pick"] or any(m["kind"] == "stock_options" for m in v["messages"]), (v["pending_fields"], outs(v)[-2:])
+
+
+def test_a_question_nobody_can_map_gets_a_helpful_line_with_the_choices_not_sorry_i_didnt_catch_that(client):
+    v = begin(client, "a ring please")
+    v = say(client, v, "what is the weather like in Dubai today?")
+    assert "Sorry, I didn't catch that." not in outs(v)
+    assert v["waiting"] == "customer" and "Talk to the jeweller" in [c["label"] for c in v["quick_replies"]]

@@ -29,6 +29,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_piece_type": "What type of piece is it: ring, necklace, bracelet, earrings, pendant or bangle?",
         "help_unsupported": "I can't help with that here, but the jeweller can. I can price custom jewellery and show you stock pieces.",
         "help_unclear": "Sorry, I didn't catch that.",
+        "help_question": ("Good question. I can't answer everything in this chat, but I can show you the pieces we have in stock, "
+                          "or the jeweller can talk it through with you. Or just tell me what you would like and I'll carry on."),
         "help_info": ("The jeweller prices your piece once you have confirmed the details, and checks every quote before it reaches you. "
                       "The price and the timeline will appear here with your quote."),
         "help_choice_explain": ("A stock piece is ready-made and priced exactly. A custom piece is made to your exact spec, and its price is an "
@@ -128,6 +130,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "ask_piece_type": "ما نوع القطعة: خاتم أو عقد أو سوار أو أقراط أو دلاية أو إسورة؟",
         "help_unsupported": "لا أستطيع المساعدة في ذلك هنا، لكن الصائغ يستطيع. يمكنني تسعير المجوهرات المصممة حسب الطلب وعرض القطع المتوفرة.",
         "help_unclear": "عذراً، لم أفهم ذلك.",
+        "help_question": "سؤال جيد. لا أستطيع الإجابة عن كل شيء هنا، لكن يمكنني أن أعرض لك القطع المتوفرة في المخزون، أو يمكن للصائغ أن يتحدث معك. أو أخبرني بما تريده وأكمل معك.",
         "help_info": "يسعّر الصائغ قطعتك بعد أن تؤكد التفاصيل، ويراجع كل عرض قبل أن يصلك. سيظهر السعر والمدة هنا مع عرضك.",
         "help_choice_explain": ("القطعة الجاهزة مصنوعة مسبقاً وسعرها نهائي. القطعة المخصصة تُصنع حسب مواصفاتك وسعرها تقديري يؤكده الصائغ. "
                                 "ماذا تفضل: خيارات المخزون أم عرض مخصص أم الاثنين؟"),
