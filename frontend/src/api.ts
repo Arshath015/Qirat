@@ -89,6 +89,10 @@ export const jewellerApi = {
     if (!res.ok) throw new ApiError(res.status, "Photo not available (it may have been removed after the retention period).");
     return URL.createObjectURL(await res.blob());
   },
+  orders() { return request("/api/jeweller/orders", {}, jw()); },
+  setOrderStatus(id: string, status: string) {
+    return request(`/api/jeweller/orders/${encodeURIComponent(id)}/status`, { method: "PUT", body: JSON.stringify({ status }), headers: { "Content-Type": "application/json" } }, jw());
+  },
   stock() { return request("/api/jeweller/stock", {}, jw()); },
   stockOptions() { return request("/api/jeweller/stock/options", {}, jw()); },
   addPiece(body: Json) {

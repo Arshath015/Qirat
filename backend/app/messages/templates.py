@@ -58,6 +58,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
                               "We can make a custom piece in {colour} gold."),
         "stock_note_both": ("Please note: none of these pieces is {karat_value}K {colour} gold, as you asked. The closest we have are "
                             "{stock_karats} {stock_colours} gold. We can make a custom piece exactly to your spec."),
+        "order_confirmed": ("Thank you, your order is confirmed. Your reference is {ref}. Our workshop will start on your piece "
+                            "and we will keep you updated here."),
+        "order_ready": "Good news: your piece is ready. Your reference is {ref}. We will be in touch about collection or delivery.",
+        "order_delivered": "Your piece has been handed over. Thank you for choosing us. Your reference was {ref}.",
         "stock_options_intro": "Here are the closest pieces we have in stock, each at its exact price. Which one would you like?",
         "bundle_intro": ("Our jeweller approved both options for you: a piece made to your exact spec, and a piece from our stock. "
                          "Please accept the one you prefer."),
@@ -128,6 +132,9 @@ TEMPLATES: dict[str, dict[str, str]] = {
                               "يمكننا صنع قطعة مخصصة بذهب {colour}."),
         "stock_note_both": ("ملاحظة: لا توجد بين هذه القطع قطعة بعيار {karat_value} وبذهب {colour} كما طلبت. أقرب ما لدينا هو "
                             "{stock_karats} بذهب {stock_colours}. يمكننا صنع قطعة مخصصة تماماً حسب مواصفاتك."),
+        "order_confirmed": "شكراً لك، تم تأكيد طلبك. رقمك المرجعي {ref}. سيبدأ الورشة العمل على قطعتك وسنوافيك بالمستجدات هنا.",
+        "order_ready": "أخبار سارة: قطعتك جاهزة. رقمك المرجعي {ref}. سنتواصل معك بشأن الاستلام أو التوصيل.",
+        "order_delivered": "تم تسليم قطعتك. شكراً لاختيارك لنا. كان رقمك المرجعي {ref}.",
         "stock_options_intro": "هذه أقرب القطع المتوفرة لدينا في المخزون، وكل قطعة بسعرها النهائي. أي قطعة تفضل؟",
         "bundle_intro": ("اعتمد الصائغ الخيارين لك: قطعة مصنوعة حسب مواصفاتك بالضبط، وقطعة من مخزوننا. "
                          "يرجى قبول الخيار الذي تفضله."),

@@ -7,6 +7,7 @@ import Approval from "./pages/Approval";
 import Chat from "./pages/Chat";
 import History from "./pages/History";
 import Landing from "./pages/Landing";
+import Orders from "./pages/Orders";
 import Queue from "./pages/Queue";
 import Rates from "./pages/Rates";
 import Stock from "./pages/Stock";
@@ -23,6 +24,7 @@ function JewellerArea() {
         <Route path="approvals" element={<Queue />} />
         <Route path="quotes/:quoteId" element={<Approval />} />
         <Route path="history" element={<History />} />
+        <Route path="orders" element={<Orders />} />
         <Route path="stock" element={<Stock />} />
         <Route path="rates" element={<Rates />} />
         <Route path="cases/:caseId/trace" element={<Trace />} />

@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.approval.service import ApprovalError
-from app.db.models import Case, JobTicket, Outbox, QuoteRow, RateWatch, Reminder
+from app.db.models import Case, JobTicket, Outbox, PriceBook, QuoteRow, RateWatch, Reminder
 from app.inventory.match import MatchResult, match
 from app.messages import templates as T
 from app.numcheck.check import NumberCheckBlocked, check_text, guard
@@ -647,6 +647,15 @@ def create_job_ticket(ctx: ToolContext, inp: TicketIn) -> TicketOut:
         reference_images_json=spec.get("reference_images") or [],
         target_weight_g=quote.weight_low_g if quote.kind is QuoteKind.EXACT else None,
         notes=inp.notes, created_at=ctx.now()))
+    if quote.sku:  # an accepted stock piece is no longer in stock for anyone else
+        piece = ctx.session.query(PriceBook).filter(PriceBook.sku == quote.sku, PriceBook.row_type == "stock_piece").first()
+        if piece is not None and piece.stock_qty is not None:
+            piece.stock_qty = max(0, piece.stock_qty - 1)
+    from app.messages.speak import speak
+    case = ctx.session.get(Case, row.case_id)
+    lang = case.language if case and case.language in T.TEMPLATES else "en"
+    composed = speak(ctx, "order_confirmed", lang, purpose="confirm the order and give the reference", ref=tid)
+    ctx.session.add(Outbox(case_id=row.case_id, channel="chat", kind="status", language=lang, body=composed.text, sent_at=ctx.now()))
     ctx.session.flush()
     return TicketOut(ticket_id=tid, quote_id=row.id, status="open")
 

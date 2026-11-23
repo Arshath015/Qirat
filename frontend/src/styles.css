@@ -647,3 +647,23 @@ fieldset.stones legend { padding: 0 6px; font-size: 0.85rem; font-weight: 650; c
 .fit-mark.match { color: var(--ok); } .fit-mark.differs { color: var(--warn); } .fit-mark.unknown { color: var(--muted); }
 .fit-warn { display: inline-flex; gap: 8px; align-items: center; color: #ffd9a0; font-weight: 650; font-size: 0.88rem; flex-basis: 100%; }
 .fit-flex { grid-column: 1 / -1; }
+
+/* ───────────────────────── Orders ───────────────────────── */
+.orders { display: grid; gap: 18px; }
+.order { display: grid; grid-template-columns: 180px minmax(0, 1fr); overflow: hidden; }
+.order-photo { background: #f1efe9; min-height: 180px; }
+.order-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.order-body { padding: 16px 20px 18px; display: grid; gap: 8px; align-content: start; }
+.order-body h3 { font: 400 1.25rem var(--serif); color: #fff; }
+.order-req { font-style: italic; }
+.order-meta { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 0.88rem; }
+.steps { list-style: none; margin: 6px 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.steps li { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+.steps .dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); font-size: 0.7rem; }
+.steps .dot .icon { width: 12px; height: 12px; }
+.steps li.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); } .steps li.done .dot { background: var(--ok-soft); }
+.steps li.now { color: #fff; border-color: var(--red-400); background: rgba(211, 42, 67, 0.16); } .steps li.now .dot { background: var(--grad-red); color: #fff; }
+@media (max-width: 640px) { .order { grid-template-columns: 1fr; } .order-photo { min-height: 160px; max-height: 220px; } }
+.opt-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.opt-facts li { padding: 2px 9px; border-radius: 999px; background: var(--surface-3); color: var(--ink-2); font-size: 0.76rem; font-weight: 600; }
+.bundle-options { align-items: stretch; }

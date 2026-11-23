@@ -59,6 +59,7 @@ export default function BundlePanel({ bundle, quoteId, busy, onDecide }: {
                 </div>
                 {isStock && (o.image_url ? <img src={o.image_url as string} alt={`Stock piece ${o.sku}`} className="opt-photo" /> : <div className="opt-photo empty muted small">No photo</div>)}
                 <div className="opt-price"><small>AED</small> {range(o.total_low, o.total_high)}</div>
+                {(o.facts as string[] | undefined)?.length ? <ul className="opt-facts">{(o.facts as string[]).map((f) => <li key={f}>{f}</li>)}</ul> : null}
                 <div className="muted small">{isStock ? `${o.sku} · exact price, VAT included` : "Estimate: the final weight is confirmed by the jeweller"}</div>
                 {(o.flags as string[]).filter((f) => !f.startsWith("bundle:")).length > 0 && (
                   <div>{(o.flags as string[]).filter((f) => !f.startsWith("bundle:")).map((f) => <span key={f} className={`badge ${flagTone(f)}`} style={{ margin: "2px 4px 2px 0" }}>{flagLabel(f)}</span>)}</div>

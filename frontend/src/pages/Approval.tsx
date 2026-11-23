@@ -199,7 +199,7 @@ export default function Approval() {
                 <tbody>
                   {(d.spec_rows as Json[]).map((r) => (
                     <tr key={r.field} className={r.flagged ? "flagged" : ""}>
-                      <td>{r.field.replace(/_/g, " ")}</td>
+                      <td>{r.label ?? r.field.replace(/_/g, " ")}</td>
                       <td>{r.value ?? <em className="muted">missing</em>}</td>
                       <td>{r.value ? <Confidence value={r.confidence} /> : "-"}</td>
                       <td>{r.source ?? "-"}{r.flagged && <span className="flag" aria-label="needs a closer look" style={{ color: "var(--warn)" }}> ⚑</span>}</td>
@@ -248,7 +248,7 @@ export default function Approval() {
               {pending && !d.bundle && d.chosen_sku ? <> <button type="button" className="btn ghost sm" disabled={busy} onClick={() => priceAs("__custom__", "Back to the custom estimate")}>Use the custom estimate instead</button></> : null}
             </p>
             {matches.length === 0 && <div className="body"><p className="muted">No stock pieces.</p></div>}
-            {compare && (photoUrl || compare.image_url) && (
+            {compare && photoUrl && (
               <div className="compare" data-testid="photo-compare">
                 <figure>
                   {photoUrl ? <img src={photoUrl} alt="Customer's photo" /> : <div className="compare-empty muted small">No customer photo</div>}

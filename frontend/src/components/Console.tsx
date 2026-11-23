@@ -41,8 +41,9 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   );
 }
 
-const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock" | "grid" | "cube"; end?: boolean }[] = [
+const LINKS: { to: string; label: string; icon: "clipboard" | "coin" | "clock" | "grid" | "cube" | "gem"; end?: boolean }[] = [
   { to: "/jeweller", label: "Approvals", icon: "clipboard", end: true },
+  { to: "/jeweller/orders", label: "Orders", icon: "gem" },
   { to: "/jeweller/history", label: "History", icon: "clock" },
   { to: "/jeweller/stock", label: "Stock", icon: "cube" },
   { to: "/jeweller/rates", label: "Gold rate", icon: "coin" },

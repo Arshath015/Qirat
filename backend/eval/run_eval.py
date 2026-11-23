@@ -28,7 +28,7 @@ from app.approval.service import approve
 from app.config import Settings
 from app.db import models  # noqa: F401
 from app.db.base import Base, make_engine, make_session_factory
-from app.db.models import AuditLog, Case, NumberCheckLog, Outbox, QuoteRow
+from app.db.models import PriceBook, AuditLog, Case, NumberCheckLog, Outbox, QuoteRow
 from app.docs.quote_pdf import render_quote_pdf
 from app.llm.fake import FakeLLM
 from app.numcheck.check import allowed_from_quote, check_text, extract_numbers
@@ -167,6 +167,8 @@ def run(limit: int | None, adversarial: bool, out_dir: Path) -> dict:
         seed(session, now - timedelta(minutes=5))
         session.commit()
         for req in (REQUESTS[:limit] if limit else REQUESTS):
+            # each request is a separate customer: pieces reserved by an earlier accepted order are back on the shelf
+            session.query(PriceBook).filter(PriceBook.row_type == "stock_piece").update({PriceBook.stock_qty: 1})
             ctx = ToolContext(session=session, settings=settings, llm=llm, now=utcnow, media_dir=tmp / "media",
                               pdf_renderer=render_quote_pdf)
             results.append(play(ctx, req))

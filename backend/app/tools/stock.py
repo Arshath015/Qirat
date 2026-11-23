@@ -287,7 +287,7 @@ def send_bundle(ctx: ToolContext, inp: BundleIn) -> SendBundleOut:
                                sent_at=ctx.now()))
     sent, blocked = [], []
     for qid in approved:
-        res = send_quote(ctx, SendIn(quote_id=qid, language=inp.language, customer_said=inp.customer_said))
+        res = send_quote(ctx, SendIn(quote_id=qid, language=inp.language, customer_said=None))  # (the last words were a piece's name)
         (sent if res.status == "sent" else blocked).append(qid)
     ctx.session.flush()
     return SendBundleOut(sent=sent, blocked=blocked)

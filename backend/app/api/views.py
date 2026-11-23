@@ -119,6 +119,10 @@ def stone_rows(spec: Spec, flag_below: float) -> list[dict]:
     return rows
 
 
+SPEC_LABELS = {"piece_type": "Piece", "metal": "Metal", "karat": "Karat", "colour": "Gold colour", "size": "Size", "engraving": "Engraving",
+               "budget_aed": "Budget (AED)", "centre_stone_change": "Centre stone change", "stone_count_change": "Stone count change"}
+
+
 def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
     """Flat rows for the approval screen: value, confidence, source, and whether it needs a closer look."""
     def show(name, a):
@@ -129,23 +133,53 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
             return ", ".join(f"{s.count}x {s.type}" + (f" {s.carat_each}ct" if s.carat_each else "") +
                              f" ({s.role})" for s in v)
         if name == "size":
-            return f"{v.number} ({v.kind})"
+            n = f"{v.number:f}".rstrip("0").rstrip(".") if hasattr(v.number, "normalize") else str(v.number)
+            return (f"US {n}" if v.kind == "ring_size_ae" else f"{n} in" if v.kind == "bangle_in" else
+                    f"{n} cm" if v.kind == "length_cm" else f"{n} mm")
         if name == "stone_count_change":
             shown = spec.photo.visible_stones if spec.photo and spec.photo.available else None
             return f"{v} side stones requested" + (f" (the photo shows {shown})" if shown else "")
         return str(v)
     rows = []
-    for name in ("piece_type", "metal", "karat", "colour", "stones", "centre_stone_change", "stone_count_change", "size", "engraving", "budget_aed",
-                 "style_notes"):
+    # (the customer's own words are in the conversation; "centre stone change", "stone count change" and an engraving nobody mentioned
+    # are not shown as empty rows)
+    for name in ("piece_type", "metal", "karat", "colour", "stones", "centre_stone_change", "stone_count_change", "size", "engraving", "budget_aed"):
         if name == "stones":
             rows += stone_rows(spec, flag_below)
             continue
         a = getattr(spec, name)
-        rows.append({"field": name, "value": show(name, a), "confidence": a.confidence,
+        if a.value is None and name in ("centre_stone_change", "stone_count_change", "engraving", "metal"):
+            continue
+        if name == "size" and a.value is None and (spec.size_deferred or spec.piece_type.value not in ("ring", "bangle")):
+            if spec.size_deferred:
+                rows.append({"field": "size", "label": "Size", "value": "to be decided later (the jeweller confirms it)", "confidence": 1.0,
+                             "source": "customer", "flagged": True})
+            continue
+        rows.append({"field": name, "label": SPEC_LABELS.get(name, name.replace("_", " ")), "value": show(name, a), "confidence": a.confidence,
                      "source": a.source.value if a.source else None,
                      "flagged": (a.value is None and name in ("piece_type", "karat", "colour", "size"))
                      or (a.value is not None and a.confidence < flag_below)})
     return rows
+
+
+def option_facts(ctx: ToolContext, q: QuoteRow) -> list[str]:
+    """What an option of a bundle is, in short phrases: karat and colour, weight, stones, size."""
+    j = q.quote_json
+    spec = Spec.model_validate(q.spec_json) if q.spec_json else Spec()
+    out = []
+    colour = spec.colour.value if spec.colour.present else None
+    piece = spec.piece_type.value if spec.piece_type.present else None
+    out.append(" ".join(x for x in (f"{j['karat']}K", f"{colour} gold" if colour else "gold", piece) if x))
+    lo, hi = j.get("weight_low_g"), j.get("weight_high_g")
+    if lo:
+        out.append(f"{lo} g" if lo == hi else f"about {lo} to {hi} g (estimate)")
+    c = spec.centre_stone()
+    if c is not None and c.type not in ("", "unknown"):
+        out.append(f"{c.type}" + (f" {c.carat_each:f}".rstrip("0").rstrip(".") + " ct" if c.carat_each is not None else ""))
+    if spec.size.present and piece in ("ring", "bangle"):
+        n = f"{spec.size.value.number:f}".rstrip("0").rstrip(".")
+        out.append(f"size {n}")
+    return out
 
 
 def bundle_view(ctx: ToolContext, row: QuoteRow) -> dict | None:
@@ -161,6 +195,7 @@ def bundle_view(ctx: ToolContext, row: QuoteRow) -> dict | None:
         q = ctx.session.get(QuoteRow, qid)
         flags = list(q.flags_json or [])
         item = {"option": opt, "quote_id": qid, "status": q.status, "kind": q.kind, "version": q.version,
+                "facts": option_facts(ctx, q),
                 "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"], "flags": flags,
                 "ack_required": ack_required(flags)}
         if karats:
