@@ -53,6 +53,8 @@ class CaseState(BaseModel):
     help_chips: bool = False  # show the "See stock pieces / Talk to the jeweller" choices with the current question
     unclear_streak: int = 0  # unreadable replies in a row
     advised: list[str] = Field(default_factory=list)  # questions (karat, colour) answered with "idk" and given advice once
+    stock_offer_sets: list[list[dict]] = Field(default_factory=list)  # what each "closest pieces" message offered (the search can change)
+    stock_refined: str | None = None  # "yellow gold": the customer changed the colour/karat while choosing; the stock was searched again
     stock_reasks: int = 0  # times an unclear reply to the stock question was explained and asked again (once)
     stock_reask_for: str | None = None  # "answer" | "pick_answer": the loop says the explanation, then clears this
     stock_step: str | None = None  # None | choose | answer | show | pick_answer | done  (the customer-facing steps)

@@ -66,12 +66,21 @@ def on_match(ctx, state, out) -> None:
         return
     state.stock_options = offerable(out, ctx.settings)
     _describe_options(ctx, state)
+    if state.stock_options:
+        state.stock_refined = None
     if state.stock_options and state.defer_to_stock:
         state.stock_choice, state.stock_step = "stock", "show"  # they already said they want to see the pieces: do not ask again
     elif state.stock_options:
         state.stock_step = "choose"
     else:
         state.stock_step = "done"
+        if state.stock_refined:  # they asked for another colour/karat and nothing like it is in stock: say so, then the custom path
+            from app.db.models import Outbox
+            from app.messages import templates as T
+            lang = state.language if state.language in T.TEMPLATES else "en"
+            ctx.session.add(Outbox(case_id=state.case_id, channel="chat", kind="help", language=state.language, sent_at=ctx.now(),
+                                   body=T.render("stock_none_after_change", lang, change=state.stock_refined)))
+            state.stock_refined = None
         if state.defer_to_stock:  # nothing to show: the remaining questions are needed after all, and each may be asked once more
             state.defer_to_stock = False
             state.ask_attempts = {f: min(n, 1) for f, n in state.ask_attempts.items()}
@@ -126,6 +135,7 @@ def apply(state, name: str, out) -> None:
         state.pending_fields, state.stock_step = ["stock_choice"], "answer"
         state.ask_attempts["stock_choice"] = state.ask_attempts.get("stock_choice", 0) + 1
     elif name == "show_stock_options":
+        state.stock_offer_sets.append([dict(o) for o in state.stock_options])  # this message keeps ITS pieces if the search changes later
         state.pending_fields, state.stock_step = ["stock_pick"], "pick_answer"
         state.ask_attempts["stock_pick"] = state.ask_attempts.get("stock_pick", 0) + 1
     elif name in ("price_bundle", "price_karats"):

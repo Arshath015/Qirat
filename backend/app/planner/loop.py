@@ -301,7 +301,7 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
         save_state(ctx, case, state)
         return advance(ctx, case_id)
     advised = next((f for f in state.pending_fields if f in ("karat", "colour")), None)
-    if (advised and state.spec is not None and state.spec.is_missing(advised) and not image_path and len(text.split()) <= 10 and rules.wants_detail_later(rules.prepare(text))
+    if (advised and state.spec is not None and state.spec.is_missing(advised) and not image_path and len(text.split()) <= 10 and rules.wants_detail_later(rules.prepare(text)) and not re.search(r"size|مقاس|budget|ميزاني|price|سعر", rules.prepare(text))
             and not rules.extract_karat(rules.prepare(text)) and rules.parse_answer("colour", text) is None):
         # "idk" to the karat or the colour: a short piece of advice and the same choices, not "sorry, I didn't catch that". A second
         # "idk" is handed to the jeweller, who advises in person.
@@ -343,6 +343,9 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
                       {"sku": sku, "changed": changed}, None, 0)
                 save_state(ctx, case, state)
                 return advance(ctx, case_id)
+        elif not sku and refine_stock_search(ctx, state, text):
+            save_state(ctx, case, state)
+            return advance(ctx, case_id)
     if "confirm" in state.pending_fields and not image_path:  # the read-back before the quote
         res = confirm.read_reply(text)
         if res in (None, "change"):
@@ -505,6 +508,43 @@ def customize_from_piece(ctx: ToolContext, state: CaseState, sku: str, text: str
         return None, []
     fixed.based_on_sku, fixed.based_on_name = sku, piece.name_en
     return fixed, changed
+
+
+_MORE_OPTIONS = re.compile(r"\b(?:else|lese|els|other|others|more|different|another|alternatives?)\b|غير هذا|غيرها|اخرى|أخرى")
+
+
+def refine_stock_search(ctx: ToolContext, state: CaseState, text: str) -> bool:
+    """While the customer is choosing a stock piece: "you have anything like yellow gold?" changes the request (their words beat the photo's
+    guess) and the stock is searched again; "anything else?" is answered honestly (these are the closest) with the way on. True = handled."""
+    from app.spec.schema import Source
+    if state.spec is None or not state.stock_options:
+        return False
+    t = rules.prepare(text)
+    colour = rules.colour_answer(t)
+    colour = colour if colour and colour != (state.spec.colour.value if state.spec.colour.present else None) else None
+    karat = rules.extract_karat(t)
+    karat = karat if karat and karat != (state.spec.karat.value if state.spec.karat.present else None) else None
+    if colour or karat:
+        for attr, value in ((state.spec.colour, colour), (state.spec.karat, karat)):
+            if value:
+                attr.value, attr.confidence, attr.source, attr.hedged = value, 1.0, Source.CUSTOMER_MODIFICATION, False
+        if colour and not state.spec.metal.present:
+            state.spec.metal.value, state.spec.metal.confidence, state.spec.metal.source = "gold", 1.0, Source.CUSTOMER_MODIFICATION
+        words = " ".join(x for x in ((f"{colour} gold" if colour else None), (f"{karat}K" if karat else None)) if x)
+        state.spec = state.spec.refresh(ctx.settings.ask_below_confidence, ctx.settings.flag_below_confidence)
+        state.photo_note_colour = None  # the photo's guess was just corrected; it is not said again
+        state.stock_refined, state.defer_to_stock = words, True
+        state.match_done, state.stock_step, state.stock_options, state.stock_choice = False, None, [], None
+        state.top_sku, state.stock_reasks, state.pending_fields, state.confirming = None, 0, [], []
+        audit(ctx, state, "refine_stock_search", "policy", f"customer asked for {words} while choosing", None, {"change": words}, None, 0)
+        return True
+    if _MORE_OPTIONS.search(t) and state.stock_reasks < 1:  # said once; asking again is taken as no pick (the custom path, not a loop)
+        state.stock_reasks += 1
+        post_fixed(ctx, state, "help_more_options")
+        state.pending_fields, state.confirming = ["stock_pick"], []
+        state.last_customer_text = None
+        return True
+    return False
 
 
 def say_what_the_photo_shows(ctx: ToolContext, state: CaseState) -> None:

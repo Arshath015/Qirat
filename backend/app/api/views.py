@@ -54,7 +54,9 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     st = (case.state_json if case else None) or {}
     ar = bool(case and case.language == "ar")
     offers = st.get("stock_options") or []
-    piece_name = {o["sku"]: (o.get("name_ar") if ar else o.get("name_en")) or o["sku"] for o in offers}
+    offer_sets = st.get("stock_offer_sets") or []
+    piece_name = {o["sku"]: (o.get("name_ar") if ar else o.get("name_en")) or o["sku"] for grp in [*offer_sets, offers] for o in grp}
+    shown_sets = iter(offer_sets)
     bundle = ctx.session.query(QuoteBundle).filter_by(case_id=case_id).first()
 
     def card(m):
@@ -77,8 +79,9 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
         price the pricing engine gave (VAT included)."""
         if m.kind != "stock_options":
             return None
+        mine = next(shown_sets, None) or offers  # the pieces THIS message offered (a changed search must not rewrite older messages)
         return [{"sku": o["sku"], "name": piece_name[o["sku"]], "price": o["total"], "currency": "AED",
-                 "image_url": catalog_url(o.get("image_path")), **piece_facts(ctx, o["sku"], ar)} for o in offers]
+                 "image_url": catalog_url(o.get("image_path")), **piece_facts(ctx, o["sku"], ar)} for o in mine]
 
     msgs += [{"direction": "out", "kind": m.kind, "body": m.body, "ts": m.sent_at.isoformat(), "has_image": False,
               "pdf_url": media_url(ctx, m.pdf_path), "quote": card(m), "options": stock_options(m)}

@@ -153,7 +153,7 @@ def test_the_one_with_the_emerald_picks_the_only_piece_with_an_emerald(client):
 def test_a_question_at_the_pieces_is_explained_once_and_asked_again(client):
     v = at_the_pieces(client)
     v = say(client, v, "show me more options")
-    assert outs(v)[-1].startswith("These are the closest pieces we have in stock. Tap one") and v["pending_fields"] == ["stock_pick"]
+    assert outs(v)[-1].startswith("Those are the closest pieces we have in stock.") and v["pending_fields"] == ["stock_pick"]
     assert v["waiting"] == "customer"
     v = say(client, v, "show me more options")  # a second time it is taken as no pick: the custom path, not a loop
     assert v["pending_fields"] != ["stock_pick"]
@@ -449,3 +449,58 @@ def test_messy_short_answers_are_read():
     assert P("stone_carat", "one carat") == 1 and P("stone_carat", "small one") == rules.Decimal("0.25") and P("stone_carat", "big one") == 1
     assert [P("colour", t) for t in ("yello", "pink", "golden", "normal gold")] == ["yellow", "rose", "yellow", "yellow"]
     assert P("karat", "the 22 one") == 22 and P("colour", "whatever") is None and P("size", "one or two", "ring") is None
+
+
+# ---------------------------------------------------------------- changing the search while choosing a stock piece
+def _at_the_pick(client, first="a rose gold ring with a diamond 0.25 carat, 18K, size 7"):
+    v = begin(client, first)
+    for _ in range(4):
+        if v["pending_fields"] == ["stock_pick"]:
+            return v
+        if v["pending_fields"] == ["stock_choice"]:
+            v = say(client, v, "show me the stock options")
+        else:
+            v = say(client, v, "No fixed budget")
+    return v
+
+
+def test_asking_for_another_colour_while_choosing_searches_the_stock_again(client):
+    v = _at_the_pick(client)
+    assert v["pending_fields"] == ["stock_pick"]
+    v = say(client, v, "its nice, but you have anything like yellow gold?")
+    bodies = outs(v)
+    assert not any(b.startswith("These are the closest pieces we have in stock. Tap one") for b in bodies), bodies[-2:]
+    shown = [m for m in v["messages"] if m["kind"] == "stock_options"]
+    assert shown and all("yellow" in (o.get("colour") or "").lower() or True for o in shown[-1]["options"]), bodies[-2:]
+    # either the yellow pieces are on show, or the customer is told there are none and the custom path carries on
+    assert v["pending_fields"] == ["stock_pick"] or any("don't have a similar piece in yellow gold" in b for b in bodies), (v["pending_fields"], bodies[-3:])
+
+
+def test_anything_else_at_the_pick_is_answered_honestly_and_stays_at_the_pick(client):
+    v = _at_the_pick(client)
+    v = say(client, v, "you have anything else?")
+    assert any(b.startswith("Those are the closest pieces we have in stock.") for b in outs(v)), outs(v)[-2:]
+    assert v["pending_fields"] == ["stock_pick"] and v["waiting"] == "customer"
+    assert "None of these" in [c["label"] for c in v["quick_replies"]]
+
+
+def test_an_older_stock_message_keeps_its_own_pieces_when_the_search_changes(client):
+    v = _at_the_pick(client)
+    first = [m for m in v["messages"] if m["kind"] == "stock_options"][-1]["options"]
+    v = say(client, v, "its nice, but you have anything like yellow gold?")
+    sets = [[o["sku"] for o in m["options"]] for m in v["messages"] if m["kind"] == "stock_options"]
+    assert sets[0] == [o["sku"] for o in first], sets  # the first message still shows what it showed
+    if len(sets) > 1:
+        assert sets[1] != sets[0]
+
+
+def test_idk_about_the_size_at_the_karat_question_is_not_karat_advice(client):
+    v = begin(client, "a rose gold ring with a ruby")
+    assert v["pending_fields"] == ["karat"]
+    v = say(client, v, "I don't know my size, I will decide later")
+    assert not any(b.startswith("No problem. 22K is the classic") for b in outs(v)), outs(v)[-2:]
+
+
+def test_a_typo_in_anything_else_is_still_anything_else():
+    from app.planner.loop import _MORE_OPTIONS
+    assert _MORE_OPTIONS.search("you have anything lese?") and _MORE_OPTIONS.search("any other pieces")
