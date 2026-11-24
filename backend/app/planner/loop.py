@@ -326,10 +326,19 @@ def customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: str
             state.last_customer_text = None  # ...and does not respond to it: the wording model must not answer what we cannot
         save_state(ctx, case, state)
         return advance(ctx, case_id)
+    if state.pick_to_confirm and state.stock_step == "pick_answer" and not image_path:
+        if handle_pick_confirmation(ctx, state, text):
+            save_state(ctx, case, state)
+            return advance(ctx, case_id)
     if state.stock_step == "pick_answer" and state.stock_options and not image_path:
         sku = stock_choice.parse_pick(text, state.stock_options)
         if sku and sku != "custom":
             fixed, changed = customize_from_piece(ctx, state, sku, text)
+            if fixed is None and state.stock_choice == "stock":
+                # a plain pick: read the piece and its exact price back and ask before anything goes to the jeweller
+                ask_pick_confirmation(ctx, state, sku)
+                save_state(ctx, case, state)
+                return advance(ctx, case_id)
             if fixed is not None:  # "the 2nd one, but in 22K": not the stock piece as it is; a custom piece, confirmed before it is quoted
                 state.spec = fixed.refresh(ctx.settings.ask_below_confidence, ctx.settings.flag_below_confidence)
                 state.stock_choice, state.stock_step = "custom", "done"
@@ -508,6 +517,66 @@ def customize_from_piece(ctx: ToolContext, state: CaseState, sku: str, text: str
         return None, []
     fixed.based_on_sku, fixed.based_on_name = sku, piece.name_en
     return fixed, changed
+
+
+def ask_pick_confirmation(ctx: ToolContext, state: CaseState, sku: str) -> None:
+    """Read the chosen stock piece back (name, karat, colour, exact price) and ask whether to send it to the jeweller."""
+    from decimal import Decimal
+    o = next((x for x in state.stock_options if x["sku"] == sku), None)
+    if o is None:
+        return
+    lang = state.language if state.language in T.TEMPLATES else "en"
+    name = (o.get("name_ar") if lang == "ar" else o.get("name_en")) or sku
+    colour = T.COLOURS[lang].get(o.get("colour"), o.get("colour") or "")
+    post_fixed(ctx, state, "pick_confirm", kind="question", piece=name, karat=o.get("karat") or "", colour=colour,
+               price=f"{Decimal(str(o['total'])):,.2f}")
+    state.pick_to_confirm, state.pending_fields, state.confirming = sku, ["pick_confirm"], []
+    state.last_customer_text = None
+
+
+_ASKS_ANOTHER = re.compile(r"\b(?:another|different|other|else|back|none|neither)\b|\bchoose again\b|اخرى|أخرى|ثانية|لا شيء")
+
+
+def handle_pick_confirmation(ctx: ToolContext, state: CaseState, text: str) -> bool:
+    """The reply to "Shall I send this piece to the jeweller?". True = handled here."""
+    sku = state.pick_to_confirm
+    t = rules.prepare(text)
+    res = confirm.read_reply(text)
+    state.pending_fields = []
+    fixed, changed = customize_from_piece(ctx, state, sku, text)  # first: "yes but in 22K" is a change, not a plain yes
+    if fixed is None and res in ("yes", "flexible", "fixed") and not _ASKS_ANOTHER.search(t):
+        state.chosen_sku, state.stock_step, state.pick_to_confirm, state.pick_confirm_asks = sku, "done", None, 0
+        return True
+    if fixed is not None:  # "yes but in 22K", "make it 24K": a custom piece made like this one, read back before it is quoted
+        state.spec = fixed.refresh(ctx.settings.ask_below_confidence, ctx.settings.flag_below_confidence)
+        state.stock_choice, state.stock_step, state.pick_to_confirm = "custom", "done", None
+        stock_choice.force_custom(state)
+        state.details_confirmed, state.confirm_attempts, state.confirming = False, 0, []
+        state.ask_attempts = {f: 0 for f in state.ask_attempts}
+        state.unclear_streak, state.defer_to_stock, state.escalation = 0, False, None
+        audit(ctx, state, "customize_from_piece", "policy", f"confirmed {sku} with changes: " + ", ".join(changed), None,
+              {"sku": sku, "changed": changed}, None, 0)
+        return True
+    other = stock_choice.parse_pick(text, state.stock_options)
+    if other == "custom":
+        state.stock_choice, state.stock_step, state.pick_to_confirm = "custom", "done", None
+        stock_choice.force_custom(state)
+        return True
+    if other and other != sku:  # "no, the 1st one": the other piece is read back instead
+        ask_pick_confirmation(ctx, state, other)
+        return True
+    if res == "change":  # "change something": what? (the answer is read as the changes it is)
+        post_fixed(ctx, state, "pick_change_what", kind="question")
+        state.pending_fields = ["pick_confirm"]
+        return True
+    if _ASKS_ANOTHER.search(t) or (res is None and state.pick_confirm_asks >= 1):  # "choose another" / "no": back to the pieces
+        state.pick_to_confirm, state.pick_confirm_asks = None, 0
+        post_fixed(ctx, state, "help_pick_again", kind="question")
+        state.pending_fields = ["stock_pick"]
+        return True
+    state.pick_confirm_asks += 1  # unclear: asked once more, then back to the pieces
+    ask_pick_confirmation(ctx, state, sku)
+    return True
 
 
 _MORE_OPTIONS = re.compile(r"\b(?:else|lese|els|other|others|more|different|another|alternatives?)\b|غير هذا|غيرها|اخرى|أخرى")

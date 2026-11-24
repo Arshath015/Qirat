@@ -112,9 +112,12 @@ def test_rate_move_past_threshold_reprices_and_drafts_an_update_for_approval(ctx
     assert f"{nq.total_low:,.2f}" in msg.body and f"{oq.total_low:,.2f}" in msg.body  # new and previous totals
     assert check_text(msg.body, allowed_from_quote(nq) | allowed_from_quote(oq)).ok
     assert msg.pdf_path and Path(msg.pdf_path).is_file()
-    assert db.query(JobTicket).count() == 1 and db.query(JobTicket).one().quote_id == new_id  # same workshop job
+    assert db.query(JobTicket).count() == 0  # still no order: the customer has not accepted the updated quote
     active = db.query(RateWatch).filter_by(status="active").one()
     assert active.quote_id == new_id and active.baseline_rate == D("240.00")  # watching the new baseline
+    accept_quote(ctx, st.case_id)
+    resume(ctx, st.case_id)
+    assert db.query(JobTicket).count() == 1 and db.query(JobTicket).one().quote_id == new_id  # the workshop job, for the updated quote
 
 
 def test_small_rate_move_does_not_reprice(ctx, db):
@@ -237,6 +240,8 @@ def test_job_ticket_keeps_the_job_but_loses_the_photo(ctx, db, tmp_path):
     now = ctx.now()
     st = start_case(ctx, TEXT, image_path=str(upload))
     approve(ctx.session, st.quote_id, "j", ctx.now())
+    resume(ctx, st.case_id)
+    accept_quote(ctx, st.case_id)  # the order (and its job) opens when the customer accepts
     resume(ctx, st.case_id)
     assert db.query(JobTicket).one().reference_images_json == [upload.as_posix()]
     ctx.now = lambda: now + timedelta(days=31)

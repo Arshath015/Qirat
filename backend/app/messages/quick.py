@@ -26,6 +26,10 @@ STOCK_CHOICE = {  # the three answers to "stock options, a custom quote, or both
     "en": [("Stock options", "Show me the stock options"), ("Custom quote", "A custom quote"), ("Both", "Both")],
     "ar": [("خيارات المخزون", "أرني خيارات المخزون"), ("عرض مخصص", "عرض سعر مخصص"), ("الاثنين", "الاثنين معاً")],
 }
+PICK_CONFIRM = {
+    "en": [("Yes, send it", "Yes, please send it"), ("Choose another", "I'd like to choose another piece"), ("Change something", "I want to change something")],
+    "ar": [("نعم، أرسلها", "نعم، أرسلها من فضلك"), ("اختيار قطعة أخرى", "أريد اختيار قطعة أخرى"), ("تغيير شيء", "أريد تغيير شيء")],
+}
 NONE_OF_THESE = {"en": ("None of these", "None of these, a custom quote"), "ar": ("لا شيء منها", "لا شيء منها، عرض مخصص")}
 
 
@@ -65,6 +69,8 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
         elif field == "confirm":  # the read-back before the quote
             out += [{"field": field, "label": label, "value": value} for i, (label, value) in enumerate(CONFIRM[lang])
                     if has_budget or i in (0, 3)]  # no budget was given: nothing to call fixed or flexible
+        elif field == "pick_confirm":  # the chosen piece read back: send it, pick again, or change something
+            out += [{"field": field, "label": label, "value": value} for label, value in PICK_CONFIRM[lang]]
         elif field == "stock_pick":
             name = "name_ar" if lang == "ar" else "name_en"
             out += [{"field": field, "label": o.get(name) or o["sku"], "value": o.get(name) or o["sku"]} for o in stock_options or []]

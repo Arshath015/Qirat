@@ -102,10 +102,12 @@ def test_other_changes_work_too_colour_and_stone_size(client):
     assert last.startswith("Before I prepare your quote") and "white gold" in last and "1 carat" in last, last
 
 
-def test_a_plain_pick_is_unchanged_the_exact_stock_piece_with_no_read_back(client):
+def test_a_plain_pick_is_unchanged_the_exact_stock_piece_once_confirmed(client):
     v = at_the_pieces(client)
     piece = options(v)[0]
     v = say(client, v, piece["name"])
+    assert v["pending_fields"] == ["pick_confirm"]  # read back first
+    v = say(client, v, "yes")
     assert v["waiting"] == "jeweller"
     q = pending(client)[0]
     d = client.get(f"/api/jeweller/quotes/{q['quote_id']}", headers=JW).json()
@@ -116,6 +118,8 @@ def test_saying_the_karat_the_piece_already_has_is_not_a_change(client):
     v = at_the_pieces(client)
     piece = next(o for o in options(v) if o["karat"] == 18)
     v = say(client, v, f"{piece['name']}, the 18k is fine")
+    assert v["pending_fields"] == ["pick_confirm"]
+    v = say(client, v, "yes")
     assert v["waiting"] == "jeweller"
     d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
     assert d["quote"]["kind"] == "exact"
@@ -135,7 +139,7 @@ def test_a_pick_by_description_or_by_price(client):
     v = at_the_pieces(client, "a yellow gold ring with an emerald 0.3 carat, 22K, size 7")
     opts = options(v)
     cheapest = min(opts, key=lambda o: float(o["price"]))
-    v2 = say(client, v, "the cheapest one")
+    v2 = say(client, say(client, v, "the cheapest one"), "yes")
     assert v2["waiting"] == "jeweller"
     d = client.get(f"/api/jeweller/quotes/{pending(client)[0]['quote_id']}", headers=JW).json()
     assert d["quote"]["sku"] == cheapest["sku"]
@@ -504,3 +508,66 @@ def test_idk_about_the_size_at_the_karat_question_is_not_karat_advice(client):
 def test_a_typo_in_anything_else_is_still_anything_else():
     from app.planner.loop import _MORE_OPTIONS
     assert _MORE_OPTIONS.search("you have anything lese?") and _MORE_OPTIONS.search("any other pieces")
+
+
+# ---------------------------------------------------------------- a plain stock pick is read back first; the order only opens when the customer accepts
+def _name_of(v, n):
+    return options(v)[n]["name"]
+
+
+def test_a_plain_pick_is_read_back_with_its_exact_price_before_the_jeweller_is_asked(client):
+    v = at_the_pieces(client)
+    price = options(v)[1]["price"]
+    v = say(client, v, "nice collections, i like the 2nd one")
+    last = outs(v)[-1]
+    assert last.startswith(f"You've chosen the {_name_of(v, 1)}:") and "Shall I send this to the jeweller for approval?" in last, last
+    assert f"{__import__('decimal').Decimal(price):,.2f}" in last
+    assert v["pending_fields"] == ["pick_confirm"] and v["waiting"] == "customer" and pending(client) == []
+    assert [c["label"] for c in v["quick_replies"]] == ["Yes, send it", "Choose another", "Change something"]
+
+
+def test_yes_to_the_read_back_sends_that_piece_to_the_jeweller(client):
+    v = say(client, at_the_pieces(client), "the 2nd one")
+    v = say(client, v, "Yes, please send it")
+    assert v["waiting"] == "jeweller" and v["pending_fields"] == []
+    [q] = pending(client)
+    assert q["summary"]
+
+
+def test_choose_another_goes_back_to_the_pieces_and_nothing_is_sent(client):
+    v = say(client, at_the_pieces(client), "the 2nd one")
+    v = say(client, v, "I'd like to choose another piece")
+    assert v["pending_fields"] == ["stock_pick"] and pending(client) == []
+    v = say(client, v, "the 1st one")
+    assert v["pending_fields"] == ["pick_confirm"] and outs(v)[-1].startswith(f"You've chosen the {_name_of(v, 0)}:")
+
+
+def test_change_something_asks_what_and_the_change_becomes_a_custom_piece(client):
+    v = say(client, at_the_pieces(client), "the 2nd one")
+    v = say(client, v, "I want to change something")
+    assert outs(v)[-1].startswith("Of course. Tell me what you would like to change") and v["pending_fields"] == ["pick_confirm"]
+    v = say(client, v, "make it 22K")
+    assert v["pending_fields"] == ["confirm"] and "22K" in outs(v)[-1] and pending(client) == []
+
+
+def test_yes_but_with_a_change_is_a_custom_piece_not_the_stock_one(client):
+    v = say(client, at_the_pieces(client), "the 2nd one")
+    v = say(client, v, "yes but in 22K please")
+    assert v["pending_fields"] == ["confirm"] and pending(client) == []
+
+
+def test_the_order_is_confirmed_only_after_the_customer_accepts(client):
+    v = say(client, say(client, at_the_pieces(client), "the 2nd one"), "yes")
+    [q] = pending(client)
+    r = client.post(f"/api/jeweller/quotes/{q['quote_id']}/approve", headers=JW, json={"acknowledged": []})
+    assert r.status_code == 200, r.text
+    tok = {"X-Case-Token": v["access_token"]}
+    after = client.get(f"/api/cases/{v['case_id']}", headers=tok).json()
+    said = [m["body"] for m in after["messages"] if m["direction"] == "out"]
+    assert not any("reference is JT-" in b for b in said), said[-3:]  # approved and sent, NOT accepted
+    assert client.get("/api/jeweller/orders", headers=JW).json()["items"] == []
+    acc = client.post(f"/api/cases/{v['case_id']}/accept", headers=tok)
+    assert acc.status_code == 200, acc.text
+    said = [m["body"] for m in acc.json()["messages"] if m["direction"] == "out"]
+    assert any("reference is JT-" in b for b in said), said[-3:]
+    assert len(client.get("/api/jeweller/orders", headers=JW).json()["items"]) == 1

@@ -41,12 +41,19 @@ def test_demo_flow_photo_to_workshop_order(ctx, db):
     approve(ctx.session, st.quote_id, "jeweller", ctx.now())
     st = resume(ctx, st.case_id)
     assert st.finished and st.outcome == "completed"
-    assert tools_run(db, st.case_id)[-5:] == ["wait_jeweller", "send_quote", "create_job_ticket", "watch_rate", "finish"]
+    assert tools_run(db, st.case_id)[-4:] == ["wait_jeweller", "send_quote", "watch_rate", "finish"]  # no order until the customer accepts
     quote_msg = db.query(Outbox).filter_by(kind="quote").one()
     quote = Quote.model_validate(db.get(QuoteRow, st.quote_id).quote_json)
     assert "6,130.69" in quote_msg.body and check_quote_text(quote_msg.body, quote).ok
-    assert db.query(JobTicket).count() == 1 and db.query(RateWatch).count() == 1
+    assert db.query(JobTicket).count() == 0 and db.query(RateWatch).count() == 1
     assert db.get(Case, st.case_id).status == "done"
+
+    # 4. the customer accepts -> the workshop job opens and the order is confirmed to them
+    from app.watcher.reprice import accept_quote
+    accept_quote(ctx, st.case_id)
+    st = resume(ctx, st.case_id)
+    assert st.finished and tools_run(db, st.case_id)[-2:] == ["create_job_ticket", "finish"]
+    assert db.query(JobTicket).count() == 1
 
 
 def test_every_step_is_audited_with_input_output_confidence(ctx, db):

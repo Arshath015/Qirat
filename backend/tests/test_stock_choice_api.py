@@ -65,7 +65,7 @@ def test_asking_for_stock_options_shows_each_piece_with_its_photo_and_exact_pric
 def test_the_price_shown_to_the_customer_is_the_price_the_jeweller_gets_to_approve(client):
     v = say(client, begin(client), "Show me the stock options")
     chosen = options_message(v)["options"][1]
-    say(client, v, chosen["name"])
+    say(client, say(client, v, chosen["name"]), "yes")  # the chosen piece is read back first
     queue = client.get("/api/jeweller/queue", headers=JW).json()["pending"]
     assert len(queue) == 1
     detail = client.get(f"/api/jeweller/quotes/{queue[0]['quote_id']}", headers=JW).json()

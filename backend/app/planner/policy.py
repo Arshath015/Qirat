@@ -109,11 +109,16 @@ def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool
     elif status == "approved":
         legal.append("send_quote")
     elif status == "sent":
-        if not state.ticketed:
-            legal.append("create_job_ticket")
+        # the quote is with the customer: the rate is watched while they decide, and NOTHING is ordered until they accept it
+        # (the workshop job, the stock reservation and "your order is confirmed" all follow the customer's own Accept)
         if not state.watching:
             legal.append("watch_rate")
-        if state.ticketed and state.watching:
+        else:
+            legal.append(FINISH)
+    elif status == "accepted":
+        if not state.ticketed:
+            legal.append("create_job_ticket")
+        else:
             legal.append(FINISH)
     if not legal:
         legal.append(FINISH)

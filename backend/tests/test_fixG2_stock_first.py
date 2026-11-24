@@ -20,6 +20,8 @@ def test_the_customer_then_picks_a_piece_and_it_is_quoted_without_a_size(client)
     v = say(client, v, "show me the available ones, size later")
     pick = options_message(v)["options"][0]
     v = say(client, v, pick["name"])
+    assert v["pending_fields"] == ["pick_confirm"]  # read back first
+    v = say(client, v, "yes")
     assert v["pending_fields"] == [] and v["waiting"] == "jeweller", (v["pending_fields"], v["messages"][-1]["body"])
     queue = client.get("/api/jeweller/queue", headers={"Authorization": "Bearer test-token"}).json()["pending"]
     assert len(queue) == 1

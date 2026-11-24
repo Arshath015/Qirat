@@ -97,8 +97,7 @@ def accept(case_id: str, quote_id: str | None = None, x_case_token: str | None =
         accept_quote(ctx, case_id, quote_id)
     except ValueError as e:
         raise HTTPException(409, str(e))
-    if load_state(ctx, case_id)[1].bundle_id:
-        advance(ctx, case_id)  # the accepted option's job ticket is opened
+    advance(ctx, case_id)  # the customer accepted: the workshop job is opened now (and the order confirmed to them)
     return case_view(ctx, ctx.session.get(Case, case_id))
 
 

@@ -12,7 +12,7 @@ def accept_stock_piece(client):
     v = say(client, begin(client, "18K rose gold ring size 12"), "Show me the stock options")
     pick = options_message(v)["options"][0]
     sku = pick["sku"]
-    v = say(client, v, pick["name"])
+    v = say(client, say(client, v, pick["name"]), "yes")  # the chosen piece is read back first
     q = client.get("/api/jeweller/queue", headers=JW).json()["pending"][0]["quote_id"]
     assert client.post(f"/api/jeweller/quotes/{q}/approve", headers=JW, json={"acknowledged": ["photo_side_stones_unpriced"]}).status_code in (200, 409)
     client.post(f"/api/jeweller/quotes/{q}/approve", headers=JW, json={"acknowledged": []})

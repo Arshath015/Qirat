@@ -39,6 +39,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
                               "prepare a custom piece for you, or tap Talk to the jeweller."),
         "stock_none_after_change": ("We don't have a similar piece in {change} in stock, so I'll prepare it as a custom piece. "
                                     "I'll ask just a few more questions."),
+        "pick_confirm": ("You've chosen the {piece}: {karat}K {colour} gold, AED {price} (exact price, VAT included). "
+                         "Shall I send this to the jeweller for approval?"),
+        "pick_change_what": ("Of course. Tell me what you would like to change, for example the karat or the stone size, and I'll prepare "
+                             "a custom piece based on this one."),
         "help_pick_again": ("These are the closest pieces we have in stock. Tap one to choose it, tell me which one you mean, or choose "
                             "None of these and I will prepare a custom quote."),
         "advice_karat": ("No problem. {karat_a}K is the classic choice for gold jewellery, and {karat_b}K is the usual choice for a piece set "
@@ -140,6 +144,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
                                 "ماذا تفضل: خيارات المخزون أم عرض مخصص أم الاثنين؟"),
         "help_more_options": "هذه أقرب القطع المتوفرة لدينا. إن لم تناسبك أي منها فاختر لا شيء منها وسأجهّز لك قطعة مخصصة، أو تحدث مع الصائغ.",
         "stock_none_after_change": "لا توجد لدينا قطعة مشابهة بـ{change} في المخزون، لذا سأجهّز لك قطعة مخصصة وأسألك بضعة أسئلة فقط.",
+        "pick_confirm": "اخترت {piece}: ذهب {colour} عيار {karat}، السعر {price} درهم (سعر نهائي شامل الضريبة). هل أرسلها إلى الصائغ للموافقة؟",
+        "pick_change_what": "بالتأكيد. أخبرني بما تريد تغييره، مثل العيار أو حجم الحجر، وسأجهّز لك قطعة مخصصة مبنية على هذه القطعة.",
         "help_pick_again": "هذه أقرب القطع المتوفرة لدينا. اضغط على قطعة لاختيارها، أو أخبرني أيها تقصد، أو اختر لا شيء منها لأجهّز لك عرضاً مخصصاً.",
         "advice_karat": ("لا مشكلة. عيار {karat_a} هو الخيار الكلاسيكي للمجوهرات الذهبية، وعيار {karat_b} هو المعتاد للقطع المرصعة لأنه أكثر متانة. "
                          "أيهما تفضل؟ ويمكنك أيضاً الضغط على التحدث مع الصائغ."),

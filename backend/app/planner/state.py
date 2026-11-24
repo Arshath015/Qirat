@@ -54,6 +54,8 @@ class CaseState(BaseModel):
     unclear_streak: int = 0  # unreadable replies in a row
     advised: list[str] = Field(default_factory=list)  # questions (karat, colour) answered with "idk" and given advice once
     stock_offer_sets: list[list[dict]] = Field(default_factory=list)  # what each "closest pieces" message offered (the search can change)
+    pick_to_confirm: str | None = None  # a stock piece the customer chose, read back to them before it goes to the jeweller
+    pick_confirm_asks: int = 0
     stock_refined: str | None = None  # "yellow gold": the customer changed the colour/karat while choosing; the stock was searched again
     stock_reasks: int = 0  # times an unclear reply to the stock question was explained and asked again (once)
     stock_reask_for: str | None = None  # "answer" | "pick_answer": the loop says the explanation, then clears this

@@ -131,6 +131,8 @@ def test_stock_only_shows_the_options_then_prices_that_exact_piece(sctx):
     assert messages(sctx, "stock_options")[-1].body.startswith("Here are the closest pieces we have in stock")
     chosen = st.stock_options[1]
     st = customer_reply(sctx, st.case_id, chosen["name_en"])
+    assert st.pending_fields == ["pick_confirm"] and quotes(sctx) == []  # the piece and its price are read back first
+    st = customer_reply(sctx, st.case_id, "yes")
     assert st.chosen_sku == chosen["sku"] and st.bundle_id is None and st.waiting == "jeweller"
     [q] = quotes(sctx)
     assert q.kind == "exact" and q.status == "pending_approval"
@@ -204,10 +206,13 @@ def test_only_one_approved_sends_only_that_one_and_continues_as_an_ordinary_quot
     assert [m.quote_id for m in messages(sctx, "quote")] == [by[which].id]  # only the approved one reaches the customer
     assert not [m for m in messages(sctx, "status") if "both options" in m.body]
     assert st.bundle_id is None and st.quote_id == by[which].id  # from here: the usual sent-quote path
-    assert sctx.session.query(JobTicket).one().quote_id == by[which].id
+    assert sctx.session.query(JobTicket).count() == 0  # nothing is ordered until the customer accepts
     assert sctx.session.query(RateWatch).filter_by(quote_id=by[which].id, status="active").count() == 1
     accept_quote(sctx, st.case_id)  # no quote_id needed: there is only one
     assert sctx.session.get(QuoteRow, by[which].id).status == "accepted"
+    from app.planner.loop import advance
+    advance(sctx, st.case_id)
+    assert sctx.session.query(JobTicket).one().quote_id == by[which].id
 
 
 def test_neither_approved_sends_nothing_and_closes_the_case(sctx):

@@ -154,6 +154,7 @@ def accept_quote(ctx: ToolContext, case_id: str, quote_id: str | None = None) ->
     if q is None or q.status != "sent":
         raise ValueError("There is no sent quote to accept.")
     q.status = "accepted"
+    state.finished, state.outcome = False, None  # the case was resting after "sent"; accepting wakes it so the job can be opened
     for w in ctx.session.query(RateWatch).filter_by(quote_id=q.id, status="active"):
         w.status = "cancelled"
     for r in ctx.session.query(Reminder).filter(Reminder.quote_id == q.id, Reminder.status.in_(["pending", "due"])):

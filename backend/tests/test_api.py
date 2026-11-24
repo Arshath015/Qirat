@@ -66,9 +66,12 @@ def test_full_flow_over_http(client):
     assert size_row["confidence"] == 1.0 and not size_row["flagged"]
 
     ok = client.post(f"/api/jeweller/quotes/{qid}/approve", headers=JW).json()
-    assert ok["status"] == "sent" and ok["approved_by"] == "Salim" and ok["job_ticket_id"]
+    assert ok["status"] == "sent" and ok["approved_by"] == "Salim" and ok["job_ticket_id"] is None  # sent, not yet ordered
     final = client.get(f"/api/cases/{case['case_id']}", headers={"X-Case-Token": case["access_token"]}).json()
     assert final["finished"] and any(m["kind"] == "quote" for m in final["messages"])
+    assert not any("reference is JT-" in m["body"] for m in final["messages"])  # "order confirmed" waits for the customer's Accept
+    assert client.post(f"/api/cases/{case['case_id']}/accept", headers={"X-Case-Token": case["access_token"]}).status_code == 200
+    assert client.get(f"/api/jeweller/quotes/{qid}", headers=JW).json()["job_ticket_id"]  # the workshop job opens on acceptance
 
 
 def test_jeweller_endpoints_require_the_token(client):

@@ -23,7 +23,7 @@ from app.db.models import QuoteBundle, QuoteRow
 from app.spec import rules
 
 STOCK_TOOLS = {"offer_stock_choice", "show_stock_options", "price_bundle", "price_karats", "request_bundle_approval", "send_bundle"}
-STOCK_FIELDS = {"stock_choice", "stock_pick"}  # pending_fields values owned by this branch (never read as spec fields)
+STOCK_FIELDS = {"stock_choice", "stock_pick", "pick_confirm"}  # pending_fields values owned by this branch (never read as spec fields)
 _SOLD = ("approved", "sent", "accepted")
 
 
