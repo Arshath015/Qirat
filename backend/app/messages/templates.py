@@ -25,6 +25,34 @@ COLOURS = {"en": {"yellow": "yellow", "white": "white", "rose": "rose", "two_ton
 
 TEMPLATES: dict[str, dict[str, str]] = {
     "en": {
+        "after_quote_revising": ("I'm preparing a revised quote with that change and sending it to our jeweller. Your quote {quote} stays "
+                                 "available until the new one reaches you, and nothing is ordered unless you accept a quote."),
+        "after_quote_which_size": ("The {stone} in your quote is {carat} carat. Which size would you like instead: {options} carat? "
+                                   "You can also type another size."),
+        "after_quote_any_size": "The {stone} in your quote is {carat} carat. What size would you like instead, in carat?",
+        "after_quote_no_stone": "Your quote has no sized stone to change. Which detail would you like to change instead?",
+        "after_quote_what_change": ("Of course. What would you like to change: the gold karat or colour, the size, or the stone? I'll send "
+                                    "the revised design to the jeweller for a new quote."),
+        "after_quote_what_cheaper": ("I can have a revised quote prepared. Which would you like to change: a smaller stone, a lower gold "
+                                     "karat, or no stone?"),
+        "after_quote_vat": "Yes, the total on your quote includes VAT.",
+        "after_quote_process": ("When you accept a quote, the order is opened with our workshop and you get a reference here. The jeweller "
+                                "confirms the timing; nothing is ordered before you accept."),
+        "after_quote_declined": ("No problem, nothing is ordered. Tell me anything you would like changed, or start a new request."),
+        "after_quote_accept_hint": ("To confirm the order, tap Accept on the quote above. If you would like something changed first, just "
+                                    "tell me."),
+        "after_quote_open": ("You're welcome to ask about your quote or tell me anything you would like changed. When you're happy, tap "
+                             "Accept on it."),
+        "after_quote_unknown": ("I don't have confirmed information about that. Ask to talk to the jeweller and they will take it up; your "
+                                "quote above stays as it is."),
+        "after_quote_handover": ("I've passed that change to our jeweller, who will arrange it with you. Your quotes above stay available "
+                                 "and nothing is ordered unless you accept one."),
+        "after_quote_photo": ("Thank you, I've passed your photo to the jeweller to compare with your quote. Your quote above stays as it "
+                              "is for now."),
+        "after_quote_rejected_revision": ("Our jeweller couldn't approve that change. Your earlier quote {quote} still stands; tell me if "
+                                          "you would like a different change."),
+        "after_quote_earlier_withdrawn": ("The gold rate has changed, so your earlier quote {quote} is no longer available. The revised "
+                                          "quote will follow once the jeweller has checked it."),
         "ack_noted": "Got it: {items}.",
         "ack_updated": "Updated: {items}.",
         "price_pending_jeweller": ("I have your details saved. I can't price this just yet, because our jeweller still has to update the "
@@ -318,6 +346,22 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "photo_read": "Thank you for the photo. The metal looks {colour} gold to us. Please tell us if that is not right.",
     },
     "ar": {
+        "after_quote_revising": "أجهّز عرضاً معدلاً بهذا التغيير وأرسله إلى الصائغ. يبقى عرضك {quote} متاحاً حتى يصلك العرض الجديد، ولا يُطلب شيء قبل قبولك عرضاً.",
+        "after_quote_which_size": "حجر {stone} في عرضك بوزن {carat} قيراط. أي مقاس تريد بدلاً منه: {options} قيراط؟ ويمكنك كتابة مقاس آخر.",
+        "after_quote_any_size": "حجر {stone} في عرضك بوزن {carat} قيراط. ما المقاس الذي تريده بدلاً منه بالقيراط؟",
+        "after_quote_no_stone": "لا يوجد في عرضك حجر محدد الوزن لتغييره. ما التفصيل الذي تود تغييره؟",
+        "after_quote_what_change": "بكل تأكيد. ماذا تود أن تغيّر: عيار الذهب أو لونه، أو المقاس، أو الحجر؟ سأرسل التصميم المعدل إلى الصائغ لعرض جديد.",
+        "after_quote_what_cheaper": "يمكنني طلب عرض معدل. ماذا تود أن تغيّر: حجراً أصغر، أم عيار ذهب أقل، أم بدون حجر؟",
+        "after_quote_vat": "نعم، الإجمالي في عرضك يشمل ضريبة القيمة المضافة.",
+        "after_quote_process": "عند قبولك العرض يُفتح الطلب في الورشة ويصلك رقم مرجعي هنا. يؤكد الصائغ المدة، ولا يُطلب شيء قبل قبولك.",
+        "after_quote_declined": "لا مشكلة، لم يُطلب شيء. أخبرني بما تود تغييره، أو ابدأ طلباً جديداً.",
+        "after_quote_accept_hint": "لتأكيد الطلب اضغط قبول العرض في الأعلى. وإن أردت تغيير شيء أولاً فأخبرني.",
+        "after_quote_open": "يمكنك السؤال عن عرضك أو إخباري بما تود تغييره، وعند رضاك اضغط قبول العرض.",
+        "after_quote_unknown": "لا تتوفر لدي معلومة مؤكدة عن ذلك. اطلب التحدث مع الصائغ وسيتابعك، ويبقى عرضك كما هو.",
+        "after_quote_handover": "نقلت طلب التغيير إلى الصائغ وسيرتبه معك. تبقى عروضك متاحة ولا يُطلب شيء قبل قبولك أحدها.",
+        "after_quote_photo": "شكراً، أرسلت صورتك إلى الصائغ لمقارنتها بعرضك، ويبقى العرض كما هو حالياً.",
+        "after_quote_rejected_revision": "لم يتمكن الصائغ من اعتماد هذا التغيير. يبقى عرضك السابق {quote} قائماً، وأخبرني إن أردت تغييراً آخر.",
+        "after_quote_earlier_withdrawn": "تغير سعر الذهب، لذا لم يعد عرضك السابق {quote} متاحاً. سيصلك العرض المعدل بعد مراجعة الصائغ.",
         "ack_noted": "تم تسجيل: {items}.",
         "ack_updated": "تم التحديث: {items}.",
         "price_pending_jeweller": ("حفظت تفاصيل طلبك. لا يمكنني تسعيره الآن لأن على الصائغ تحديث أسعار اليوم أولاً. "

@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # number check cannot stop a rewrite from inventing a claim ("you have a budget in mind", "sure, I'll show you our designs"),
     # so what the customer reads is built by code from what was actually recorded and done. The LLM only reads their messages.
     llm_talk: bool = False
+    # When every key is rate limited, wait this long for one to come back before answering with the rules alone.
+    llm_max_key_wait_seconds: float = 6.0
     # Preview (never blocks a quote).
     preview_provider: str = "offline_demo"  # offline_demo | comfyui | none
     preview_timeout_seconds: float = 20.0

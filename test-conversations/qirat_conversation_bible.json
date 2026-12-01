@@ -5,8 +5,15 @@
   "purpose": "Single ground-truth specification of required conversational behavior, built from recurring real bugs found across many rounds of recorded and manual testing. This supersedes scenario-by-scenario patching: implement/refactor against this file as a whole, then verify every scenario passes.",
   "core_architectural_principle": "The agent must understand each customer message on its own merits -- intent, any stated or changed field values, any embedded question -- before deciding what to ask next. A pending field list is allowed to shape what gets asked about next; it must NEVER cause the agent to ignore, override, or fail to respond to what the customer's message actually says. This single principle explains nearly every bug in this file: browse requests ignored because colour was pending, rate questions refused because a 'must be approved' rule fired on the wrong trigger, confirmations dropped because a different field was expected next, identical questions repeated because the system wasn't tracking what it had already asked and been told.",
   "out_of_scope": "The pricing/approval/trust architecture (code-only number computation, jeweller approval gate, number-check, confidence/provenance tracking) is NOT to be changed by work against this bible, except where a scenario is explicitly tagged as a regression lock verifying it still holds.",
-  "scenario_count": 372,
+  "scenario_count": 414,
   "categories": [
+    "after_quote_arabic",
+    "after_quote_browse",
+    "after_quote_change",
+    "after_quote_decide",
+    "after_quote_photo",
+    "after_quote_questions",
+    "after_quote_restart",
     "arabic_conditions",
     "arabic_parity",
     "browse_after_custom",
@@ -17,6 +24,7 @@
     "browse_with_quote",
     "budget_awareness",
     "budget_claims",
+    "choice_buttons",
     "confirmation_plus_question",
     "end_to_end",
     "hedging_confidence",
@@ -26,6 +34,7 @@
     "long_conversation",
     "mid_flow_change",
     "nothing_invented",
+    "photo_opening",
     "pick_by_name",
     "rate_missing_flow",
     "rate_price_questions",
@@ -8326,6 +8335,2170 @@
             ],
             "pending": [
               "karat"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C226",
+      "category": "after_quote_questions",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "is VAT included in that?",
+          "expect": {
+            "includes": [
+              "VAT"
+            ],
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "how long will it take if I go ahead?",
+          "expect": {
+            "includes": [
+              "order|jeweller"
+            ],
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "what is the gold rate today?",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "thanks",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C227",
+      "category": "after_quote_questions",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "do you deliver to abu dhabi?",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "hmm I'm thinking about it",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "yes I'll take it",
+          "expect": {
+            "includes": [
+              "Accept"
+            ],
+            "excludes": [
+              "confirmed"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C228",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "what if I change to white gold",
+          "expect": {
+            "spec": {
+              "colour": "white"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C229",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "can you make it 18k instead",
+          "expect": {
+            "spec": {
+              "karat": 18
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C230",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "actually I want a ruby instead of the diamond",
+          "expect": {
+            "spec": {
+              "stone": "ruby"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C231",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "make the stone 0.5 carat",
+          "expect": {
+            "spec": {
+              "carat": "0.5"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C232",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "change the size to 8",
+          "expect": {
+            "spec": {
+              "size": "8"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C233",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "can you make the stone smaller",
+          "expect": {
+            "includes": [
+              "1 carat",
+              "0.5"
+            ],
+            "pending": [
+              "tweak_carat"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "chip": "0.5",
+          "expect": {
+            "spec": {
+              "carat": "0.5"
+            },
+            "includes": [
+              "revised"
+            ],
+            "quote_status": "pending_approval"
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C234",
+      "category": "after_quote_change",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "this is too expensive for me",
+          "expect": {
+            "includes": [
+              "smaller|karat"
+            ],
+            "acceptable": 1,
+            "quote_status": "sent",
+            "can_reply": true
+          }
+        },
+        {
+          "say": "18k please",
+          "expect": {
+            "spec": {
+              "karat": 18
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "C235",
+      "category": "after_quote_decide",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "what about rose gold?",
+          "expect": {
+            "spec": {
+              "colour": "rose"
+            },
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "first",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0,
+            "quote_status": "accepted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "C236",
+      "category": "after_quote_decide",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "change it to white gold",
+          "expect": {
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "reject",
+          "expect": {
+            "includes": [
+              "still stands"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C237",
+      "category": "after_quote_decide",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "change it to white gold",
+          "expect": {
+            "includes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "actually make that 18k as well",
+          "expect": {
+            "spec": {
+              "karat": 18,
+              "colour": "white"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "is VAT included?",
+          "expect": {
+            "includes": [
+              "VAT"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C238",
+      "category": "after_quote_restart",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "no thanks",
+          "expect": {
+            "includes": [
+              "nothing is ordered"
+            ],
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "restart": true
+        },
+        {
+          "say": "I need a gold necklace",
+          "expect": {
+            "spec": {
+              "piece_type": "necklace",
+              "karat": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C239",
+      "category": "after_quote_browse",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "can you show me some ready made rings too?",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C240",
+      "category": "after_quote_questions",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "is VAT included in that?",
+          "expect": {
+            "includes": [
+              "VAT"
+            ],
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "how long will it take if I go ahead?",
+          "expect": {
+            "includes": [
+              "order|jeweller"
+            ],
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "what is the gold rate today?",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "thanks",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C241",
+      "category": "after_quote_questions",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "do you deliver to abu dhabi?",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "hmm I'm thinking about it",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "yes I'll take it",
+          "expect": {
+            "includes": [
+              "Accept"
+            ],
+            "excludes": [
+              "confirmed"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C242",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "what if I change to white gold",
+          "expect": {
+            "spec": {
+              "colour": "white"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C243",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "can you make it 18k instead",
+          "expect": {
+            "spec": {
+              "karat": 18
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C244",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "actually I want a ruby instead of the diamond",
+          "expect": {
+            "spec": {
+              "stone": "ruby"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C245",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "make the stone 0.5 carat",
+          "expect": {
+            "spec": {
+              "carat": "0.5"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C246",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "change the size to 8",
+          "expect": {
+            "spec": {
+              "size": "8"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1,
+            "quote_status": "pending_approval",
+            "can_reply": true
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C247",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "can you make the stone smaller",
+          "expect": {
+            "includes": [
+              "1 carat",
+              "0.5"
+            ],
+            "pending": [
+              "tweak_carat"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "chip": "0.5",
+          "expect": {
+            "spec": {
+              "carat": "0.5"
+            },
+            "includes": [
+              "revised"
+            ],
+            "quote_status": "pending_approval"
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C248",
+      "category": "after_quote_change",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "this is too expensive for me",
+          "expect": {
+            "includes": [
+              "smaller|karat"
+            ],
+            "acceptable": 1,
+            "quote_status": "sent",
+            "can_reply": true
+          }
+        },
+        {
+          "say": "18k please",
+          "expect": {
+            "spec": {
+              "karat": 18
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "C249",
+      "category": "after_quote_decide",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "what about rose gold?",
+          "expect": {
+            "spec": {
+              "colour": "rose"
+            },
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "first",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0,
+            "quote_status": "accepted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "C250",
+      "category": "after_quote_decide",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "change it to white gold",
+          "expect": {
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "reject",
+          "expect": {
+            "includes": [
+              "still stands"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C251",
+      "category": "after_quote_decide",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "change it to white gold",
+          "expect": {
+            "includes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "say": "actually make that 18k as well",
+          "expect": {
+            "spec": {
+              "karat": 18,
+              "colour": "white"
+            },
+            "includes": [
+              "revised"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "is VAT included?",
+          "expect": {
+            "includes": [
+              "VAT"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C252",
+      "category": "after_quote_restart",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "no thanks",
+          "expect": {
+            "includes": [
+              "nothing is ordered"
+            ],
+            "acceptable": 1,
+            "can_reply": true,
+            "excludes": [
+              "revised"
+            ]
+          }
+        },
+        {
+          "restart": true
+        },
+        {
+          "say": "I need a gold necklace",
+          "expect": {
+            "spec": {
+              "piece_type": "necklace",
+              "karat": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C253",
+      "category": "after_quote_browse",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "can you show me some ready made rings too?",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C254",
+      "category": "after_quote_arabic",
+      "conditions": {},
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب عيار 22 أصفر مقاس 7 مع ألماسة 1 قيراط"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "هل السعر شامل الضريبة؟",
+          "expect": {
+            "includes": [
+              "ضريبة"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "ممكن تغيرها إلى ذهب أبيض؟",
+          "expect": {
+            "spec": {
+              "colour": "white"
+            },
+            "includes": [
+              "معدل"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "تأكيد|رقم"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C255",
+      "category": "after_quote_arabic",
+      "conditions": {},
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب عيار 22 أصفر مقاس 7 مع ألماسة 1 قيراط"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "ممكن الحجر أصغر؟",
+          "expect": {
+            "pending": [
+              "tweak_carat"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "0.5 قيراط",
+          "expect": {
+            "spec": {
+              "carat": "0.5"
+            },
+            "includes": [
+              "معدل"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "C256",
+      "category": "after_quote_arabic",
+      "conditions": {
+        "llm": "down"
+      },
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب عيار 22 أصفر مقاس 7 مع ألماسة 1 قيراط"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "هل السعر شامل الضريبة؟",
+          "expect": {
+            "includes": [
+              "ضريبة"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "ممكن تغيرها إلى ذهب أبيض؟",
+          "expect": {
+            "spec": {
+              "colour": "white"
+            },
+            "includes": [
+              "معدل"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "تأكيد|رقم"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C257",
+      "category": "after_quote_arabic",
+      "conditions": {
+        "llm": "down"
+      },
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب عيار 22 أصفر مقاس 7 مع ألماسة 1 قيراط"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "ممكن الحجر أصغر؟",
+          "expect": {
+            "pending": [
+              "tweak_carat"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "say": "0.5 قيراط",
+          "expect": {
+            "spec": {
+              "carat": "0.5"
+            },
+            "includes": [
+              "معدل"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "درهم"
+            ],
+            "acceptable": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "C258",
+      "category": "after_quote_photo",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "photo": "ring",
+          "say": "can it look more like this one?",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C259",
+      "category": "after_quote_photo",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "I want to talk to the jeweller",
+          "expect": {
+            "includes": [
+              "jeweller"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C260",
+      "category": "photo_opening",
+      "conditions": {},
+      "turns": [
+        {
+          "photo": "ring",
+          "say": "I love this one, can the centre stone be smaller? Budget around AED 5,000",
+          "expect": {
+            "excludes": [
+              "Thank you for the photo.*Thank you for the photo"
+            ]
+          }
+        },
+        {
+          "say": "sapphire",
+          "expect": {
+            "spec": {
+              "stone": "sapphire"
+            },
+            "excludes": [
+              "Updated: sapphire"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C261",
+      "category": "after_quote_photo",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "photo": "ring",
+          "say": "can it look more like this one?",
+          "expect": {
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C262",
+      "category": "after_quote_photo",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"
+        },
+        {
+          "until_quote": true
+        },
+        {
+          "jeweller": "approve",
+          "expect": {
+            "includes": [
+              "AED"
+            ],
+            "acceptable": 1,
+            "can_reply": true
+          }
+        },
+        {
+          "say": "I want to talk to the jeweller",
+          "expect": {
+            "includes": [
+              "jeweller"
+            ],
+            "acceptable": 1
+          }
+        },
+        {
+          "accept": "latest",
+          "expect": {
+            "includes": [
+              "confirmed"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C263",
+      "category": "photo_opening",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "photo": "ring",
+          "say": "I love this one, can the centre stone be smaller? Budget around AED 5,000",
+          "expect": {
+            "excludes": [
+              "Thank you for the photo.*Thank you for the photo"
+            ]
+          }
+        },
+        {
+          "say": "sapphire",
+          "expect": {
+            "spec": {
+              "stone": "sapphire"
+            },
+            "excludes": [
+              "Updated: sapphire"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C264",
+      "category": "choice_buttons",
+      "conditions": {},
+      "language": "en",
+      "turns": [
+        {
+          "say": "18K rose gold ring size 7",
+          "expect": {
+            "pending": [
+              "stock_choice"
+            ]
+          }
+        },
+        {
+          "say": "A custom quote",
+          "expect": {
+            "excludes": [
+              "per gram",
+              "للغرام",
+              "أسعار الذهب",
+              "Gold rates"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C265",
+      "category": "choice_buttons",
+      "conditions": {
+        "llm": "down"
+      },
+      "language": "en",
+      "turns": [
+        {
+          "say": "18K rose gold ring size 7",
+          "expect": {
+            "pending": [
+              "stock_choice"
+            ]
+          }
+        },
+        {
+          "say": "A custom quote",
+          "expect": {
+            "excludes": [
+              "per gram",
+              "للغرام",
+              "أسعار الذهب",
+              "Gold rates"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C266",
+      "category": "choice_buttons",
+      "conditions": {},
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب عيار 22 أصفر مقاس 7",
+          "expect": {
+            "pending": [
+              "stock_choice"
+            ]
+          }
+        },
+        {
+          "say": "عرض سعر مخصص",
+          "expect": {
+            "excludes": [
+              "per gram",
+              "للغرام",
+              "أسعار الذهب",
+              "Gold rates"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C267",
+      "category": "choice_buttons",
+      "conditions": {
+        "llm": "down"
+      },
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب عيار 22 أصفر مقاس 7",
+          "expect": {
+            "pending": [
+              "stock_choice"
+            ]
+          }
+        },
+        {
+          "say": "عرض سعر مخصص",
+          "expect": {
+            "excludes": [
+              "per gram",
+              "للغرام",
+              "أسعار الذهب",
+              "Gold rates"
             ]
           }
         }

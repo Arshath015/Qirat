@@ -28,3 +28,11 @@ def test_eval_slice_has_zero_number_mismatches_and_expected_outcomes(tmp_path, a
     assert (tmp_path / ("adversarial.json" if adversarial else "latest.json")).exists()
     if adversarial:
         assert s["planner_fallbacks_to_default"] > 0  # the hostile LLM's illegal moves were caught
+
+
+def test_every_sample_request_ends_as_expected(tmp_path):
+    """All fifty: a divergence means either a regression or an expectation that no longer matches the catalogue."""
+    report = run(None, False, tmp_path)
+    diverged = {r["id"]: (r["expected"], r["kind"], r["outcome"]) for r in report["results"] if not r["as_expected"]}
+    assert diverged == {}
+    assert report["summary"]["number_mismatches"] == 0

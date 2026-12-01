@@ -1,0 +1,53 @@
+"""Model readings must be grounded in what the customer wrote (found live, not by the offline tests)."""
+import json
+
+from app.config import Settings
+from app.llm.fake import FakeLLM
+from app.spec.extract import extract
+
+S = Settings()
+
+
+def read(text, existing=None, **llm):
+    return extract(text, llm=FakeLLM([json.dumps(llm)]), settings=S, existing=existing)
+
+
+def test_an_earlier_value_echoed_as_an_alternative_is_not_a_set_of_alternatives():
+    # "actually make it 18k": the model lists the earlier 22 next to the new 18; only 18 is in the message
+    out = read("actually make it 18k", multiple_values=[{"field": "karat", "values": ["22", "18"], "relation": "alternatives"}])
+    assert out.multiple_values == []
+
+
+def test_real_alternatives_written_in_the_message_are_kept():
+    out = read("maybe 18k or 22k", multiple_values=[{"field": "karat", "values": ["18", "22"], "relation": "alternatives"}])
+    assert [e.values for e in out.multiple_values] == [["18", "22"]]
+    out = read("My ring size is US 9 (EU 60)", multiple_values=[{"field": "size", "values": ["9", "60"], "relation": "alternatives"}])
+    assert [e.values for e in out.multiple_values] == [["9", "60"]]
+
+
+def test_a_value_the_model_invented_is_dropped_from_the_set():
+    out = read("18k or 21k", multiple_values=[{"field": "karat", "values": ["18", "21", "24"], "relation": "alternatives"}])
+    assert [e.values for e in out.multiple_values] == [["18", "21"]]
+
+
+def test_alternatives_written_as_words_are_kept():
+    out = read("I'm weighing eighteen against twenty-two carat", multiple_values=[
+        {"field": "karat", "values": ["18", "22"], "relation": "alternatives"}])
+    assert [e.values for e in out.multiple_values] == [["18", "22"]]
+
+
+def test_a_karat_the_model_picked_from_two_offered_is_not_the_customers_choice():
+    first = read("gold ring").spec
+    out = read("either 22 or 24", existing=first, karat=22, selected_karat=22, message_intent="answer")
+    # asked about the karat; the customer named two and chose neither
+    out = extract("either 22 or 24", llm=FakeLLM([json.dumps({"karat": 22, "message_intent": "answer"})]), settings=S,
+                  existing=first, asked=["karat"])
+    assert out.spec.karat_candidates == [22, 24] and out.spec.karat.hedged
+    assert "karat" in out.spec.needs_question()
+
+
+def test_either_x_or_y_is_two_karats_even_when_the_karat_was_not_the_question():
+    first = read("gold ring").spec
+    out = extract("either 22 or 24", llm=FakeLLM([json.dumps({"karat": 22, "message_intent": "answer"})]), settings=S,
+                  existing=first, asked=["size"])
+    assert out.spec.karat_candidates == [22, 24] and "karat" in out.spec.needs_question()

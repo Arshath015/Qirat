@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 from collections import Counter
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from decimal import Decimal
@@ -26,7 +27,7 @@ from app.pricing.types import Quote
 from app.seed import seed
 from app.tools.core import ToolContext, utcnow
 from app.tools.impl import SendIn, TicketIn, create_job_ticket, send_quote
-from tests.bible_runner import DownLLM, run_conversation, transcript_violations
+from tests.bible_runner import DownLLM, ModelMeter, model_totals, run_conversation, transcript_violations
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -117,6 +118,8 @@ def transcript_step(client, rec: dict, role: str, text: str, response: tuple[int
 
 
 def customer_turn(client, rec: dict, text: str, language: str | None = None):
+    meter = ModelMeter(client.app)
+    meter.start(rec.get("case_id"))
     photo_path = None
     if rec.pop("_send_photo", False):
         from app.seed_catalog import CATALOG, image_path
@@ -140,6 +143,8 @@ def customer_turn(client, rec: dict, text: str, language: str | None = None):
         else:
             response = api_call(client, "post", "/api/cases", data=data)
     body = transcript_step(client, rec, "customer", text, response)
+    case_id = body.get("case_id") if isinstance(body, dict) else None
+    rec.setdefault("model_turns", []).append(meter.finish(case_id or rec.get("case_id")))
     if response[0] == 200 and isinstance(body, dict):
         rec["case_id"] = body["case_id"]
         rec["token"] = body.get("access_token", rec.get("token"))
@@ -1569,6 +1574,32 @@ def run_scenario(client, scenario: dict) -> dict:
     return {**report_rec, "passed": passed, "reason": reason}
 
 
+def rec_turns(result: dict) -> list:
+    return result.get("model_turns", [])
+
+
+def code_fingerprint() -> str:
+    """The application code this report belongs to: results are only carried over between runs of identical code."""
+    digest = hashlib.sha256()
+    for path in sorted((ROOT / "backend" / "app").rglob("*.py")):
+        digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
+    return digest.hexdigest()[:16]
+
+
+def carried_over(bible_ids: set[str]) -> dict:
+    """QIRAT_BIBLE_RESUME=<report>: scenarios that passed with the model on every turn, on this exact code, are not run again
+    (a daily model quota can be smaller than one full run)."""
+    path = os.environ.get("QIRAT_BIBLE_RESUME")
+    if not path or not Path(path).is_file():
+        return {}
+    earlier = json.loads(Path(path).read_text(encoding="utf-8"))
+    if earlier.get("code") != code_fingerprint():
+        print("RESUME ignored: the application code has changed since that report", flush=True)
+        return {}
+    return {r["id"]: {**r, "carried_over": True} for r in earlier["scenario_results"]
+            if r["id"] in bible_ids and r["passed"] and r.get("degraded_turns") == 0}
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -1582,6 +1613,13 @@ def main():
     scripted = [scenario for scenario in scenarios if "turns" in scenario]
     scenarios = [scenario for scenario in scenarios if "turns" not in scenario]
     results = []
+    done_before = carried_over({s["id"] for s in [*scenarios, *scripted]})
+    results.extend(done_before.values())
+    scenarios = [s for s in scenarios if s["id"] not in done_before]
+    scripted = [s for s in scripted if s["id"] not in done_before]
+    key_wait = float(os.environ.get("QIRAT_BIBLE_KEY_WAIT", "900"))  # wait for quota rather than test the rules instead
+    base_settings = base_settings.model_copy(update={"llm_max_key_wait_seconds": key_wait})
+    print(f"carried over from an earlier run of this code: {len(done_before)}", flush=True)
     print(f"Replay provider={base_settings.llm_provider}; scenarios={len(scenarios)}; each scenario gets an isolated seeded database.", flush=True)
     for index, scenario in enumerate(scenarios, 1):
         case_root = root / scenario["id"]
@@ -1606,6 +1644,8 @@ def main():
                     "trigger": scenario.get("trigger_message"), "transcript": [],
                     "passed": False, "reason": f"Replay harness exception: {type(exc).__name__}: {exc}",
                 }
+            result["model"] = model_totals(result.pop("model_turns", rec_turns(result)))
+            result["degraded_turns"] = result["model"]["degraded_turns"]
             broken = transcript_violations(result.get("transcript", []))
             if broken:
                 result = {**result, "passed": False, "reason": "; ".join(broken) + " | " + result["reason"]}
@@ -1630,7 +1670,17 @@ def main():
         }
     failed = [r for r in results if not r["passed"]]
     trust = [r for r in results if r["category"] == "trust_architecture_regression"]
+    live = [r for r in results if r.get("conditions", {}).get("llm") != "down"]
+    model = {key: sum(r.get("model", {}).get(key, 0) for r in live) for key in model_totals([]) if key != "why_degraded"}
+    model["why_degraded"] = [{"scenario": r["id"], **why} for r in live for why in r.get("model", {}).get("why_degraded", [])][:20]
+    model["scenarios_run_with_the_model"] = len(live)
+    model["scenarios_with_the_model_switched_off_on_purpose"] = len(results) - len(live)
+    print("MODEL", json.dumps(model), flush=True)
+    print("degraded_turns", model["degraded_turns"], flush=True)
     report = {
+        "code": code_fingerprint(),
+        "model": model,
+        "degraded_turns": model["degraded_turns"],
         "bible": str(BIBLE),
         "provider": base_settings.llm_provider,
         "judge_model": base_settings.llm_fallback_model,

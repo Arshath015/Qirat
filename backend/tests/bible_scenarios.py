@@ -171,7 +171,7 @@ def build() -> list[dict]:
     # ------------------------------------------------------------ 8. two values, never one chosen silently
     for text in ["maybe 18 or 22k", "18k or 21k, can't decide", "either 22 or 24"]:
         for conditions in ({}, DOWN):
-            add("two_values", [say("gold ring"), say(text, includes=["18|21|22|24"], pending=["karat"])], conditions)
+            add("two_values", [say("gold ring"), say(text, spec={"karat": None})  # neither is chosen for them; which detail is asked next is up to the planner], conditions)
 
     # ------------------------------------------------------------ 9. whole conversations, start to approved quote
     add("end_to_end", [
@@ -286,6 +286,129 @@ def build() -> list[dict]:
     ], language="ar")
     add("two_values", [say("gold ring"), say("show me what you have", browse=True, cards=True),
                        say("18k or 21k, can't decide", includes=["18K or 21K|18|21"], pending=["karat"])])
+
+    # ------------------------------------------------------------ 14. after the quote: questions, changes, then accept or restart
+    done, ordered = {"until_quote": True}, "order is confirmed|تم تأكيد|طلبك"
+    quoted = [say("I want a custom-made 22K yellow gold ring, size US 7, with a round 1 carat diamond"), done,
+              jeweller("approve", includes=["AED"], acceptable=1, can_reply=True)]
+
+    def accept(which: str = "latest", **expect) -> dict:
+        return {"accept": which, **({"expect": expect} if expect else {})}
+
+    unchanged = {"acceptable": 1, "can_reply": True, "excludes": ["revised"]}
+    for conditions in ({}, DOWN):
+        add("after_quote_questions", [
+            *quoted,
+            say("is VAT included in that?", includes=["VAT"], **unchanged),
+            say("how long will it take if I go ahead?", includes=["order|jeweller"], **unchanged),
+            say("what is the gold rate today?", includes=["AED"], acceptable=1),
+            say("thanks", **unchanged),
+            accept(includes=["confirmed"], acceptable=0),
+        ], conditions)
+        add("after_quote_questions", [
+            *quoted,
+            say("do you deliver to abu dhabi?", **unchanged),
+            say("hmm I'm thinking about it", **unchanged),
+            say("yes I'll take it", includes=["Accept"], excludes=["confirmed"], acceptable=1),
+            accept(includes=["confirmed"]),
+        ], conditions)
+        for change, expected in [("what if I change to white gold", {"colour": "white"}),
+                                 ("can you make it 18k instead", {"karat": 18}),
+                                 ("actually I want a ruby instead of the diamond", {"stone": "ruby"}),
+                                 ("make the stone 0.5 carat", {"carat": "0.5"}),
+                                 ("change the size to 8", {"size": "8"})]:
+            add("after_quote_change", [
+                *quoted,
+                say(change, spec=expected, includes=["revised"], acceptable=1, quote_status="pending_approval", can_reply=True),
+                jeweller("approve", includes=["AED"], acceptable=1),
+                accept(includes=["confirmed"], acceptable=0),
+            ], conditions)
+        add("after_quote_change", [
+            *quoted,
+            say("can you make the stone smaller", includes=["1 carat", "0.5"], pending=["tweak_carat"], acceptable=1),
+            {"chip": "0.5", "expect": {"spec": {"carat": "0.5"}, "includes": ["revised"], "quote_status": "pending_approval"}},
+            jeweller("approve", includes=["AED"], acceptable=1),
+            accept(includes=["confirmed"]),
+        ], conditions)
+        add("after_quote_change", [
+            *quoted,
+            say("this is too expensive for me", includes=["smaller|karat"], acceptable=1, quote_status="sent", can_reply=True),
+            say("18k please", spec={"karat": 18}, includes=["revised"], acceptable=1),
+            jeweller("approve", includes=["AED"], acceptable=1),
+        ], conditions)
+        # the quote in hand stays open: accept it while the revision waits, or keep it when the revision is refused
+        add("after_quote_decide", [
+            *quoted,
+            say("what about rose gold?", spec={"colour": "rose"}, acceptable=1),
+            accept("first", includes=["confirmed"], acceptable=0, quote_status="accepted"),
+        ], conditions)
+        add("after_quote_decide", [
+            *quoted,
+            say("change it to white gold", includes=["revised"], acceptable=1),
+            jeweller("reject", includes=["still stands"], acceptable=1, can_reply=True),
+            accept(includes=["confirmed"]),
+        ], conditions)
+        add("after_quote_decide", [
+            *quoted,
+            say("change it to white gold", includes=["revised"]),
+            say("actually make that 18k as well", spec={"karat": 18, "colour": "white"}, includes=["revised"], acceptable=1),
+            say("is VAT included?", includes=["VAT"], acceptable=1),
+            jeweller("approve", includes=["AED"], acceptable=1),
+            accept(includes=["confirmed"]),
+        ], conditions)
+        add("after_quote_restart", [
+            *quoted,
+            say("no thanks", includes=["nothing is ordered"], **unchanged),
+            {"restart": True},
+            say("I need a gold necklace", spec={"piece_type": "necklace", "karat": None}),
+        ], conditions)
+        add("after_quote_browse", [
+            *quoted,
+            say("can you show me some ready made rings too?", browse=True, cards=True, acceptable=1),
+            accept(includes=["confirmed"]),
+        ], conditions)
+    ar_quoted = [say("أريد خاتم ذهب عيار 22 أصفر مقاس 7 مع ألماسة 1 قيراط"), done, jeweller("approve", includes=["درهم"], acceptable=1)]
+    for conditions in ({}, DOWN):
+        add("after_quote_arabic", [
+            *ar_quoted,
+            say("هل السعر شامل الضريبة؟", includes=["ضريبة"], acceptable=1),
+            say("ممكن تغيرها إلى ذهب أبيض؟", spec={"colour": "white"}, includes=["معدل"], acceptable=1),
+            jeweller("approve", includes=["درهم"], acceptable=1),
+            accept(includes=["تأكيد|رقم"], acceptable=0),
+        ], conditions, language="ar")
+        add("after_quote_arabic", [
+            *ar_quoted,
+            say("ممكن الحجر أصغر؟", pending=["tweak_carat"], acceptable=1),
+            say("0.5 قيراط", spec={"carat": "0.5"}, includes=["معدل"], acceptable=1),
+            jeweller("approve", includes=["درهم"], acceptable=1),
+        ], conditions, language="ar")
+
+    for conditions in ({}, DOWN):
+        # found in the browser: a photo after the quote goes to the jeweller, and Accept must still open the order
+        add("after_quote_photo", [
+            *quoted,
+            {"photo": "ring", "say": "can it look more like this one?", "expect": {"acceptable": 1, "can_reply": True}},
+            accept(includes=["confirmed"], acceptable=0),
+        ], conditions)
+        add("after_quote_photo", [
+            *quoted,
+            say("I want to talk to the jeweller", includes=["jeweller"], acceptable=1),
+            accept(includes=["confirmed"], acceptable=0),
+        ], conditions)
+        add("photo_opening", [
+            {"photo": "ring", "say": "I love this one, can the centre stone be smaller? Budget around AED 5,000",
+             "expect": {"excludes": ["Thank you for the photo.*Thank you for the photo"]}},
+            say("sapphire", spec={"stone": "sapphire"}, excludes=["Updated: sapphire"]),
+        ], conditions)
+
+    # every choice button's own words are read as that choice, in both languages (found: the Arabic "custom quote" button
+    # was answered with gold rates, because its words include "price")
+    for language, opening, custom in (("en", "18K rose gold ring size 7", "A custom quote"),
+                                      ("ar", "أريد خاتم ذهب عيار 22 أصفر مقاس 7", "عرض سعر مخصص")):
+        for conditions in ({}, DOWN):
+            add("choice_buttons", [say(opening, pending=["stock_choice"]),
+                                   say(custom, excludes=["per gram", "للغرام", "أسعار الذهب", "Gold rates"])],
+                conditions, language=language)
 
     return scenarios
 

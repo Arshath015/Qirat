@@ -95,7 +95,7 @@ def acknowledgement(before: Spec | None, after: Spec | None, lang: str, ask_belo
         marker = phrase.replace("budget ", "").replace("ميزانية ", "")
         if field in ("budget_aed", "stone") and marker in already_said:
             continue
-        had = field in old or (before is not None and field == "stone" and before.centre_stone() is not None)
+        had = field in old
         (changed if had else added).append(phrase)
     if not added and not changed:
         return None

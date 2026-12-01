@@ -69,6 +69,8 @@ class CaseState(BaseModel):
     price_notice_sent: bool = False  # the customer was told the request is waiting on today's pricing
     turn_start_outbox_id: int = 0  # what this customer turn has said and changed so far (the reply contract, planner/reply.py)
     turn_start_spec: str | None = None
+    revises_quote_id: str | None = None  # the sent quote a change is being priced against (planner/after_quote.py)
+    tweak_options: list[str] = Field(default_factory=list)  # stone sizes offered when the customer asked for smaller / bigger
     reference_options: list[dict] = Field(default_factory=list)  # pieces shown while a quote or hand-over is already open
     budget_warning_fingerprint: str | None = None
     preview_done: bool = False

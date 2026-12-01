@@ -34,7 +34,7 @@ from app.spec.extract import (
 from app.spec.schema import CONF_ANSWER, CONF_STATED, HEDGE_CAP, KARATS, Source, Spec, StoneSpec
 from app.tools.core import REGISTRY, ToolContext, next_id
 
-from . import confirm, guard, policy, reply, stock_choice
+from . import after_quote, confirm, guard, policy, reply, stock_choice
 from .policy import FINISH, WAIT_CUSTOMER, WAIT_JEWELLER
 from .state import CaseState, MultiPieceOrder
 
@@ -504,6 +504,7 @@ def apply_result(ctx: ToolContext, state: CaseState, name: str, out: BaseModel) 
         post(ctx, state, "awaiting_approval")
     elif name == "send_quote":
         if out.status == "sent":
+            after_quote.replace_earlier(ctx, state)  # a revised quote takes the earlier one's place only once it is with them
             state.sent, state.quote_status, state.previous_quote_id = True, "sent", None
         elif out.status == "blocked":
             state.escalation = "number_check_blocked"
@@ -548,6 +549,10 @@ def advance(ctx: ToolContext, case_id: str) -> CaseState:
     while not state.finished and state.steps - started_at < ctx.settings.planner_max_steps:
         stock_choice.refresh_bundle(ctx, state)
         refresh_quote_status(ctx, state)
+        if state.revises_quote_id and state.quote_status == "rejected":
+            earlier = state.revises_quote_id
+            after_quote.withdraw_revision(ctx, state)
+            post_fixed(ctx, state, "after_quote_rejected_revision", kind="status", quote=earlier)
         if _needs_budgeted_stone_review(state.spec, ask_below):
             state.escalation = "budgeted_stone_sizes_require_jeweller"
             budget = T.format_amount(state.spec.budget_aed.value, state.language, places=0)
@@ -1005,6 +1010,8 @@ def _open_with_greeting(ctx: ToolContext, case_id: str, language: str, with_phot
     from app.messages.greetings import greeting
     first = (ctx.session.query(Outbox).filter_by(case_id=case_id).order_by(Outbox.id).first())
     if first is not None and first.kind == "question" and first.body:
+        if with_photo:  # the greeting already thanks them for the photo
+            first.body = first.body.removeprefix("Thank you for the photo. ").removeprefix("شكراً على الصورة. ")
         first.body = f"{greeting(case_id, language, with_photo)} {first.body}"
         ctx.session.flush()
 
@@ -1179,6 +1186,12 @@ def _customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: st
             state.details_confirmed = False
             state.budget_warning_fingerprint = None
             state.unclear_streak = 0
+    bundle_choice = bool(state.bundle_stage == "sent" and state.bundle_id and not image_path and re.search(
+        r"\b(?:take|choose|accept|select|go with)\b|\b(?:stock|custom) one\b|(?:ساخذ|اخذ|اختار|اقبل|اوافق)",
+        rules.prepare(text)))
+    if (not bundle_choice and not state.foreign_budget_currency_pending
+            and (after_quote.applies(ctx, state) or state.bundle_stage == "sent" and state.bundle_id)):
+        return after_quote.handle(ctx, case, state, text, image_path=image_path)
     if not image_path and state.bundle_stage == "sent" and state.bundle_id:
         normalized = rules.prepare(text)
         is_bundle_choice = bool(re.search(
@@ -1460,13 +1473,13 @@ def _customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: st
         save_state(ctx, case, state)
         return advance(ctx, case_id)
     rate_answered = False
-    requested_karats = None if image_path or state.escalation else _rate_request_for_turn(
+    requested_karats = None if image_path or state.escalation or stock_choice_reply else _rate_request_for_turn(
         state, text, recent_answered_topic, recent_answered_karats, semantic_out,
     )
-    if (requested_karats is None and not image_path
+    if (requested_karats is None and not image_path and not stock_choice_reply
             and not _is_multi_karat_product_quote_request(state, text)):  # "both prices" for their piece is a quote, not a rate list
         requested_karats = direct_rate_request
-    if (requested_karats is None and state.spec is not None
+    if (requested_karats is None and not stock_choice_reply and state.spec is not None
             and state.spec.karat.present
             and re.search(r"\b(?:price|cost|rate|market|per gram)\b|سعر|اسعار|الغرام|للجرام|للغرام", rules.prepare(text))
             and re.search(r"\b(?:it|that one|that purity)\b", rules.prepare(text))

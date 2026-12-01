@@ -65,6 +65,51 @@ class Violation(Exception):
     pass
 
 
+class ModelMeter:
+    """Did the model really answer this customer turn? Reads the provider's own counters and the audit trail around it.
+
+        degraded   a model request failed (after rotation, fallback model and waiting) or the reading fell back to the rules
+        fallback   answered by the fallback language model
+        model      at least one model request was answered
+        none       the turn needed no model (a tapped choice, an Arabic yes handled by code, ...)
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    def _read(self, case_id: str | None) -> tuple[int, int, int, int]:
+        stats = getattr(self.app.state.llm, "stats", {})
+        served = sum(v for k, v in stats.items() if str(k).startswith("served:"))
+        fallback = stats.get(f"served:{self.app.state.settings.llm_fallback_model}", 0) if stats else 0
+        rules_only = 0
+        if case_id:
+            with self.app.state.sessions() as s:
+                rules_only = sum(1 for row in s.query(AuditLog).filter_by(case_id=case_id, tool="extract_spec")
+                                 if (row.output_json or {}).get("method") == "degraded_to_rules")
+        return served, stats.get("failed", 0) if stats else 0, fallback, rules_only
+
+    def start(self, case_id: str | None) -> None:
+        self.before = self._read(case_id)
+
+    def finish(self, case_id: str | None) -> dict:
+        served, failed, fallback, rules_only = (b - a for a, b in zip(self.before, self._read(case_id)))
+        turn = {"model_calls": served, "failed_calls": failed, "fallback_model_calls": fallback,
+                "degraded": bool(failed or rules_only)}
+        if turn["degraded"]:  # say why, so a degraded turn is never a mystery
+            turn["why"] = {"provider_errors": list(getattr(self.app.state.llm, "errors", []))[-3:],
+                           "reading_fell_back_to_rules": rules_only}
+        return turn
+
+
+def model_totals(turns: list[dict]) -> dict:
+    return {"why_degraded": [t["why"] for t in turns if t.get("why")][:5],
+            "turns": len(turns), "turns_answered_by_model": sum(t["model_calls"] > 0 for t in turns),
+            "turns_needing_no_model": sum(t["model_calls"] == 0 and not t["degraded"] for t in turns),
+            "degraded_turns": sum(t["degraded"] for t in turns),
+            "turns_using_fallback_model": sum(t["fallback_model_calls"] > 0 for t in turns),
+            "model_calls": sum(t["model_calls"] for t in turns), "failed_calls": sum(t["failed_calls"] for t in turns)}
+
+
 def transcript_violations(transcript: list[dict]) -> list[str]:
     """The invariants that can be read off any recorded transcript (applied to the original S-scenarios as well)."""
     problems = []
@@ -115,17 +160,12 @@ class Session:
         self.view: dict = {}
         self.seen = 0
         self.said: list[str] = []
+        self.meter, self.model_turns = ModelMeter(self.app), []
         self.transcript: list[dict] = []
 
     def close(self):
         self.client.__exit__(None, None, None)
         self.app.state.engine.dispose()
-
-    def degraded_turns(self) -> int:
-        """Turns the model could not be reached for (rules only): reported, so a pass is never mistaken for a model pass."""
-        with self.app.state.sessions() as s:
-            return sum(1 for row in s.query(AuditLog).filter_by(case_id=self.case_id, tool="extract_spec")
-                       if (row.output_json or {}).get("method") == "degraded_to_rules")
 
     def state(self) -> CaseState:
         with self.app.state.sessions() as s:
@@ -140,18 +180,27 @@ class Session:
         new, self.seen = out[self.seen:], len(out)
         return new
 
-    def say(self, text: str, language: str | None = None) -> list[dict]:
+    def say(self, text: str, language: str | None = None, photo: str | None = None) -> list[dict]:
         self.said.append(text)
+        self.meter.start(self.case_id)
+        files = None
+        if photo:  # a catalogue photo from the repository, sent with consent as the chat page does
+            from app.seed_catalog import CATALOG, image_path
+            path = Path(image_path(CATALOG[0][0]))
+            files = {"image": (path.name, path.read_bytes(), "image/jpeg")}
+        consent = {"consent": "true"} if photo else {}
         if self.case_id is None:
-            data = {"text": text, **({"language": language} if language else {})}
-            r = self.client.post("/api/cases", data=data)
+            data = {"text": text, **({"language": language} if language else {}), **consent}
+            r = self.client.post("/api/cases", data=data, files=files)
         else:
-            r = self.client.post(f"/api/cases/{self.case_id}/reply", data={"text": text},
+            r = self.client.post(f"/api/cases/{self.case_id}/reply", data={"text": text, **consent}, files=files,
                                  headers={"X-Case-Token": self.token})
         if r.status_code != 200:
             raise Violation(f"HTTP {r.status_code} for {text!r}: {r.text[:200]}")
         body = r.json()
-        self.case_id, self.token = body["case_id"], body.get("access_token", self.token)
+        before_id, self.case_id = self.case_id, body["case_id"]
+        self.token = body.get("access_token", self.token)
+        self.model_turns.append(self.meter.finish(self.case_id))
         return self._new_outbound()
 
     def jeweller(self, action: str) -> list[dict]:
@@ -163,6 +212,14 @@ class Session:
                                      json={"karat": karat, "rate_aed_per_g": latest[karat]})
                 if r.status_code != 200:
                     raise Violation(f"entering a rate failed: {r.text[:200]}")
+        elif action == "reject":
+            queue = self.client.get("/api/jeweller/queue", headers=JEWELLER).json()["pending"]
+            if not queue:
+                raise Violation("nothing is waiting for the jeweller's decision")
+            r = self.client.post(f"/api/jeweller/quotes/{queue[0]['quote_id']}/reject", headers=JEWELLER,
+                                 json={"reason": "not possible"})
+            if r.status_code != 200:
+                raise Violation(f"rejection failed: {r.text[:200]}")
         elif action == "approve":
             queue = self.client.get("/api/jeweller/queue", headers=JEWELLER).json()["pending"]
             if not queue:
@@ -175,6 +232,41 @@ class Session:
         else:
             raise Violation(f"unknown jeweller action {action!r}")
         return self._new_outbound()
+
+    def accept(self, which: str) -> list[dict]:
+        """The customer taps Accept: on the newest acceptable quote, or the "first" one they were sent."""
+        offered = self.view.get("acceptable_quotes") or []
+        if not offered:
+            raise Violation("there is no quote the customer can accept")
+        ref = offered[0] if which == "first" else offered[-1]
+        r = self.client.post(f"/api/cases/{self.case_id}/accept", params={"quote_id": ref}, headers={"X-Case-Token": self.token})
+        if r.status_code != 200:
+            raise Violation(f"accepting {ref} failed: {r.text[:200]}")
+        return self._new_outbound()
+
+    def until_quote(self, language: str | None) -> list[dict]:
+        """Answer whatever is still asked, as a customer who wants a custom piece, until the jeweller has the quote."""
+        answers = {"en": {"stock_choice": "A custom quote", "stock_pick": "None of these, a custom quote", "karat": "22k",
+                          "colour": "yellow gold", "size": "size 7", "stone_type": "diamond", "stone_carat": "1 carat",
+                          "budget_aed": "I do not have a fixed budget", "confirm": "yes, that's right", "piece_type": "ring"},
+                   "ar": {"stock_choice": "عرض سعر مخصص", "stock_pick": "لا شيء منها، عرض مخصص", "karat": "عيار 22",
+                          "colour": "ذهب أصفر", "size": "مقاس 7", "stone_type": "ألماس", "stone_carat": "1 قيراط",
+                          "budget_aed": "ليس لدي ميزانية ثابتة", "confirm": "نعم، صحيح", "piece_type": "خاتم"}}[language or "en"]
+        new: list[dict] = []
+        for _ in range(10):
+            state = self.state()
+            if state.quote_status == "pending_approval":
+                return new
+            if not state.pending_fields or state.pending_fields[0] not in answers:
+                break
+            text = answers[state.pending_fields[0]]
+            if state.confirming:
+                text = "yes" if language != "ar" else "نعم"
+            new = self.say(text, language)
+        state = self.state()
+        if state.quote_status != "pending_approval":
+            raise Violation(f"no quote reached the jeweller: waiting on {state.pending_fields}, escalation {state.escalation}")
+        return new
 
     # ------------------------------------------------------------ the invariants
     def allowed_numbers(self) -> set[Decimal]:
@@ -209,6 +301,7 @@ class Session:
         for option in [*state.stock_options, *state.stock_option_queue, *(o for page in state.stock_offer_sets for o in page)]:
             if option.get("total") is not None:
                 allowed.add(Decimal(str(option["total"])))
+        allowed |= {Decimal(v) for v in state.tweak_options}
         if state.pending_multi_order:
             allowed |= {Decimal(state.pending_multi_order.count)}
         return allowed
@@ -281,10 +374,27 @@ class Session:
     # ------------------------------------------------------------ one scripted turn
     def turn(self, step: dict, language: str | None) -> list[str]:
         before = self.state() if self.case_id else None
-        if "jeweller" in step:
+        if "restart" in step:  # "Start a new request" in the chat: a fresh conversation
+            self.case_id = self.token = None
+            self.view, self.seen, self.said = {}, 0, []
+            return []
+        if "until_quote" in step:
+            new, text, problems = self.until_quote(language), "[answers until the quote is with the jeweller]", []
+        elif "accept" in step:
+            new, text, problems = self.accept(step["accept"]), f"[accepts the {step['accept']} quote]", []
+        elif "jeweller" in step:
             new = self.jeweller(step["jeweller"])
             text, problems = f"[jeweller: {step['jeweller']}]", []
         else:
+            if "photo" in step:
+                text = step.get("say", "")
+                new = self.say(text, language, photo=step["photo"])
+                problems = self.invariants(text, before, new, step.get("expect", {}))
+                state = self.state()
+                self.transcript.append({"customer": f"[photo] {text}", "assistant": [{"kind": m["kind"], "body": m["body"]} for m in new],
+                                        "pending": state.pending_fields})
+                problems += check_expectations(step.get("expect", {}), new, state, self.view)
+                return [f"turn {len(self.transcript)} (photo {text[:40]!r}): {p}" for p in problems]
             if "chip" in step:
                 chips = self.view.get("quick_replies", [])
                 chip = next((c for c in chips if re.search(step["chip"], c["label"], re.I)), None)
@@ -351,6 +461,10 @@ def check_expectations(expect: dict, new: list[dict], state: CaseState, view: di
     for field in expect.get("pending", []):
         if field not in state.pending_fields:
             problems.append(f"expected to be waiting on {field}, waiting on {state.pending_fields}")
+    if "acceptable" in expect and len(view.get("acceptable_quotes") or []) != expect["acceptable"]:
+        problems.append(f"{len(view.get('acceptable_quotes') or [])} quotes can be accepted, expected {expect['acceptable']}")
+    if "can_reply" in expect and view.get("can_reply") != expect["can_reply"]:
+        problems.append(f"can_reply is {view.get('can_reply')}, expected {expect['can_reply']}")
     if "quote_status" in expect and state.quote_status != expect["quote_status"]:
         problems.append(f"quote status {state.quote_status!r}, expected {expect['quote_status']!r}")
     if "waiting" in expect and view.get("waiting") != expect["waiting"]:
@@ -370,8 +484,8 @@ def run_conversation(settings, scenario: dict, root: Path, *, offline: bool = Fa
     except Exception as exc:  # a crash is a failure of the scenario, reported with the rest
         failures.append(f"harness/app exception: {type(exc).__name__}: {exc}")
     finally:
-        degraded = session.degraded_turns() if session.case_id else 0
+        model = model_totals(session.model_turns)
         session.close()
-    return {"degraded_turns": degraded, "id": scenario["id"], "category": scenario["category"], "conditions": conditions,
+    return {"degraded_turns": model["degraded_turns"], "model": model, "id": scenario["id"], "category": scenario["category"], "conditions": conditions,
             "transcript": session.transcript, "passed": not failures,
             "reason": "; ".join(failures) if failures else "every turn met its expectations and all invariants"}

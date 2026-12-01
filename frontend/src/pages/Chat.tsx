@@ -110,8 +110,8 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
 function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; canAccept: boolean; accepted: boolean; onAccept: () => void }) {
   const q = m.quote as Json;
   const preview = q.preview as Json | undefined;
-  // the other option of a custom + stock pair once the customer has chosen: still shown, but clearly not available any more
-  const unavailable = q.status === "superseded" && !!q.option;
+  // the other option of a custom + stock pair, or a quote a revised one has replaced: still shown, clearly not available any more
+  const unavailable = q.status === "superseded";
   return (
     <div className={`quote-card${unavailable ? " unavailable" : ""}`}>
       {q.option && <div className="qc-option">{q.option_label ? `${q.option_label} · ${t.optCustom}` : q.option === "stock" ? `${t.optStock}: ${q.piece}` : t.optCustom}</div>}
@@ -273,6 +273,9 @@ export default function Chat() {
   const quick = ((view?.quick_replies ?? []) as Json[])
     .filter((q) => view?.waiting === "customer" && !(canPick && q.field === "stock_pick" && onCards.has(q.label as string)));
   const finished = !!view?.finished;
+  // a quote waiting for the customer's decision keeps the message box open: they can ask about it or ask for a change
+  const closed = finished && view?.can_reply !== true;
+  const acceptable = view?.acceptable_quotes as string[] | undefined;
   const hasContent = !!text.trim() || !!file;
 
   return (
@@ -300,7 +303,7 @@ export default function Chat() {
                 <button type="button" aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>عربي</button>
               </div>
             )}
-            <span className="wa-head-icons" aria-hidden="true"><Icon name="video" /><Icon name="phone" /></span>
+            {session && <span className="wa-head-icons" aria-hidden="true"><Icon name="video" /><Icon name="phone" /></span>}
             {session && <button type="button" className="wa-iconbtn" onClick={forget} disabled={busy} aria-label={t.again} title={t.again}><Icon name="plus" /></button>}
           </header>
 
@@ -328,8 +331,9 @@ export default function Chat() {
                   <div className="bubble" dir="auto">
                     {m.quote ? (
                       <QuoteCard m={m} t={t}
-                        canAccept={(m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
-                        accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
+                        canAccept={acceptable ? acceptable.includes((m.quote as Json).ref as string)
+                          : (m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
+                        accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(acceptable || sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
                     ) : (
                       <>
                         {m.has_image && <ChatPhoto src={m.photo_url as string | undefined} local={m.photo_local as string | undefined} token={session?.token} alt="Your photo" />}
@@ -350,7 +354,7 @@ export default function Chat() {
             <div ref={end} />
           </div>
 
-          {finished ? (
+          {closed ? (
             <div className="wa-composer"><button type="button" className="wa-pillbtn" onClick={forget}>{t.again}</button></div>
           ) : (
             <>

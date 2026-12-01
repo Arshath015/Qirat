@@ -9,6 +9,7 @@ from app.approval.service import ack_required
 from app.api.catalog import catalog_url
 from app.api.fit import quote_fit
 from app.messages.quick import quick_replies
+from app.numcheck.format import format_number
 from app.planner.guard import help_chips
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, PriceBook, QuoteBundle, QuoteRow
 from app.pricing.types import Quote
@@ -109,6 +110,13 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     return sorted(msgs, key=lambda m: m["ts"])
 
 
+def _acceptable(ctx: ToolContext, case: Case, st: dict) -> list[str]:
+    """Quotes with the customer that they can still accept (while a revision is prepared, the earlier one stays here)."""
+    rows = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == case.id, QuoteRow.status == "sent").order_by(QuoteRow.id)
+    current = {st.get("quote_id"), st.get("revises_quote_id"), *(st.get("bundle_approved") or [])}
+    return [row.id for row in rows if row.id in current]
+
+
 def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
     pending_fields = st.get("pending_fields", [])
@@ -125,11 +133,16 @@ def case_view(ctx: ToolContext, case: Case) -> dict:
                           budget_candidates=st.get("budget_range_candidates") or [],
                           has_more_options=bool(st.get("stock_option_queue")),
                           has_reference_photo=has_reference_photo)
+    if "tweak_carat" in pending_fields:
+        chips = [{"field": "tweak_carat", "label": f"{c} ct" if case.language != "ar" else f"{format_number(Decimal(c), 'ar')} قيراط",
+                  "value": f"{c} carat" if case.language != "ar" else f"{c} قيراط"} for c in st.get("tweak_options") or []]
     if st.get("help_chips") and not st.get("finished"):  # after an out-of-scope or unreadable message: the way back, as taps
         offer_stock = bool(ctx.settings.stock_choice_enabled and st.get("stock_step") is None and not st.get("quote_id"))
         chips = chips[:12] + help_chips(case.language, stock=offer_stock)
     return {"case_id": case.id, "status": case.status, "language": case.language, "waiting": st.get("waiting"),
             "pending_fields": pending_fields, "finished": st.get("finished", False),
+            "acceptable_quotes": (acceptable := _acceptable(ctx, case, st)),
+            "can_reply": not st.get("finished", False) or bool(acceptable),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
             "piece_type": ((st.get("spec") or {}).get("piece_type") or {}).get("value"),
             "needs_person": (str(st.get("escalation") or "").startswith("customer_")
@@ -393,6 +406,9 @@ def attention_reason(escalation: str | None, price_failure: str | None) -> tuple
     if esc == "customer_prefers_stock_piece":
         return ("The customer would rather have one of the stock pieces shown.",
                 "Contact them about that piece; do not send the open quote as it is.")
+    if esc == "customer_wants_change_after_quote":
+        return ("The customer asked for a change to a quote they were sent.",
+                "Read the chat, then edit or prepare a quote for the change; the sent quote is still open to them.")
     if esc == "customer_unclear_stock_choice":
         return ("The customer could not clarify the stock choice or quantity.", "Contact the customer to confirm what they want.")
     if esc == "number_check_blocked":

@@ -706,14 +706,19 @@ def _note_carat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
 
 
 def _note_karat_candidates(spec: Spec, text: str, asked: list[str]) -> None:
-    if spec.karat.present and not spec.karat.hedged:
-        return  # a confirmed karat: nothing to compare (a hedged one, "18K I think?", is still open)
     t = rules.prepare(text)
+    bare = "karat" in asked or bool(re.search(r"\b(?:either|between)\b", t))  # "either 22 or 24" needs no "K" to be karats
+    if spec.karat.present and not spec.karat.hedged:
+        # a confirmed karat: nothing to compare, unless this very message offers two ("either 22 or 24"): the model may have
+        # picked one of them for the customer, which they did not do
+        if len(rules.extract_karat_alternatives(t, bare=bare)) < 2 or rules.wants_both(t):
+            return
+        spec.karat.confidence, spec.karat.hedged = min(spec.karat.confidence, HEDGE_CAP), True
     pair = rules.extract_karat_pair(t)
     if pair:  # "9K and 18K": asked for together
         spec.karat_candidates, spec.karat_options = pair, pair
         return
-    alts = rules.extract_karat_alternatives(t, bare="karat" in asked)
+    alts = rules.extract_karat_alternatives(t, bare=bare)
     if alts:
         spec.karat_candidates = alts
     if len(spec.karat_candidates) == 2 and rules.wants_both(t):  # "9 or 18"... then "give me both"
@@ -730,6 +735,24 @@ _ASKING = re.compile(r"[?؟]|\b(?:what|which|how|why|when|where|who|do you|can y
 
 def _reads_as_question(text: str) -> bool:
     return bool(_ASKING.search(rules.prepare(text)))
+
+
+def _grounded(entries: list[RawMultipleValues], text: str) -> list[RawMultipleValues]:
+    """Keep only the values written in the message; an entry left with fewer than two is not a set of alternatives at all."""
+    written = set(_numbers(text)) | set(_numbers(rules.spoken_numbers(rules.prepare(text))))  # "six", "eighteen" count too
+    out = []
+    for entry in entries:
+        kept = []
+        for value in entry.values:
+            digits = re.sub(r"[^0-9.]", "", rules.prepare(value))
+            try:
+                if digits and Decimal(digits) in written:
+                    kept.append(value)
+            except ArithmeticError:
+                continue
+        if len(kept) >= 2:
+            out.append(entry.model_copy(update={"values": kept}))
+    return out
 
 
 def asked_candidates(spec: Spec) -> bool:
@@ -1051,7 +1074,7 @@ def extract(text: str, *, llm: LLMProvider | None, settings: Settings, image: by
             stock_browse = raw.stock_browse
             custom_build = raw.custom_build
             confirmed_fields = raw.confirmed_fields
-            multiple_values = raw.multiple_values
+            multiple_values = _grounded(raw.multiple_values, text)
             message_sentiment = raw.message_sentiment
             method = used
         else:
