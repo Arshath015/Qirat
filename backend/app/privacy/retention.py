@@ -11,22 +11,12 @@ Quote amounts, specs and the audit trail of decisions are kept: they are the sho
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from app.db.models import AuditLog, Case, Customer, Inbox, JobTicket, QuoteRow
+from app.privacy.redaction import redact_phones
 from app.tools.core import ToolContext
-
-REDACTED = "[removed]"
-# +971 50 123 4567, 00971..., 050-123-4567, 0501234567, and other 9-15 digit runs with common separators
-PHONE = re.compile(r"(?<![\w.])(?:\+|00)?\(?\d{1,3}\)?(?:[\s.\-]?\d){7,13}(?![\w])")
-
-
-def redact_phones(text: str) -> str:
-    """Replace phone-like digit runs. Amounts such as 6,000 or 1,102.50 are short and not matched."""
-    return PHONE.sub(lambda m: REDACTED if len(re.sub(r"\D", "", m.group(0))) >= 9 else m.group(0), text)
-
 
 def _unlink(path: str | None) -> bool:
     if not path:

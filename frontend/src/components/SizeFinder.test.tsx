@@ -8,7 +8,8 @@ beforeEach(() => {
   calls = [];
   vi.stubGlobal("fetch", vi.fn((url: string) => {
     calls.push(url);
-    if (url.includes("/sizing/ring") && url.includes("diameter_mm=1")) return json({ kind: "ring", us: "7", eu: "54.5", diameter_mm: 17, circumference_mm: 53.4 });
+    if (url.includes("/sizing/ring") && url.includes("diameter_mm=17.5")) return json({ kind: "ring", us: "7", eu: "55", diameter_mm: 17.5, circumference_mm: 55 });
+    if (url.includes("/sizing/ring") && url.includes("circumference_mm=55")) return json({ kind: "ring", us: "7", eu: "55", diameter_mm: 17.5, circumference_mm: 55 });
     if (url.includes("/sizing/ring") && url.includes("circumference_mm=54")) return json({ kind: "ring", us: "7", eu: "54.5", diameter_mm: 17.3, circumference_mm: 54 });
     if (url.includes("/sizing/ring")) return json({ detail: "A ring's inside diameter is between 12 and 24 mm." }, 422);
     if (url.includes("/sizing/bangle")) return json({ kind: "bangle", size_in: "2.4", diameter_mm: 61, size_mm: 61 });
@@ -17,50 +18,69 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const next = () => fireEvent.click(screen.getByRole("button", { name: "Next" }));  // step 1 is matching a bank card
 const mount = (piece: "ring" | "bangle" = "ring", lang: "en" | "ar" = "en") => {
   const onUse = vi.fn(), onLater = vi.fn(), onClose = vi.fn();
   render(<SizeFinder piece={piece} lang={lang} onUse={onUse} onLater={onLater} onClose={onClose} />);
   return { onUse, onLater, onClose };
 };
 
-it("shows the size for the circle the customer matched to their ring, and sends it as a message", async () => {
+it("converts a measured ring inside diameter and reports both US and EU sizes", async () => {
   const { onUse } = mount();
-  next();
-  expect(await screen.findByText("Ring size 7")).toBeTruthy();
-  expect(calls.some((c) => c.includes("/sizing/ring?diameter_mm=17"))).toBe(true);
+  fireEvent.change(screen.getByLabelText("Inside diameter of my ring (mm)"), { target: { value: "17.5" } });
+  expect(await screen.findByText("Ring size US 7 · EU 55")).toBeTruthy();
+  expect(screen.getByText("Inside diameter 17.5 mm · circumference 55 mm")).toBeTruthy();
+  expect(calls.some((c) => c.includes("diameter_mm=17.5"))).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Use this size" }));
-  expect(onUse).toHaveBeenCalledWith("My ring size is 7");
+  expect(onUse).toHaveBeenCalledWith("My ring size is US 7 (EU 55)");
 });
 
-it("changing the slider asks the server again", async () => {
+it("a 55 mm finger circumference stays 55 mm and is not mistaken for a 24 mm diameter", async () => {
+  const { onUse } = mount();
+  fireEvent.click(screen.getByRole("tab", { name: "Measure my finger" }));
+  fireEvent.change(screen.getByLabelText("Length around my finger (mm)"), { target: { value: "55" } });
+  expect(await screen.findByText("Ring size US 7 · EU 55")).toBeTruthy();
+  expect(screen.getByText("Inside diameter 17.5 mm · circumference 55 mm")).toBeTruthy();
+  expect(calls.some((c) => c.includes("circumference_mm=55"))).toBe(true);
+  expect(calls.some((c) => c.includes("diameter_mm=24"))).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Use this size" }));
+  expect(onUse).toHaveBeenCalledWith("My ring size is US 7 (EU 55)");
+});
+
+it("rejects a circumference entered as a ring's inside diameter and explains the correct method", async () => {
   mount();
-  next();
-  await screen.findByText("Ring size 7");
-  fireEvent.change(screen.getByLabelText("Inside diameter (mm)"), { target: { value: "18.2" } });
+  fireEvent.change(screen.getByLabelText("Inside diameter of my ring (mm)"), { target: { value: "55" } });
+  expect(await screen.findByText(/If 55 mm is the length around your finger/)).toBeTruthy();
+  expect(calls).toHaveLength(0);
+});
+
+it("changing the measured diameter asks the server again", async () => {
+  mount();
+  fireEvent.change(screen.getByLabelText("Inside diameter of my ring (mm)"), { target: { value: "17.5" } });
+  await screen.findByText("Ring size US 7 · EU 55");
+  fireEvent.change(screen.getByLabelText("Inside diameter of my ring (mm)"), { target: { value: "18.2" } });
   await waitFor(() => expect(calls.some((c) => c.includes("diameter_mm=18.2"))).toBe(true));
 });
 
 it("measuring a strip round the finger works from millimetres", async () => {
   const { onUse } = mount();
   fireEvent.click(screen.getByRole("tab", { name: "Measure my finger" }));
-  fireEvent.change(screen.getByLabelText(/Length around your finger/), { target: { value: "54" } });
-  expect(await screen.findByText("Ring size 7")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/Length around my finger/), { target: { value: "54" } });
+  expect(await screen.findByText("Ring size US 7 · EU 54.5")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Use this size" }));
-  expect(onUse).toHaveBeenCalledWith("My ring size is 7");
+  expect(onUse).toHaveBeenCalledWith("My ring size is US 7 (EU 54.5)");
 });
 
-it("an impossible measurement shows the server's message and cannot be used", async () => {
+it("an impossible finger measurement shows guidance and cannot be used", async () => {
   mount();
   fireEvent.click(screen.getByRole("tab", { name: "Measure my finger" }));
-  fireEvent.change(screen.getByLabelText(/Length around your finger/), { target: { value: "5" } });
-  expect((await screen.findByRole("alert")).textContent).toMatch(/between 12 and 24/);
+  fireEvent.change(screen.getByLabelText(/Length around my finger/), { target: { value: "5" } });
+  expect((await screen.findByRole("alert")).textContent).toMatch(/circumference from 38 to 76 mm/);
   expect((screen.getByRole("button", { name: "Use this size" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it("the bangle finder reports the standard size in inches", async () => {
+it("the bangle finder converts a measured inside diameter", async () => {
   const { onUse } = mount("bangle");
-  next();
+  fireEvent.change(screen.getByLabelText("Inside diameter of my bangle (mm)"), { target: { value: "61" } });
   expect(await screen.findByText("Bangle size 2.4")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Use this size" }));
   expect(onUse).toHaveBeenCalledWith("My bangle size is 2.4");
@@ -68,8 +88,6 @@ it("the bangle finder reports the standard size in inches", async () => {
 
 it("decide later sends the words that leave the size for the jeweller; Escape closes", async () => {
   const { onLater, onClose } = mount();
-  next();
-  await screen.findByText("Ring size 7");
   fireEvent.click(screen.getByRole("button", { name: /decide later/ }));
   expect(onLater).toHaveBeenCalledWith("I don't know my size, I will decide later");
   fireEvent.keyDown(window, { key: "Escape" });
@@ -78,14 +96,15 @@ it("decide later sends the words that leave the size for the jeweller; Escape cl
 
 it("the Arabic sheet reads right to left with Arabic text", async () => {
   mount("ring", "ar");
-  fireEvent.click(screen.getByRole("button", { name: "التالي" }));
-  expect(await screen.findByText("مقاس الخاتم 7")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "قياس إصبعي" }));
+  fireEvent.change(screen.getByLabelText("الطول حول إصبعي (مم)"), { target: { value: "55" } });
+  expect(await screen.findByText("مقاس الخاتم US 7 · EU 55")).toBeTruthy();
   expect(screen.getByRole("dialog").getAttribute("dir")).toBe("rtl");
 });
 
-it("the first step is only the card: no size is offered until the customer has matched it", async () => {
+it("uses no camera or card-calibration step", () => {
   mount();
-  expect(screen.getByText(/bank card/)).toBeTruthy();
-  expect(screen.queryByText("Ring size 7")).toBeNull();
-  expect((screen.getByRole("button", { name: "Use this size" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("tab", { name: "Measure a ring I own" })).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: /camera|كاميرا/i })).toBeNull();
+  expect(screen.queryByText(/bank card/)).toBeNull();
 });

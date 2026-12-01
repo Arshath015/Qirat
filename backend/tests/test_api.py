@@ -192,10 +192,15 @@ def sent_via_http(client, text="18K rose gold ring size 12"):
 def test_pdf_is_attached_to_the_sent_quote_and_downloadable(client):
     case, _ = sent_via_http(client)
     msgs = client.get(f"/api/cases/{case['case_id']}", headers={"X-Case-Token": case["access_token"]}).json()["messages"]
-    url = next(m["pdf_url"] for m in msgs if m["kind"] == "quote")
+    quote_message = next(m for m in msgs if m["kind"] == "quote")
+    url = quote_message["pdf_url"]
     assert url.startswith("/api/media/quotes/")
     r = client.get(url)
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    preview = quote_message["quote"]["preview"]
+    assert preview["status"] == "ok" and "front, side and top" in preview["label"].lower()
+    image = client.get(preview["image_url"])
+    assert image.status_code == 200 and image.content.startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_rate_entry_reprices_and_drafts_an_update_that_needs_approval(client):

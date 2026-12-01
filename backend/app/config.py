@@ -55,8 +55,10 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None  # legacy single key; GROQ_API_KEY_1..N are preferred (see groq_keys)
     groq_keys_extra: list[str] = []
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    # Customer-facing wording written by the LLM (numbers still injected by code; falls back to templates).
-    llm_talk: bool = True
+    # Customer-facing wording written by the LLM (numbers still injected by code; falls back to templates). OFF by default: the
+    # number check cannot stop a rewrite from inventing a claim ("you have a budget in mind", "sure, I'll show you our designs"),
+    # so what the customer reads is built by code from what was actually recorded and done. The LLM only reads their messages.
+    llm_talk: bool = False
     # Preview (never blocks a quote).
     preview_provider: str = "offline_demo"  # offline_demo | comfyui | none
     preview_timeout_seconds: float = 20.0
@@ -67,7 +69,7 @@ class Settings(BaseSettings):
     comfyui_cfg_scale: float = 7.0
     comfyui_poll_interval_seconds: float = 1.5
     # Planner: let the LLM choose among the legal next moves (off = deterministic default order).
-    planner_use_llm: bool = False
+    planner_use_llm: bool = True
     planner_max_steps: int = 40
     # Jeweller API: shared-secret placeholder for real auth. CHANGE IN ANY NON-DEV DEPLOYMENT.
     jeweller_token: str = "dev-token"
@@ -88,8 +90,11 @@ class Settings(BaseSettings):
     confirm_before_quote_enabled: bool = True
     stock_choice_min_score: float = 0.60  # a stock piece scoring lower is not "similar" enough to offer
     stock_choice_max_options: int = 3
+    stock_browse_page_size: int = 10  # explicit collection browsing is broader than a stock-choice shortlist
     # Files.
     media_dir: str = "./var/media"
+    # Local, development-only endpoint for exporting test conversations into the repository.
+    test_recorder_enabled: bool = False
 
 
     @cached_property

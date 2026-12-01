@@ -59,8 +59,7 @@ def is_smalltalk(text: str) -> bool:
     return bool(_SMALLTALK.match(rules.prepare(text or "").strip()))
 
 
-# The choices shown with the message: (label, the text sent when tapped). The text is worded so the assistant reads it as the
-# request it stands for (see planner/stock_choice.wants_stock_first and classify "human").
+# The choices shown with the message: (label, the text sent when tapped). The text keeps the intended action explicit.
 CHIPS = {
     "en": {"stock": ("See stock pieces", "Show me the stock options"), "human": ("Talk to the jeweller", "I want to talk to the jeweller")},
     "ar": {"stock": ("اعرض القطع المتوفرة", "اعرض القطع المتوفرة"), "human": ("التحدث مع الصائغ", "أريد التحدث مع الصائغ")},

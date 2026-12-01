@@ -69,7 +69,8 @@ def test_photo_values_get_photo_source_and_confidence():
 def test_text_beats_llm_and_llm_never_overrides_rules():
     llm = FakeLLM([json.dumps({"karat": 22, "colour": "yellow", "piece_type": "ring"})])
     res = extract("ring in 18K", llm=llm, settings=S)
-    assert res.spec.karat.value == 18 and res.spec.colour.value == "yellow"
+    assert res.spec.karat.value == 18 and res.spec.piece_type.value == "ring"
+    assert not res.spec.colour.present  # no colour was named: the model's "yellow" is not recorded
 
 
 def test_invalid_json_is_repaired_on_retry():
@@ -135,6 +136,7 @@ def test_an_inferred_karat_is_confirmed_with_the_customer_not_accepted():
     sp = extract("something nice", llm=llm, settings=S).spec
     assert sp.karat.value == 24 and sp.karat.confidence == 0.65
     assert "karat" in sp.needs_question()  # price-driving: must be confirmed
-    assert "colour" not in sp.needs_question()  # other inferred fields are only flagged
+    assert "colour" in sp.needs_question()  # a yellow nobody named is not kept: the colour is asked
+    assert "piece_type" not in sp.needs_question()  # other inferred fields are only flagged
     confirmed = extract("22K", llm=None, settings=S, existing=sp, answering_field="karat").spec
     assert confirmed.karat.value == 22 and "karat" not in confirmed.needs_question()

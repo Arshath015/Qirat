@@ -19,6 +19,11 @@ def test_ring_diameter_gives_the_chart_size(d, us, eu):
 
 def test_circumference_and_diameter_agree():
     assert sizing.ring_from_circumference(54.4)["us"] == sizing.ring_from_diameter(17.3)["us"] == "7"
+    measured = sizing.ring_from_circumference(55)
+    assert measured["us"] == "7"
+    assert measured["eu"] == "55"
+    assert measured["diameter_mm"] == 17.5
+    assert measured["circumference_mm"] == 55
 
 
 def test_half_sizes_and_range_errors():

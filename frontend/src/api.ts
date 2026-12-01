@@ -52,6 +52,11 @@ export const customerApi = {
     return request(`/api/cases/${caseId}/reply`, { method: "POST", body: form }, { "X-Case-Token": token });
   },
   get(caseId: string, token: string) { return request(`/api/cases/${caseId}`, {}, { "X-Case-Token": token }); },
+  saveTestRecording(recording: Json) {
+    return request("/api/test-recordings", {
+      method: "POST", body: JSON.stringify(recording), headers: { "Content-Type": "application/json" },
+    });
+  },
   sizing(piece: "ring" | "bangle", params: Record<string, number>) {
     return request(`/api/sizing/${piece}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`);
   },
@@ -67,11 +72,17 @@ export const jewellerApi = {
   },
   history(status?: string) { return request(`/api/jeweller/history${status ? `?status=${status}` : ""}`, {}, jw()); },
   quote(id: string) { return request(`/api/jeweller/quotes/${id}`, {}, jw()); },
+  checkPhoto(id: string) { return request(`/api/jeweller/quotes/${id}/photo-check`, { method: "POST" }, jw()); },
   edit(id: string, body: Json) {
     return request(`/api/jeweller/quotes/${id}/edit`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }, jw());
   },
   approve(id: string, acknowledged: string[] = []) {
     return request(`/api/jeweller/quotes/${id}/approve`, { method: "POST", body: JSON.stringify({ acknowledged }), headers: { "Content-Type": "application/json" } }, jw());
+  },
+  followup(id: string, instruction: string) {
+    return request(`/api/jeweller/quotes/${id}/follow-up`, {
+      method: "POST", body: JSON.stringify({ instruction }), headers: { "Content-Type": "application/json" },
+    }, jw());
   },
   reject(id: string, reason: string) {
     return request(`/api/jeweller/quotes/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }), headers: { "Content-Type": "application/json" } }, jw());
@@ -122,6 +133,6 @@ export function aed(value: string | number | null | undefined): string {
   return Number.isFinite(n) ? n.toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(value);
 }
 
-export function range(low: string, high: string): string {
-  return low === high || Number(low) === Number(high) ? aed(low) : `${aed(low)} to ${aed(high)}`;
+export function range(low: string, high: string, to = "to"): string {
+  return low === high || Number(low) === Number(high) ? aed(low) : `${aed(low)} ${to} ${aed(high)}`;
 }

@@ -14,6 +14,7 @@ circumference in millimetres alongside (UK letters are left out: published chart
 from __future__ import annotations
 
 import math
+import re
 from decimal import Decimal
 
 RING_DIAMETER_MM = (12.0, 24.0)  # a human finger: below or above this is a typo or the wrong object
@@ -80,6 +81,17 @@ def ring_number_from_mm(mm: Decimal) -> Decimal | None:
     except SizeError:
         return None
     return None
+
+
+def equivalent_us_eu_ring_size(text: str) -> Decimal | None:
+    """Return the US size when the current message's labelled US and EU sizes agree."""
+    us_match = re.search(r"\bUS(?:\s*(?:ring\s+)?size)?\s*#?\s*(\d{1,2}(?:\.\d+)?)\b", text, re.I)
+    eu_match = re.search(r"\bEU(?:\s*(?:ring\s+)?size)?\s*#?\s*(\d{2}(?:\.\d+)?)\b", text, re.I)
+    if not us_match or not eu_match:
+        return None
+    us_size, eu_size = Decimal(us_match.group(1)), Decimal(eu_match.group(1))
+    converted_eu_size = ring_number_from_mm(eu_size)
+    return us_size if converted_eu_size == us_size else None
 
 
 def bangle_inches_from_mm(mm: Decimal) -> Decimal | None:

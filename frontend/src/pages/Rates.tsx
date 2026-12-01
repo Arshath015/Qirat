@@ -23,7 +23,8 @@ export default function Rates() {
     try {
       const r = await jewellerApi.addRate(Number(karat), value);
       const n = r.repriced?.length ?? 0;
-      toast(`${karat}K rate logged${n ? `; ${n} quote${n > 1 ? "s" : ""} re-priced and waiting for your approval` : ""}`);
+      const w = r.resumed?.length ?? 0;
+      toast(`${karat}K rate logged${n ? `; ${n} quote${n > 1 ? "s" : ""} re-priced and waiting for your approval` : ""}${w ? `; ${w} waiting request${w > 1 ? "s" : ""} priced again` : ""}`);
       setValue("");
       setError("");
       await load();

@@ -90,9 +90,16 @@ def audit_outbound(ctx, case_id: str) -> tuple[int, int, list[str]]:
                     if sug:
                         allowed |= {Decimal(str(sug[k])) for k in ("carat", "total_low", "total_high")}
                 case_row = session.get(Case, case_id)
-                b = (((case_row.spec_json or {}).get("budget_aed") or {}).get("value")) if case_row else None
+                spec = (case_row.spec_json if case_row else None) or {}
+                b = (spec.get("budget_aed") or {}).get("value")
                 if b is not None:
                     allowed.add(Decimal(str(b)))
+                # and what the customer said about their own piece, which the acknowledgement repeats back to them
+                size = (spec.get("size") or {}).get("value") or {}
+                own = [(spec.get("karat") or {}).get("value"), size.get("number")]
+                for stone in (spec.get("stones") or {}).get("value") or []:
+                    own += [stone.get("carat_each"), stone.get("count")]
+                allowed |= {Decimal(str(n)) for n in own if n is not None}
             nums = extract_numbers(text)
             res = check_text(text, allowed)
             checked += len(nums)

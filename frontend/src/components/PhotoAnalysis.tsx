@@ -9,18 +9,32 @@ const GROUPS: { id: string; label: string; kinds: string[] }[] = [
 ];
 const FIELD_WORD: Record<string, string> = { piece_type: "piece type", colour: "colour", centre_stone: "centre stone", side_stones: "side stones" };
 
-/** The customer's reference photo with what the analysis found drawn on it: the piece, each metal tone, the likely centre
- *  stone and every small stone. Each group can be switched off; hovering a legend row highlights its boxes. */
-export default function PhotoAnalysis({ url, annotations }: { url: string; annotations: Json[] }) {
+/** Shows only photo annotation groups that passed the independent vision check. */
+export default function PhotoAnalysis({ url, annotations, verification = "unavailable" }: {
+  url: string;
+  annotations: Json[];
+  verification?: "confirmed" | "review" | "unavailable";
+}) {
   const [off, setOff] = useState<string[]>([]);
   const [hot, setHot] = useState<string | null>(null);
-  const present = GROUPS.filter((g) => annotations.some((a) => g.kinds.includes(a.kind as string)));
+  const verified = verification !== "unavailable";
+  const present = verified ? GROUPS.filter((g) => annotations.some((a) => g.kinds.includes(a.kind as string))) : [];
   const shown = annotations.filter((a) => {
     const g = GROUPS.find((x) => x.kinds.includes(a.kind as string));
-    return g && !off.includes(g.id);
+    return verified && g && !off.includes(g.id);
   });
   return (
     <figure className="analysis">
+      <div className="notice" role="status">
+        <strong>Vision cross-check: {verification === "confirmed" ? "findings visually consistent" : verification === "review" ? "some findings need manual review" : "unavailable"}</strong>
+        <p className="muted small">
+          {verification === "confirmed"
+            ? "A vision model checked the detected regions and findings. AI checks can still be mistaken."
+            : verification === "review"
+              ? "Only markers and notes that passed the vision cross-check are shown; other findings are hidden."
+              : "Findings are hidden until a vision model can check them."}
+        </p>
+      </div>
       <div className="analysis-frame">
         <img src={url} alt="Customer reference photo with the analysis drawn on it" />
         <div className="analysis-layer" aria-hidden="true">
@@ -49,7 +63,11 @@ export default function PhotoAnalysis({ url, annotations }: { url: string; annot
           );
         })}
       </ul>
-      <figcaption>Customer's reference photo (visible to you only). Boxes show what the image analysis looked at; it reads colour and stone count only.</figcaption>
+      <figcaption>
+        {verified
+          ? "Customer's reference photo (visible to you only). Boxes show the vision-checked analysis; colour and stone count are estimates."
+          : "Customer's reference photo (visible to you only). No analysis markers are shown because they are not confirmed."}
+      </figcaption>
     </figure>
   );
 }

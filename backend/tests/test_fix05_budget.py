@@ -5,11 +5,15 @@ from decimal import Decimal as D
 import pytest
 
 from app.config import Settings
-from app.db.models import QuoteRow
+from app.db.models import Case, Outbox, QuoteRow
 from app.llm.fake import FakeLLM
-from app.planner.loop import customer_reply, start_case
+from app.planner.loop import customer_reply, save_state, start_case
 from app.spec.extract import extract
-from app.spec.rules import extract_budget, extract_rules, parse_answer, prepare
+from app.spec.rules import (
+    extract_budget, extract_budget_range, extract_budget_scope, extract_multi_piece_sizes,
+    has_foreign_currency,
+    extract_rules, extract_target_weight_g, parse_answer, prepare,
+)
 
 S = Settings()
 CASE2_FIRST = ("Something like this but in full rose gold, no white gold parts. For an anniversary, nothing specific in "
@@ -33,6 +37,77 @@ def test_real_budget_phrasings_still_work(text, amount):
     assert extract_budget(prepare(text)) == D(amount)
 
 
+def test_foreign_currency_budget_is_not_silently_recorded_as_aed():
+    text = "my budget is about $1500"
+    assert has_foreign_currency(text)
+    assert extract_budget(text) is None
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("the ring should weigh about 5 grams, so like 0.18 oz", D(5)),
+    ("I want it around 5 grams, but my old ring was 8 grams", D(5)),
+])
+def test_target_weight_ignores_equivalent_units_and_old_ring_references(text, expected):
+    assert extract_target_weight_g(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "under a budget of 6 to 7k",
+    "budget AED 6k to 7k",
+    "budget is AED 6,000 to AED 7,000",
+])
+def test_budget_ranges_keep_both_bounds_and_use_the_upper_bound(text):
+    assert extract_budget_range(prepare(text)) == (D(6000), D(7000))
+    assert extract_budget(text) is None
+
+
+def test_budget_range_is_recorded_and_used_as_a_ceiling(ctx, db):
+    state = start_case(ctx, "I'm looking for a diamond ring")
+    assert "karat" in state.pending_fields
+
+    state = customer_reply(ctx, state.case_id, "my budget is 5000 to 6000 AED")
+    assert "budget_range" not in state.pending_fields
+    assert state.spec.budget_aed.value == D(6000)
+    assert state.spec.budget_scope == "total"
+    assert state.budget_range_candidates == ["5000", "6000"]
+
+
+def test_extracted_budget_range_bypasses_generic_multi_value_clarification(ctx, db):
+    state = start_case(ctx, "I want a gold ring")
+    ctx.settings = ctx.settings.model_copy(update={"llm_provider": "groq", "planner_use_llm": False})
+    ctx.llm = FakeLLM([json.dumps({
+        "budget_aed": "6000",
+        "multiple_values": [{
+            "field": "budget_aed",
+            "values": ["5000", "6000"],
+            "relation": "range",
+        }],
+    })])
+
+    state = customer_reply(ctx, state.case_id, "my budget is 5000 to 6000 AED")
+
+    assert state.budget_range_candidates == ["5000", "6000"]
+    assert state.spec.budget_aed.value == D(6000)
+    assert "budget_aed" not in state.pending_fields
+    questions = db.query(Outbox).filter_by(case_id=state.case_id, kind="question").all()
+    assert not any("more than one value" in question.body.lower() for question in questions)
+
+
+def test_budget_range_is_stored_on_the_initial_message(ctx):
+    state = start_case(ctx, "I want a diamond ring; my budget is 5000 to 6000 AED")
+    assert "budget_range" not in state.pending_fields
+    assert state.spec.budget_aed.value == D(6000)
+    assert state.budget_range_candidates == ["5000", "6000"]
+
+
+def test_followup_does_not_discard_a_recorded_budget_range(ctx):
+    state = start_case(ctx, "I want a diamond ring")
+    state = customer_reply(ctx, state.case_id, "budget of 6 to 7k")
+    state = customer_reply(ctx, state.case_id, "whatever")
+    assert state.spec.budget_aed.value == D(7000)
+    assert state.budget_range_candidates == ["6000", "7000"]
+
+
 def test_a_bare_number_in_a_size_question_does_not_become_a_budget():
     sp0 = extract("a rose gold ring in 18K", llm=None, settings=S).spec
     for reply in ("somewhere around 6 or 7", "around 7", "maybe 7", "7"):
@@ -54,6 +129,48 @@ def test_a_bare_number_answers_the_budget_question_only_when_that_was_the_questi
     assert parse_answer("budget_aed", "5000") == D("5000")
     assert parse_answer("budget_aed", "7") is None  # too small to be a budget
     assert parse_answer("size", "7").number == D("7")
+
+
+def test_each_budget_scope_and_compact_answer_are_preserved():
+    assert extract_budget_scope("maybe within 7k each") == "per_piece"
+    sp = extract("a ring, maybe within 7k each", llm=None, settings=S).spec
+    assert sp.budget_aed.value == D("7000") and sp.budget_scope == "per_piece"
+    assert parse_answer("budget_aed", "7k each") == D("7000")
+
+
+@pytest.mark.parametrize("text", ["green one", "the green one"])
+def test_a_colour_reference_is_not_a_one_carat_answer(text):
+    assert parse_answer("stone_carat", text) is None
+
+
+def test_explicit_one_carat_and_standalone_one_remain_valid_answers():
+    assert parse_answer("stone_carat", "one") == D("1")
+    assert parse_answer("stone_carat", "one carat") == D("1")
+
+
+def test_two_rings_with_individual_sizes_are_extracted_without_treating_one_as_a_number():
+    assert extract_multi_piece_sizes("well i need 2 ring, one is 6 and another is 7") == (2, [D("6"), D("7")])
+    assert extract_multi_piece_sizes("one is 6 another is 7") == (2, [D("6"), D("7")])
+    assert extract_multi_piece_sizes(
+        "I need one ring size 7 for me and another size 5 for my partner"
+    ) == (2, [D("7"), D("5")])
+
+
+def test_like_the_photo_does_not_guess_a_stone_and_accepts_a_later_choice(ctx, db):
+    state = start_case(ctx, "18K rose gold ring")
+    case = db.get(Case, state.case_id)
+    state.image_path = "reference.png"
+    state.pending_fields = ["stone_type"]
+    save_state(ctx, case, state)
+
+    state = customer_reply(ctx, state.case_id, "idk what is in the image, i want it like that")
+    reply = db.query(Outbox).filter_by(case_id=state.case_id).order_by(Outbox.id.desc()).first().body
+    assert "photo" in reply and "stone" in reply and state.pending_fields == ["stone_type"]
+    assert state.escalation is None
+
+    state = customer_reply(ctx, state.case_id, "emerald")
+    assert state.spec.centre_stone().type == "emerald"
+    assert state.pending_fields != ["stone_type"]
 
 
 def test_case2_end_to_end_has_no_budget_and_no_false_over_budget_flag(ctx, db):

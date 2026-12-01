@@ -22,8 +22,20 @@ python -m venv .venv ; .venv\Scripts\pip install -e "backend[dev,pdf]"      # or
 cd backend
 python -m app.seed                                   # sample price book and gold rates (NOT real prices)
 uvicorn app.api.main:create_app --factory --port 8000
-cd ..\frontend ; npm install ; npm run dev   # http://localhost:5173: first page with two cards; /chat = WhatsApp mock (customer); /jeweller = dashboard (opens directly in demo mode, no sign-in)
+cd ..\frontend ; npm install ; npm run dev   # http://localhost:5173: /size = manual sizing guide; /chat = customer chat; /jeweller = dashboard
 ```
+
+The standalone `/size` portal uses direct measurements in millimetres: the inside diameter of a ring or bangle, or the
+length around a finger or hand measured with paper or thread. It does not use a camera or require screen calibration.
+Ring results show both US and EU sizes. The measurement is only attached to a chat if the customer chooses to send the
+result; a jeweller should confirm fit before making a piece.
+
+Quotes include a clearly labelled front/side/top concept illustration when preview generation succeeds. The default
+offline renderer draws a schematic; the optional local ComfyUI provider uses the requested details in an image prompt.
+Neither is manufacturing artwork or a guarantee of the final piece.
+
+Development conversation recordings can include an issue note, saved alongside the transcript and included in its
+Markdown export.
 
 The demo opens the dashboard without a sign-in page (the frontend sends the demo token `dev-token`). For a real deployment set `QIRAT_JEWELLER_TOKEN` (**change it**) and build the frontend with `VITE_REQUIRE_SIGNIN=true` to bring the sign-in page back. Config is in `backend/app/config.py`
 (env prefix `QIRAT_`): LLM provider (`fake` or `groq` + `QIRAT_GROQ_API_KEY`), `QIRAT_RETENTION_DAYS`,
@@ -46,8 +58,8 @@ Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m
 ## Tests and eval
 
 ```powershell
-cd backend ; python -m pytest -q                      # 229 tests
-cd frontend ; npm test ; npm run build                # 17 component tests, typecheck, production build
+cd backend ; python -m pytest -q                      # 921 passed, 1 skipped
+cd frontend ; npm test -- --run ; npm run build       # 94 tests, typecheck, production build
 cd backend ; python -m eval.run_eval                  # 50 sample requests: time to quote and number mismatches
 cd backend ; python -m eval.run_eval --adversarial-llm  # a planner LLM that tries to skip approval and slip numbers in
 ```
@@ -75,7 +87,8 @@ backend/app/inventory  stock matching (ported from SpecVision AI)
 backend/app/tools      the ten typed tools    backend/app/planner  legal moves, loop, audit log
 backend/app/approval   approve / reject / edit + re-price      backend/app/watcher  rate watch, reminders, accept
 backend/app/docs       quote PDF               backend/app/privacy  retention purge
-backend/app/api        FastAPI (customer chat, jeweller)       frontend/  React: landing, WhatsApp-style chat, jeweller dashboard
+backend/app/api        FastAPI (customer chat, jeweller, sizing, local test recorder)
+frontend/              React: landing, size portal, WhatsApp-style chat, jeweller dashboard
 ```
 
 ## Before you launch (open items from the brief, not done by code)

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 
-/** The first page: two doors, one for the customer (a WhatsApp conversation) and one for the jeweller (the dashboard). */
+/** The first page: separate customer sizing, chat, and jeweller portals. */
 export default function Landing() {
   return (
     <main className="landing">
@@ -18,6 +18,13 @@ export default function Landing() {
       </section>
 
       <div className="landing-cards">
+        <Link to="/size" className="portal portal-size" aria-label="Open ring and bangle size guide">
+          <span className="portal-icon" aria-hidden="true"><Icon name="sparkle" /></span>
+          <h2>Find your size</h2>
+          <p>Measure with a ruler, paper, or thread. No camera or special card required.</p>
+          <span className="portal-cta">Open size guide <Icon name="arrow" /></span>
+        </Link>
+
         <Link to="/chat" className="portal portal-chat" aria-label="Open the customer chat on WhatsApp">
           <span className="portal-icon" aria-hidden="true"><Icon name="chat" /></span>
           <h2>Chat on WhatsApp</h2>

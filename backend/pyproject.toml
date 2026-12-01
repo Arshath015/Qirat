@@ -12,6 +12,7 @@ dependencies = [
   "uvicorn>=0.30",
   "opencv-python-headless>=4.8",
   "numpy>=1.26",
+  "pillow>=10",
   "reportlab>=4.0",
   "arabic-reshaper>=3.0",
   "python-bidi>=0.4",
@@ -19,7 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-cv = ["opencv-python-headless", "numpy", "pillow"]
+cv = ["opencv-python-headless", "numpy"]
 pdf = ["reportlab"]
 
 [tool.pytest.ini_options]

@@ -1,0 +1,11 @@
+2. customer cutomiztion requirements based into mutli view image gen to show the customer of their requirement in the quote
+5. test all the same way i did from all screenshot i gave u to see does it solved al previous scenarios errors
+
+completed:
+3. make the app entirely a humanoid chat assistant - the ai should never say 
+sorry i dont get you unless the message doesnt have meaning - all next response should be lively generated and made exactly as per client message by understanding the message, if its difficult make confirmation y asking the question to the client and then based on that geerate response and gather info - this should solve all type of problems where ai fails on different type of user quries who genuinely ask things related to tis app - so all need to decide and frame lively
+# Need Testing
+
+4. a side extra space to record each conco my manulayy if i found any error so that i can use it for updates instead of capturing screenshot and then pasting 
+
+1. ai based ring and bangle size extraction in a dedicated portal url apart from the chat and the jewellers

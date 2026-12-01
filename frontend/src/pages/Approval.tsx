@@ -23,7 +23,8 @@ const ACK_TEXT: Record<string, string> = {
 
 const STATUS: Record<string, { label: string; tone: string }> = {
   pending_approval: { label: "Awaiting approval", tone: "warn" }, approved: { label: "Approved", tone: "ok" }, sent: { label: "Sent to customer", tone: "ok" },
-  rejected: { label: "Rejected", tone: "bad" }, superseded: { label: "Superseded", tone: "" }, accepted: { label: "Accepted by customer", tone: "ok" }, draft: { label: "Draft", tone: "" },
+  rejected: { label: "Rejected", tone: "bad" }, customer_declined: { label: "Customer declined", tone: "bad" },
+  superseded: { label: "Superseded", tone: "" }, accepted: { label: "Accepted by customer", tone: "ok" }, draft: { label: "Draft", tone: "" },
 };
 
 function Confidence({ value }: { value: number }) {
@@ -45,6 +46,9 @@ export default function Approval() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [followupInstruction, setFollowupInstruction] = useState("");
+  const [followupError, setFollowupError] = useState("");
+  const [followupStatus, setFollowupStatus] = useState("");
   const [acked, setAcked] = useState<string[]>([]);
   const [compareSku, setCompareSku] = useState<string | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
@@ -67,6 +71,11 @@ export default function Approval() {
   }, []);
 
   useEffect(() => { viewing.current = quoteId; void load(quoteId); }, [quoteId, load]);
+  useEffect(() => {
+    if (!d?.awaiting_customer_followup) return;
+    const timer = window.setInterval(() => { void load(quoteId); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [d?.awaiting_customer_followup, load, quoteId]);
 
   const photoPath = d?.spec?.reference_images?.[0] as string | undefined;
   useEffect(() => {
@@ -82,18 +91,26 @@ export default function Approval() {
   if (!d) return <p className="muted">Loading…</p>;
 
   const pending = d.status === "pending_approval";
+  const awaitingCustomerFollowup = !!d.awaiting_customer_followup;
+  const followupThreads = (d.followup_threads ?? []) as Json[];
   const matches = (d.matches ?? []) as Json[];
   const compare = matches.find((m) => m.sku === compareSku) ?? matches.find((m) => m.sku === d.chosen_sku) ?? matches[0];
   const ackRequired = ((d.ack_required ?? []) as string[]);
   const allAcked = ackRequired.every((f) => acked.includes(f));
   const quote = d.quote as Json;
-  const st = STATUS[d.status] ?? { label: d.status, tone: "" };
+  const st = awaitingCustomerFollowup
+    ? { label: "Waiting for customer", tone: "warn" }
+    : STATUS[d.status] ?? { label: d.status, tone: "" };
   const flags = d.flags as string[];
+  const photoStatus = d.photo?.vision_check as "confirmed" | "review" | "unavailable" | undefined;
+  const photoVerified = photoStatus === "confirmed" || photoStatus === "review";
+  const photoNotes = (d.photo?.notes as string[] | undefined) ?? [];
+  const photoWarnings = (d.photo?.warnings as string[] | undefined) ?? [];
 
   const hasPhoto = !!photoPath || !!d.photo;
   const steps = [
     { id: "request", label: "Request" }, { id: "spec", label: "Spec" }, ...(hasPhoto ? [{ id: "photo", label: "Reference image" }] : []),
-    { id: "quote", label: "Quote and fit" }, { id: "stock", label: "Stock" }, ...(pending && !d.bundle ? [{ id: "edit", label: "Re-price" }] : []), { id: "versions", label: "Versions" },
+    { id: "quote", label: "Quote and fit" }, { id: "stock", label: "Stock" }, ...(pending && !d.bundle && !awaitingCustomerFollowup ? [{ id: "edit", label: "Re-price" }] : []), { id: "versions", label: "Versions" },
   ].map((x, i) => ({ ...x, n: i + 1 }));
   const n = (id: string) => steps.find((x) => x.id === id)?.n ?? 0;
   const flaggedRows = ((d.spec_rows ?? []) as Json[]).filter((r) => r.flagged).length;
@@ -118,6 +135,17 @@ export default function Approval() {
     setBusy(false);
   }
 
+  function checkPhotoAgain() {
+    void act(
+      () => jewellerApi.checkPhoto(d!.quote_id as string),
+      (r) => (r.photo as Json)?.vision_check === "confirmed"
+        ? "Photo findings passed the vision cross-check."
+        : (r.photo as Json)?.vision_check === "review"
+          ? "Some photo findings need manual review; confirmed results remain shown."
+          : "The vision check is unavailable."
+    );
+  }
+
   function decideBundle(approve: string[], acknowledged: string[], rejectReason?: string) {
     const b = d!.bundle as Json;
     void act(() => jewellerApi.decideBundle(b.id as string, { approve, acknowledged, reject_reason: rejectReason, quote_id: d!.quote_id as string }),
@@ -133,6 +161,26 @@ export default function Approval() {
     if (edit.ringSize !== "") body.ring_size = edit.ringSize;
     void act(async () => { const r = await jewellerApi.edit(d!.quote_id, body); window.history.replaceState(null, "", `/jeweller/quotes/${r.quote_id}`); return r; },
       (r) => `Re-priced as ${r.quote_id} (version ${r.version})`, true);
+  }
+
+  async function sendFollowup() {
+    const instruction = followupInstruction.trim();
+    if (!instruction) return;
+    setBusy(true);
+    setFollowupError("");
+    setFollowupStatus("");
+    try {
+      const r = await jewellerApi.followup(d!.quote_id, instruction);
+      setD(r);
+      setFollowupInstruction("");
+      setError("");
+      setFollowupStatus("Follow-up sent to the customer chat. Replies will appear here.");
+      toast("The agent sent a follow-up. Approval is paused until the customer replies.");
+    } catch (e) {
+      setFollowupError(e instanceof ApiError ? e.message : "The follow-up could not be sent.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   /** Switch the quote to one stock piece's exact price (or back to the custom estimate). Re-prices at once: a new version, which needs its own approval. */
@@ -164,10 +212,11 @@ export default function Approval() {
           </div>
         )}
         {!pending && (
-          <div className={`notice ${d.status === "rejected" ? "bad" : d.status === "superseded" ? "" : "ok"}`} role="status">
-            <Icon name={d.status === "rejected" ? "x" : "check"} />
+          <div className={`notice ${d.status === "rejected" || d.status === "customer_declined" ? "bad" : d.status === "superseded" ? "" : "ok"}`} role="status">
+            <Icon name={d.status === "rejected" || d.status === "customer_declined" ? "x" : "check"} />
             <div>{d.status === "sent" || d.status === "accepted" ? `Approved by ${d.approved_by}. Quote sent to the customer${d.job_ticket_id ? `; job ticket ${d.job_ticket_id} opened` : ""}.`
               : d.status === "rejected" ? `Rejected by ${d.approved_by}: ${d.rejected_reason || "no reason given"}.`
+              : d.status === "customer_declined" ? "The customer decided not to proceed after the follow-up."
               : d.status === "superseded" ? "Superseded by a newer version; open the latest version from the list below."
               : `Status: ${d.status}.`}</div>
           </div>
@@ -213,32 +262,51 @@ export default function Approval() {
 
         {hasPhoto && (
           <ApprovalSection id="photo" n={n("photo")} title="Reference image breakdown" hint="The customer's photo, with what the analysis found drawn on it"
-            badge={(d.photo?.annotations as Json[] | undefined)?.length ? <span className="badge">{(d.photo.annotations as Json[]).length} marks</span> : undefined}
+            badge={photoVerified && (d.photo?.annotations as Json[] | undefined)?.length
+              ? <span className="badge">{(d.photo.annotations as Json[]).length} marks</span> : undefined}
             open={open.photo} onToggle={() => toggle("photo")}>
-            <div className="photo-grid">
-              <div>
-                {photoUrl && ((d.photo?.annotations as Json[] | undefined)?.length
-                  ? <PhotoAnalysis url={photoUrl} annotations={d.photo.annotations as Json[]} />
-                  : <figure><img src={photoUrl} alt="Customer reference photo" className="preview-img" /><figcaption>Customer's reference photo (visible to you only).</figcaption></figure>)}
-                {photoNote && <p className="muted small">{photoNote}</p>}
-              </div>
-              <div className="stack">
-                {d.photo?.available && (
-                  <div className="notice" role="note">
-                    <Icon name="image" />
-                    <div>
-                      <strong>Read from the photo</strong>
-                      <ul className="read-list">{(d.photo.notes as string[]).map((nt) => <li key={nt}>{nt}</li>)}</ul>
-                      {d.photo.conflict && <p className="small" style={{ color: "var(--warn)", marginTop: 6 }}><strong>Photo and request differ:</strong> {d.photo.conflict}</p>}
-                      {(d.photo.warnings as string[]).map((w) => <p key={w} className="muted small">⚠ {w}</p>)}
-                      <p className="muted small">Colour and stone count come from image analysis only. Karat, weight, size and stone type cannot be read from a photo.</p>
+              <div className="photo-grid">
+                <div>
+                  {photoUrl && <PhotoAnalysis url={photoUrl} annotations={(d.photo?.annotations as Json[] | undefined) ?? []}
+                    verification={photoStatus ?? "unavailable"} />}
+                  {photoNote && <p className="muted small">{photoNote}</p>}
+                </div>
+                <div className="stack">
+                  {d.photo?.available && (
+                    <div className="notice" role="note">
+                      <Icon name="image" />
+                      <div>
+                        {photoVerified ? (
+                          <>
+                            <strong>{photoStatus === "confirmed" ? "Read from the photo" : "Confirmed photo findings"}</strong>
+                            {photoNotes.length > 0
+                              ? <ul className="read-list">{photoNotes.map((nt) => <li key={nt}>{nt}</li>)}</ul>
+                              : <p className="muted small">No photo findings passed the vision cross-check.</p>}
+                            {d.photo.conflict && photoStatus === "confirmed" && <p className="small" style={{ color: "var(--warn)", marginTop: 6 }}><strong>Photo and request differ:</strong> {d.photo.conflict}</p>}
+                            {photoWarnings.map((w) => <p key={w} className="muted small">⚠ {w}</p>)}
+                            <p className="muted small">Any colour or stone count shown comes from image analysis only. Karat, weight, size and stone type cannot be read from a photo.</p>
+                            {photoStatus === "review" && photoUrl && <button type="button" className="btn ghost sm" disabled={busy} onClick={checkPhotoAgain}>
+                              {busy ? "Checking photo…" : "Run vision check again"}
+                            </button>}
+                          </>
+                        ) : (
+                          <>
+                            <strong>Photo findings are not verified</strong>
+                            <p className="muted small">
+                              A vision-model check was unavailable, so these findings are hidden.
+                            </p>
+                            {photoUrl && <button type="button" className="btn ghost sm" disabled={busy} onClick={checkPhotoAgain}>
+                              {busy ? "Checking photo…" : "Run vision check"}
+                            </button>}
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
-                {d.photo && !d.photo.available && <p className="muted small">The photo could not be analysed: {(d.photo.warnings as string[]).join(" ")}</p>}
+                  )}
+                  {d.photo && !d.photo.available && <p className="muted small">The photo could not be analysed: {(d.photo.warnings as string[]).join(" ")}</p>}
+                </div>
               </div>
-            </div>
-          </ApprovalSection>
+            </ApprovalSection>
         )}
 
         <ApprovalSection id="quote" n={n("quote")} title="Quote and fit to the request" hint="The price, line by line, and whether it matches what the customer asked for"
@@ -280,7 +348,7 @@ export default function Approval() {
           badge={<span className="badge">{matches.length} pieces</span>} open={open.stock} onToggle={() => toggle("stock")}>
           <p className="muted small" style={{ margin: "0 0 10px" }}>
             "Use this piece" switches the quote to that stock item's exact price instead of the custom estimate. It creates a new version that needs your approval.
-            {pending && !d.bundle && d.chosen_sku ? <> <button type="button" className="btn ghost sm" disabled={busy} onClick={() => priceAs("__custom__", "Back to the custom estimate")}>Use the custom estimate instead</button></> : null}
+            {pending && !d.bundle && !awaitingCustomerFollowup && d.chosen_sku ? <> <button type="button" className="btn ghost sm" disabled={busy} onClick={() => priceAs("__custom__", "Back to the custom estimate")}>Use the custom estimate instead</button></> : null}
           </p>
           {matches.length === 0 && <p className="muted">No stock pieces.</p>}
           {compare && photoUrl && (
@@ -307,7 +375,7 @@ export default function Approval() {
                 <div className="muted small">match {Math.round(m.match_score * 100)}%{m.reliable ? "" : " (not an exact match)"}
                   {(m.reasons as string[] | undefined)?.length ? <div style={{ color: "var(--warn)" }}>Differs: {(m.reasons as string[]).join("; ")}</div> : null}
                 </div>
-                {pending && !d.bundle ? (
+                {pending && !d.bundle && !awaitingCustomerFollowup ? (
                   d.chosen_sku === m.sku
                     ? <span className="badge ok" style={{ justifySelf: "end" }}>In use</span>
                     : <button type="button" className="btn sm" style={{ justifySelf: "end" }} disabled={busy || !m.total}
@@ -319,7 +387,7 @@ export default function Approval() {
           </div>
         </ApprovalSection>
 
-        {pending && !d.bundle && (
+        {pending && !d.bundle && !awaitingCustomerFollowup && (
           <ApprovalSection id="edit" n={n("edit")} title="Edit and re-price" hint="Change the piece, weight, making charge, karat, colour or size; creates a new version"
             open={open.edit} onToggle={() => toggle("edit")}>
             <div style={{ display: "grid", gap: 14 }}>
@@ -363,6 +431,70 @@ export default function Approval() {
       </div>
 
       {pending && !d.bundle && (
+        <section className="card approval-followup-card" role="region" aria-label="Agent follow-up">
+          <header>
+            <div>
+              <h2>Continue with the chat agent</h2>
+              <p className="muted small">Give the agent an instruction to send a customer-ready follow-up. This does not send the quote.</p>
+            </div>
+          </header>
+          <div className="body">
+            {awaitingCustomerFollowup ? (
+              <div className="approval-followup pending" role="status">
+                <strong>Waiting for the customer's reply</strong>
+                <p className="small">Approval is paused. The agent will handle the customer's response before the quote can be approved.</p>
+                {d.followup_instruction && <p className="small"><strong>Agent instruction:</strong> {d.followup_instruction}</p>}
+              </div>
+            ) : (
+              <div className="approval-followup">
+                <label className="field" htmlFor="approval-followup-instruction">
+                  Instruction for the agent
+                  <textarea id="approval-followup-instruction" rows={3} maxLength={1200} value={followupInstruction}
+                    disabled={busy}
+                    onChange={(e) => { setFollowupInstruction(e.target.value); setFollowupError(""); setFollowupStatus(""); }}
+                    placeholder="Ask a question, clarify an option, or explain what the customer should consider." />
+                </label>
+                <button type="button" className="btn" disabled={busy || !followupInstruction.trim()} onClick={() => void sendFollowup()}>
+                  {busy ? "Sending…" : "Send follow-up"}
+                </button>
+              </div>
+            )}
+            {followupError && <p className="error" role="alert">{followupError}</p>}
+            {followupStatus && <p className="approval-followup-status" role="status">{followupStatus}</p>}
+            {followupThreads.length > 0 && (
+              <div className="approval-followup-history" aria-label="Follow-up conversation history">
+                <h3>Follow-up conversation</h3>
+                {followupThreads.map((thread, index) => {
+                  const outcome = thread.outcome as string | null;
+                  const status = outcome === "customer_confirmed" ? "Customer confirmed"
+                    : outcome === "customer_declined" ? "Customer declined"
+                      : outcome === "customer_requested_change" ? "Customer requested a change"
+                        : outcome === "jeweller_rejected" ? "Rejected by jeweller"
+                          : "Waiting for customer";
+                  return (
+                    <section className="approval-followup-entry" key={`${thread.started_at}-${index}`}>
+                      <div className="row between">
+                        <strong>Instruction: {thread.instruction as string}</strong>
+                        <span className="badge">{status}</span>
+                      </div>
+                      <div className="approval-followup-messages">
+                        {((thread.messages ?? []) as Json[]).map((message, messageIndex) => (
+                          <div className={`approval-followup-message ${message.direction === "in" ? "customer" : "agent"}`} key={`${message.ts}-${messageIndex}`}>
+                            <strong>{message.direction === "in" ? "Customer" : "Agent"}</strong>
+                            <p dir="auto">{(message.body as string) || (message.has_image ? "Photo attached" : "")}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {pending && !d.bundle && (
         <div className="decision-bar" role="region" aria-label="Decision">
           {ackRequired.length > 0 && (
             <fieldset className="ack" style={{ border: "none", padding: 0, margin: 0, flexBasis: "100%" }}>
@@ -378,10 +510,12 @@ export default function Approval() {
           {d.fit?.budget && d.fit.budget.status !== "within" && (
             <span className="fit-warn" role="alert"><Icon name="alert" /> {d.fit.budget.status === "over" ? "Over" : "May exceed"} the customer's AED {aed(d.fit.budget.budget)} budget by {d.fit.budget.status === "over" ? "" : "up to "}AED {aed(d.fit.budget.over_by)}</span>
           )}
-          <span className="muted small grow" style={{ minWidth: 200 }}>Nothing is sent to the customer until you approve.</span>
+          <span className="muted small grow" style={{ minWidth: 200 }}>
+            {awaitingCustomerFollowup ? "Approval is paused until the customer replies." : "Nothing is sent to the customer until you approve."}
+          </span>
           <input className="reason" aria-label="Reason for rejecting" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Reason for rejecting (optional)" style={{ maxWidth: 280 }} />
           <button type="button" className="btn danger" disabled={busy} onClick={() => act(() => jewellerApi.reject(d.quote_id, rejectReason), () => "Quote rejected")}><Icon name="x" /> Reject</button>
-          <button type="button" className="btn success" disabled={busy || !allAcked} onClick={() => act(() => jewellerApi.approve(d.quote_id, acked), () => "Approved: the quote was sent to the customer")}><Icon name="check" /> Approve and send</button>
+          {!awaitingCustomerFollowup && <button type="button" className="btn success" disabled={busy || !allAcked} onClick={() => act(() => jewellerApi.approve(d.quote_id, acked), () => "Approved: the quote was sent to the customer")}><Icon name="check" /> Approve and send</button>}
         </div>
       )}
     </div>

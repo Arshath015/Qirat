@@ -6,11 +6,14 @@ which refuses anything not approved).
 """
 from __future__ import annotations
 
-from pydantic import BaseModel
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
 
 from app.approval.bundle import create_bundle, quote_ids
 from app.approval.service import ApprovalError
 from app.db.models import Outbox, QuoteBundle, QuoteRow
+from app.spec import rules
 from app.spec.schema import Spec
 
 from .core import ToolContext, tool
@@ -22,6 +25,11 @@ class StockQuestionIn(BaseModel):
     case_id: str
     language: str = "en"
     customer_said: str | None = None
+    more_available: bool = False
+    browsing: bool = False
+    spec: Spec | None = None
+    stock_options: list[dict] = Field(default_factory=list)
+    target_weight_g: str | None = None
 
 
 class StockQuestionOut(BaseModel):
@@ -30,39 +38,67 @@ class StockQuestionOut(BaseModel):
     confidence: float | None = None
 
 
-def _say(ctx: ToolContext, inp: StockQuestionIn, template: str, kind: str, purpose: str) -> StockQuestionOut:
-    from app.messages.speak import speak
-    composed = speak(ctx, template, inp.language, purpose=purpose, customer_said=inp.customer_said)
-    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind=kind, language=inp.language, body=composed.text,
+def _say(ctx: ToolContext, inp: StockQuestionIn, template: str, kind: str, purpose: str,
+         *, acknowledgment: list[tuple[str, dict]] | None = None) -> StockQuestionOut:
+    from app.messages.speak import speak, speak_many
+    if acknowledgment:
+        composed = speak_many(
+            ctx, [*acknowledgment, (template, {})], inp.language, purpose=purpose,
+            customer_said=inp.customer_said,
+        )
+    else:
+        composed = speak(ctx, template, inp.language, purpose=purpose, customer_said=inp.customer_said)
+    body = composed.text
+    ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind=kind, language=inp.language, body=body,
                            sent_at=ctx.now()))
     ctx.session.flush()
-    return StockQuestionOut(message=composed.text, composed_by=composed.by)
+    return StockQuestionOut(message=body, composed_by=composed.by)
+
+
+def _latest_customer_shared_ring_size(inp: StockQuestionIn) -> bool:
+    if not inp.spec or not inp.spec.size.present or not inp.customer_said:
+        return False
+    piece_type = inp.spec.piece_type.value if inp.spec.piece_type.present else "ring"
+    said_size = rules.extract_size(rules.prepare(inp.customer_said), piece_type)
+    return bool(said_size and said_size.kind == inp.spec.size.value.kind
+                and said_size.number == inp.spec.size.value.number)
+
+
+def _latest_customer_shared_weight(inp: StockQuestionIn) -> bool:
+    if not inp.target_weight_g or not inp.customer_said:
+        return False
+    latest_weight = rules.extract_target_weight_g(inp.customer_said)
+    return latest_weight is not None and latest_weight == Decimal(inp.target_weight_g)
 
 
 @tool("offer_stock_choice", "Ask the customer: stock options, a custom quote, or both (a three-way choice).", StockQuestionIn)
 def offer_stock_choice(ctx: ToolContext, inp: StockQuestionIn) -> StockQuestionOut:
-    return _say(ctx, inp, "ask_stock_choice", "question", "ask whether they want stock options, a custom quote, or both")
+    acknowledgments: list[tuple[str, dict]] = []
+    if _latest_customer_shared_ring_size(inp):
+        acknowledgments.append(("stock_choice_size_noted", {}))
+    if _latest_customer_shared_weight(inp):
+        acknowledgments.append(("stock_choice_weight_noted", {"weight": Decimal(inp.target_weight_g)}))
+    return _say(
+        ctx, inp, "ask_stock_choice", "question",
+        "ask whether they want stock options, a custom quote, or both",
+        acknowledgment=acknowledgments or None,
+    )
 
 
 def _mismatch_note(ctx: ToolContext, inp: StockQuestionIn) -> None:
     """Before the pieces: say so when none of them is the karat or gold colour the customer asked for (the pieces are the closest
     in stock, not what was asked), and that a custom piece can be made exactly to their spec."""
-    from app.db.models import Case
     from app.messages import templates as T
-    from app.messages.speak import speak
     from app.pricing.repo import load_price_book
     from app.pricing.types import RowType
-    from app.spec.schema import Spec
-    case = ctx.session.get(Case, inp.case_id)
-    st = (case.state_json if case else None) or {}
-    if not st.get("spec") or not st.get("stock_options"):
+    if not inp.spec or not inp.stock_options:
         return
-    spec = Spec.model_validate(st["spec"])
+    spec = inp.spec
     wanted_karat = spec.karat.value if spec.karat.present else None
     wanted_colour = spec.colour.value if spec.colour.present else (spec.photo.metal_colour if spec.photo and spec.photo.available else None)
     if wanted_colour not in ("yellow", "white", "rose"):
         wanted_colour = None
-    skus = {o["sku"] for o in st["stock_options"]}
+    skus = {o["sku"] for o in inp.stock_options}
     pieces = [r for r in load_price_book(ctx.session) if r.row_type is RowType.STOCK_PIECE and r.sku in skus]
     if not pieces:
         return
@@ -111,7 +147,20 @@ def _mismatch_note(ctx: ToolContext, inp: StockQuestionIn) -> None:
 @tool("show_stock_options", "Show the customer the closest stock pieces (photo and exact price) and ask which one.", StockQuestionIn)
 def show_stock_options(ctx: ToolContext, inp: StockQuestionIn) -> StockQuestionOut:
     _mismatch_note(ctx, inp)
-    return _say(ctx, inp, "stock_options_intro", "stock_options", "present the closest stock pieces and ask which one they want")
+    if any(option.get("total") is None for option in inp.stock_options):
+        # fixed words: nothing may suggest there is a price where today's rate has not been entered
+        from app.messages import templates as T
+        lang = inp.language if inp.language in T.TEMPLATES else "en"
+        body = T.render("stock_browse_unpriced_intro", lang)
+        ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="stock_options", language=inp.language, body=body,
+                               sent_at=ctx.now()))
+        ctx.session.flush()
+        return StockQuestionOut(message=body, composed_by="template")
+    if inp.browsing:
+        template = "stock_browse_more_intro" if inp.more_available else "stock_browse_intro"
+    else:
+        template = "stock_options_more_intro" if inp.more_available else "stock_options_intro"
+    return _say(ctx, inp, template, "stock_options", "present the closest stock pieces and ask which one they want")
 
 
 # ---------------------------------------------------------------- pricing both
@@ -266,7 +315,10 @@ def confirm_details(ctx: ToolContext, inp: ConfirmIn) -> ConfirmOut:
     variant = ("", "_b", "_c")[sum(ord(c) for c in inp.case_id) % 3]
     summary = _summary(inp.spec, lang)
     if inp.spec.budget_aed.present:
-        body = T.render("readback_budget" + variant, lang, summary=summary, budget=Decimal(str(inp.spec.budget_aed.value)))
+        scope = " per piece" if inp.spec.budget_scope == "per_piece" and lang == "en" else (
+            " لكل قطعة" if inp.spec.budget_scope == "per_piece" else "")
+        body = T.render("readback_budget" + variant, lang, summary=summary,
+                        budget=Decimal(str(inp.spec.budget_aed.value)), budget_scope=scope)
     else:
         body = T.render("readback" + variant, lang, summary=summary)
     ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language, body=body, sent_at=ctx.now()))

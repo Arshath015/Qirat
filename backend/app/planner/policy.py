@@ -29,8 +29,8 @@ def asked_exclusions(state: CaseState) -> list[str]:
 
 
 def outstanding_questions(state: CaseState, ask_below: float) -> list[str]:
-    if state.spec is None or state.defer_to_stock:
-        return []  # they asked to see stock first (planner/stock_choice.py): the questions wait
+    if state.spec is None or state.defer_to_stock or state.stock_choice_first or state.chosen_sku:
+        return []  # defer build questions until the stock path or exact stock choice is settled
     excl = set(asked_exclusions(state))
     qs = [f for f in state.spec.needs_question(ask_below) if f not in excl]
     if not qs and budget_due(state) and not exhausted_required(state, ask_below):
@@ -69,7 +69,8 @@ def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool
     qs = outstanding_questions(state, ask_below)
     if qs:
         return ["ask_customer"]
-    if exhausted_required(state, ask_below) and not state.defer_to_stock:  # (while stock is shown first, the gaps can wait)
+    if exhausted_required(state, ask_below) and not (state.defer_to_stock or state.stock_choice_first or state.chosen_sku):
+        # (while stock is shown first, the gaps can wait)
         return [WAIT_JEWELLER]  # cannot proceed without a human: escalated by the loop
 
     if state.bundle_id:  # a custom + stock bundle is being decided: its own moves (planner/stock_choice.py)
@@ -93,6 +94,8 @@ def legal_actions(state: CaseState, ask_below: float, stock_choice_enabled: bool
                 legal.append("price_karats" if state.spec.karat_options else "price_quote")
         if state.price_failure:
             legal.append(WAIT_JEWELLER)
+            if state.defer_to_stock and not state.match_done:
+                return ["match_inventory"]  # the pieces can be shown (unpriced) while the rate is still missing
     elif status == "draft":
         if not state.preview_done:
             legal.append("render_preview")
@@ -134,6 +137,7 @@ def build_args(tool: str, state: CaseState) -> dict:
     if tool == "ask_customer":
         return {"spec": spec, "language": state.language, "case_id": state.case_id,
                 "already_asked": asked_exclusions(state), "customer_said": state.last_customer_text,
+                "recent_answered_topic": state.last_answered_topic,
                 "photo_colour": state.photo_note_colour, "budget_ok": budget_due(state)}
     if tool == "get_gold_rate":
         return {"karat": spec.karat.value if spec and spec.karat.present else None}

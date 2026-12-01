@@ -10,7 +10,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from app.db.models import QuoteBundle, QuoteRow
+from app.db.models import Case, QuoteBundle, QuoteRow
 
 
 class ApprovalError(Exception):
@@ -50,6 +50,10 @@ def approve(session: Session, quote_id: str, user: str, now: datetime, acknowled
     row = _get(session, quote_id)
     if row.status != "pending_approval":
         raise ApprovalError(f"Quote {quote_id} is {row.status}, not pending approval.")
+    case = session.get(Case, row.case_id)
+    state = (case.state_json if case else None) or {}
+    if state.get("approval_followup_pending") and state.get("approval_followup_quote_id") == quote_id:
+        raise ApprovalError("Approval is paused until the customer replies to the follow-up.")
     missing = [f for f in ack_required(row.flags_json) if f not in (acknowledged or [])]
     if missing:
         raise ApprovalError("Acknowledge these before approving: " + ", ".join(missing) + ". Each is a price-driving detail the "

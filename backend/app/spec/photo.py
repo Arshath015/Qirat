@@ -8,8 +8,9 @@ Colour depends on lighting and white balance, so it is reported at photo confide
 jeweller screen treats as settled, and it never overrides what the customer wrote (a disagreement is flagged instead).
 
 How the metal tone is read (tuned on real product photos, not only synthetic ones):
-  1. the piece is separated from the background (distance from the border colour), narrow gaps are closed so a white-gold
-     inset sitting between rose-gold bands stays inside the piece, and only the largest component is kept;
+  1. the piece is separated from the background (distance from the border colour); when that mask leaks to the image
+     edges, GrabCut refines it. Narrow gaps are closed so a white-gold inset sitting between rose-gold bands stays inside
+     the piece, and only the largest component is kept;
   2. detected stones (halo, pave, channel...) are masked out: diamonds are white but they are not white metal;
   3. each remaining pixel is classed warm-rose, warm-yellow or white-metal by hue and saturation (real rose gold sits at
      OpenCV hue ~5-17, yellow gold ~18-35; white metal is low saturation and bright), speckle is removed, and the shares
@@ -72,9 +73,15 @@ def _analyze(data: bytes, cv2, np) -> PhotoReading:
     if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < 40:
         warnings.append("The photo looks blurry.")
 
-    stones, stone_note, circles = _stones(img, gray, cv2, np, warnings)
+    piece = _piece_mask(img, cv2, np)
+    piece_share = float(piece.mean())
+    stone_region = piece if 0.015 <= piece_share <= 0.9 else None
+    stones, stone_note, circles = _stones(img, gray, cv2, np, warnings, stone_region)
     geo: dict = {}
-    tone, tones, shares, tone_note = _metal_tone(img, circles, cv2, np, warnings, geo)
+    tone_piece = _appearance_piece_mask(img, cv2, np)
+    if not 0.015 <= float(tone_piece.mean()) <= 0.9:
+        tone_piece = piece
+    tone, tones, shares, tone_note = _metal_tone(img, circles, cv2, np, warnings, geo, tone_piece, piece)
 
     notes = [n for n in (tone_note, stone_note) if n]
     return PhotoReading(
@@ -117,8 +124,54 @@ def _annotations(w: int, h: int, geo: dict, circles, tones: list[str]) -> list[d
     return out
 
 
+def verification_preview(image_bytes: bytes, annotations: list[dict]) -> bytes | None:
+    """Encode the photo with category-coloured detections for independent visual review."""
+    import cv2
+    import numpy as np
+
+    img = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        return None
+    h, w = img.shape[:2]
+    scale = min(1.0, 960 / max(h, w))
+    if scale < 1:
+        img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+        h, w = img.shape[:2]
+
+    colours = {
+        "piece": (80, 210, 160),
+        "metal": (40, 190, 255),
+        "centre_stone": (90, 90, 255),
+        "stone": (255, 180, 60),
+        "stone_cluster": (220, 100, 220),
+    }
+    for annotation in annotations:
+        x0 = max(0, min(w - 1, round(float(annotation["x"]) * w)))
+        y0 = max(0, min(h - 1, round(float(annotation["y"]) * h)))
+        x1 = max(x0 + 1, min(w - 1, round((float(annotation["x"]) + float(annotation["w"])) * w)))
+        y1 = max(y0 + 1, min(h - 1, round((float(annotation["y"]) + float(annotation["h"])) * h)))
+        colour = colours.get(annotation["kind"], (255, 255, 255))
+        if annotation["kind"] in ("stone", "centre_stone"):
+            cv2.ellipse(img, ((x0 + x1) // 2, (y0 + y1) // 2), (max(2, (x1 - x0) // 2), max(2, (y1 - y0) // 2)),
+                        0, 0, 360, colour, 2)
+        else:
+            cv2.rectangle(img, (x0, y0), (x1, y1), colour, 2)
+
+    ok, encoded = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    return encoded.tobytes() if ok else None
+
+
 def _piece_mask(img, cv2, np):
     """The piece: not the background, narrow gaps closed, largest connected component only."""
+    chromatic = _chromatic_piece_mask(img, cv2, np)
+    if chromatic is not None:
+        return chromatic
+
+    return _appearance_piece_mask(img, cv2, np)
+
+
+def _appearance_piece_mask(img, cv2, np):
+    """Include low-saturation white-metal details when reading the piece's colour."""
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
     h, w = lab.shape[:2]
     b = max(2, int(min(h, w) * 0.05))
@@ -128,11 +181,72 @@ def _piece_mask(img, cv2, np):
     fg = (np.linalg.norm(lab - bg, axis=2) > 22).astype(np.uint8)
     # a white-gold inset between rose-gold bands is almost the colour of a white background: close the thin gaps around it
     closed = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21)))
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(closed, 8)
+    piece = _largest_component(closed, cv2)
+    extent = _extent(piece, np)
+    share = float(piece.mean())
+    leaks_across_frame = bool(extent and (
+        (extent[0] <= w * 0.01 and extent[2] >= w * 0.99)
+        or (extent[1] <= h * 0.01 and extent[3] >= h * 0.99)))
+    if share < 0.015 or share > 0.9 or leaks_across_frame:
+        refined = _grabcut_piece_mask(img, cv2, np)
+        refined_share = float(refined.mean())
+        if 0.015 <= refined_share <= 0.9:
+            return refined
+    return piece
+
+
+def _chromatic_piece_mask(img, cv2, np):
+    """Use a connected warm-metal region when its colour separates jewellery from the background."""
+    h, w = img.shape[:2]
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hue, sat, val = (hsv[..., i] for i in range(3))
+    kernel_size = max(3, int(min(h, w) * 0.015) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
+
+    for min_sat in (60, 80):
+        warm = (((hue <= 40) | (hue >= 165)) & (sat >= min_sat) & (val >= 45)).astype(np.uint8)
+        warm = cv2.morphologyEx(warm, cv2.MORPH_CLOSE, kernel)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(warm, 8)
+        if n <= 1:
+            continue
+        index = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
+        piece = labels == index
+        extent = _extent(piece, np)
+        share = float(piece.mean())
+        if extent is None or share < 0.01 or share > 0.55:
+            continue
+        x0, y0, x1, y1 = extent
+        if x1 - x0 < min(h, w) * 0.2 or y1 - y0 < min(h, w) * 0.12:
+            continue
+        touches_edge = x0 <= 1 or y0 <= 1 or x1 >= w - 1 or y1 >= h - 1
+        if touches_edge and min_sat == 60:
+            continue
+        margin = max(1, int(min(h, w) * 0.015))
+        grow = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (margin * 2 + 1, margin * 2 + 1))
+        return cv2.dilate(piece.astype(np.uint8), grow).astype(bool)
+    return None
+
+
+def _largest_component(mask, cv2):
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
     if n <= 1:
-        return closed.astype(bool)
-    biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        return mask.astype(bool)
+    biggest = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
     return labels == biggest
+
+
+def _grabcut_piece_mask(img, cv2, np):
+    h, w = img.shape[:2]
+    margin = max(2, int(min(h, w) * 0.07))
+    mask = np.zeros((h, w), dtype=np.uint8)
+    background, foreground = np.zeros((1, 65), dtype=np.float64), np.zeros((1, 65), dtype=np.float64)
+    rect = (margin, margin, w - 2 * margin, h - 2 * margin)
+    cv2.setRNGSeed(42)
+    cv2.grabCut(img, mask, rect, background, foreground, 3, cv2.GC_INIT_WITH_RECT)
+    mask = np.isin(mask, (cv2.GC_FGD, cv2.GC_PR_FGD)).astype(np.uint8)
+    size = max(3, int(min(h, w) * 0.025) | 1)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size)))
+    return _largest_component(mask, cv2)
 
 
 def _extent(mask, np):
@@ -140,11 +254,16 @@ def _extent(mask, np):
     return (float(xs.min()), float(ys.min()), float(xs.max()) + 1, float(ys.max()) + 1) if len(xs) else None
 
 
-def _metal_tone(img, circles, cv2, np, warnings: list[str], geo: dict | None = None):
-    piece = _piece_mask(img, cv2, np)
+def _metal_tone(img, circles, cv2, np, warnings: list[str], geo: dict | None = None, piece=None,
+                bounds_piece=None):
+    if piece is None:
+        piece = _piece_mask(img, cv2, np)
     share = float(piece.mean())
-    if geo is not None and 0.015 <= share <= 0.9 and _extent(piece, np):
-        geo["piece"] = _extent(piece, np)
+    if geo is not None:
+        bounds = bounds_piece if bounds_piece is not None else piece
+        bounds_share = float(bounds.mean())
+        if 0.015 <= bounds_share <= 0.9 and _extent(bounds, np):
+            geo["piece"] = _extent(bounds, np)
     if share < 0.015 or share > 0.9:
         warnings.append("Could not separate the piece from the background to read its colour.")
         return None, [], {}, None
@@ -187,7 +306,7 @@ def _metal_tone(img, circles, cv2, np, warnings: list[str], geo: dict | None = N
     return None, [], shares, None
 
 
-def _stones(img, gray, cv2, np, warnings: list[str]):
+def _stones(img, gray, cv2, np, warnings: list[str], piece_mask=None):
     """Count small round or near-round stones: Hough circles plus contours, duplicates suppressed."""
     short = min(gray.shape[:2])
     min_r, max_r = max(3, int(short * MIN_RADIUS_RATIO)), max(5, int(short * MAX_RADIUS_RATIO))
@@ -213,6 +332,13 @@ def _stones(img, gray, cv2, np, warnings: list[str]):
     for x, y, r in found:
         if not any(((x - kx) ** 2 + (y - ky) ** 2) ** 0.5 <= (r + kr) / 2 * (1 + DUPLICATE_RATIO) for kx, ky, kr in kept):
             kept.append((x, y, r))
+    if piece_mask is not None and kept:
+        outside = np.where(piece_mask, 0, 1).astype(np.uint8)
+        distance = cv2.distanceTransform(outside, cv2.DIST_L2, 3)
+        short = min(gray.shape[:2])
+        kept = [(x, y, r) for x, y, r in kept
+                if 0 <= int(y) < distance.shape[0] and 0 <= int(x) < distance.shape[1]
+                and distance[int(y), int(x)] <= max(r * 2, short * 0.035)]
     n = len(kept)
     if n == 0:
         return 0, "No small stones were detected in the photo.", kept

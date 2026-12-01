@@ -1,13 +1,16 @@
 """Photo reading with real (synthetic) images: no mocks of OpenCV."""
+import json
+
 import cv2
 import numpy as np
 import pytest
 
 from app.approval.service import approve
 from app.config import Settings
+from app.llm.fake import FakeLLM
 from app.planner.loop import customer_reply, resume, start_case
 from app.spec.extract import extract
-from app.spec.photo import analyze_photo
+from app.spec.photo import _grabcut_piece_mask, analyze_photo
 from app.tools import call_tool
 
 S = Settings()
@@ -21,6 +24,39 @@ def ring_image(colour_bgr, stones=0, size=420, bg=255):
         x = int(size * (0.28 + 0.44 * i / max(stones - 1, 1))) if stones > 1 else size // 2
         cv2.circle(img, (x, int(size * 0.28)), 13, (235, 225, 220), -1)
         cv2.circle(img, (x, int(size * 0.28)), 13, (150, 140, 130), 2)
+    return img
+
+
+def ring_image_with_textured_background():
+    size = 420
+    rng = np.random.default_rng(11)
+    y, x = np.mgrid[:size, :size]
+    texture = (14 * np.sin(y / 13) + 10 * np.sin((x + y) / 29) + rng.normal(0, 7, (size, size))).astype(np.int16)
+    img = np.empty((size, size, 3), np.uint8)
+    for channel, base in enumerate((185, 205, 225)):
+        img[:, :, channel] = np.clip(base + texture, 0, 255)
+    cv2.ellipse(img, (210, 245), (105, 80), 0, 0, 360, (45, 155, 205), 16)
+    cv2.circle(img, (210, 165), 25, (150, 25, 30), -1)
+    cv2.circle(img, (210, 165), 9, (235, 235, 240), -1)
+    cv2.circle(img, (32, 32), 14, (130, 145, 165), 2)
+    cv2.circle(img, (388, 388), 14, (130, 145, 165), 2)
+    return img
+
+
+def ring_image_on_folded_fabric():
+    size = 393
+    y, x = np.mgrid[:size, :size]
+    rng = np.random.default_rng(1)
+    texture = (20 * np.sin(y / 17) + 13 * np.sin((x + y) / 37) + rng.normal(0, 7, (size, size))).astype(np.int16)
+    img = np.empty((size, size, 3), np.uint8)
+    for channel, base in enumerate((160, 180, 200)):
+        img[:, :, channel] = np.clip(base + texture, 0, 255)
+    for fold in (65, 285):
+        shadow = np.exp(-((y - fold) / 4) ** 2)[:, :, None] * 30
+        img = np.clip(img.astype(np.int16) - shadow, 0, 255).astype(np.uint8)
+    cv2.ellipse(img, (200, 210), (75, 50), 0, 0, 360, (185, 180, 185), 12)
+    cv2.circle(img, (200, 160), 21, (120, 20, 20), -1)
+    cv2.circle(img, (200, 160), 7, (230, 230, 235), -1)
     return img
 
 
@@ -128,6 +164,101 @@ def test_the_analysis_returns_boxes_for_the_piece_the_metal_and_each_stone():
         assert a["field"] and a["label"]
     metal = next(a for a in r.annotations if a["kind"] == "metal")
     assert metal["tone"] == "rose"
+
+
+def test_reference_image_boxes_ignore_textured_background_and_keep_stones_near_the_piece():
+    r = analyze_photo(png(ring_image_with_textured_background()))
+    piece = next(a for a in r.annotations if a["kind"] == "piece")
+    assert 0.1 < piece["x"] < 0.4 and 0.6 < piece["x"] + piece["w"] < 0.9
+    assert 0.2 < piece["y"] < 0.5 and 0.6 < piece["y"] + piece["h"] < 0.9
+    stone_annotations = [a for a in r.annotations if a["kind"] in ("stone", "centre_stone")]
+    assert len(stone_annotations) == 1
+    for a in stone_annotations:
+        cx, cy = a["x"] + a["w"] / 2, a["y"] + a["h"] / 2
+        assert piece["x"] <= cx <= piece["x"] + piece["w"]
+        assert piece["y"] <= cy <= piece["y"] + piece["h"]
+
+
+def test_vision_model_must_confirm_photo_findings_before_annotations_are_returned():
+    llm = FakeLLM([
+        json.dumps({"piece_type": "ring"}),
+        json.dumps({"piece_box_ok": True, "metal_boxes_ok": True, "metal_colour_ok": True}),
+        json.dumps({"stone_marks_ok": True, "stone_count_ok": True}),
+    ])
+    result = extract("ring 18K yellow gold", llm=llm, settings=S, image=png(ring_image(YELLOW, stones=5)))
+
+    assert result.spec.photo.vision_check == "confirmed"
+    assert result.spec.photo.annotations
+    assert llm.calls[1]["image"]
+    assert llm.calls[2]["image"]
+    assert '"annotations"' in llm.calls[1]["user"]
+
+
+def test_vision_model_disagreement_hides_unconfirmed_photo_annotations():
+    llm = FakeLLM([
+        json.dumps({"piece_type": "ring"}),
+        json.dumps({"piece_box_ok": False, "metal_boxes_ok": True, "metal_colour_ok": True}),
+        json.dumps({"stone_marks_ok": True, "stone_count_ok": True}),
+    ])
+    result = extract("ring", llm=llm, settings=S, image=png(ring_image(YELLOW)))
+
+    assert result.spec.photo.vision_check == "review"
+    assert all(a["kind"] != "piece" for a in result.spec.photo.annotations)
+    assert any(a["kind"] == "metal" for a in result.spec.photo.annotations)
+    assert any("not confirmed" in warning for warning in result.spec.photo.warnings)
+
+
+def test_unconfirmed_stones_are_hidden_without_hiding_confirmed_piece_and_metal():
+    llm = FakeLLM([
+        json.dumps({"piece_type": "ring"}),
+        json.dumps({"piece_box_ok": True, "metal_boxes_ok": True, "metal_colour_ok": True}),
+        json.dumps({"stone_marks_ok": False, "stone_count_ok": False}),
+    ])
+    result = extract("ring", llm=llm, settings=S, image=png(ring_image(YELLOW, stones=5)))
+
+    kinds = {a["kind"] for a in result.spec.photo.annotations}
+    assert result.spec.photo.vision_check == "review"
+    assert kinds == {"piece", "metal"}
+    assert result.spec.photo.visible_stones is None
+    assert all(a["kind"] not in ("stone", "centre_stone", "stone_cluster") for a in result.spec.photo.annotations)
+
+
+def test_invalid_vision_model_reply_fails_closed():
+    llm = FakeLLM([json.dumps({"piece_type": "ring"}), "not json"])
+    result = extract("ring", llm=llm, settings=S, image=png(ring_image(YELLOW)))
+
+    assert result.spec.photo.vision_check == "unavailable"
+    assert result.spec.photo.annotations == []
+
+
+def test_saved_quote_photo_can_be_checked_again_without_reuploading(ctx, tmp_path):
+    from app.api.deps import Jeweller
+    from app.api.jeweller import check_quote_photo
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    photo_path = upload_dir / "reference.png"
+    photo_path.write_bytes(png(ring_image(YELLOW, stones=5)))
+    state = start_case(ctx, "18K yellow gold ring size 12", image_path=str(photo_path))
+    assert state.quote_id
+
+    ctx.llm = FakeLLM([
+        json.dumps({"piece_box_ok": True, "metal_boxes_ok": True, "metal_colour_ok": True}),
+        json.dumps({"stone_marks_ok": True, "stone_count_ok": True}),
+    ])
+    result = check_quote_photo(state.quote_id, ctx, Jeweller("reviewer"))
+
+    assert result["photo"]["vision_check"] == "confirmed"
+    assert result["photo"]["annotations"]
+
+
+def test_grabcut_piece_mask_is_stable_across_opencv_rng_states():
+    img = ring_image_on_folded_fabric()
+    cv2.setRNGSeed(0)
+    first = _grabcut_piece_mask(img, cv2, np)
+    cv2.setRNGSeed(7)
+    second = _grabcut_piece_mask(img, cv2, np)
+    assert np.array_equal(first, second)
 
 
 def test_many_small_stones_also_get_one_box_around_the_group_and_a_photo_without_stones_has_none():

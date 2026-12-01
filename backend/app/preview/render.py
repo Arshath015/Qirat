@@ -10,20 +10,26 @@ from __future__ import annotations
 import time
 import uuid
 from abc import ABC, abstractmethod
+from io import BytesIO
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from pathlib import Path
 
 import httpx
+from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
 
 from app.config import Settings
 from app.spec.schema import Spec
 
-LABEL_EN = "Illustration only: not the final piece"
-LABEL_AR = "رسم توضيحي فقط، وليس القطعة النهائية"
+LABEL_EN = "Illustration only: front, side and top views; not the final piece"
+LABEL_AR = "رسم توضيحي من الأمام والجانب والأعلى فقط، وليس القطعة النهائية"
 FIXTURE_GLB = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "offline_demo_ring.glb"
 NEGATIVE_PROMPT = "blurry, deformed, extra fingers, text, watermark, low quality, cartoon, distorted metal"
 _COLOURS = {"yellow": "#D4AF37", "white": "#E5E4E2", "rose": "#B76E79"}
+_STONE_COLOURS = {
+    "diamond": "#C8E6F3", "ruby": "#A9162B", "sapphire": "#174A8B",
+    "emerald": "#16805A", "amethyst": "#70459A", "pearl": "#F7F1DE",
+}
 
 
 class PreviewProviderError(Exception):
@@ -39,32 +45,97 @@ class PreviewProvider(ABC):
 
 
 def build_prompt(spec: Spec) -> str:
-    bits = [spec.colour.value, f"{spec.karat.value}K" if spec.karat.present else None, spec.metal.value or "gold",
-            spec.piece_type.value or "jewellery piece"]
-    stones = [f"{s.carat_each or ''} {s.type}".strip() for s in (spec.stones.value or []) if s.role == "center"]
-    text = " ".join(str(b) for b in bits if b)
-    if stones:
-        text += f" set with {', '.join(stones)}"
-    return f"studio product photo of a {text}, soft light, white background, high detail"
+    bits = [spec.colour.value, f"{spec.karat.value}K" if spec.karat.present else None,
+            spec.metal.value or "gold", spec.piece_type.value or "jewellery piece"]
+    details = []
+    for stone in spec.stones.value or []:
+        detail = f"{stone.count} {stone.type}"
+        if stone.role == "center":
+            detail = f"center stone: {detail}"
+        else:
+            detail = f"side stones: {detail}"
+        if stone.carat_each is not None:
+            detail += f", {stone.carat_each} carat each"
+        details.append(detail)
+    if spec.style_notes.present and spec.style_notes.value:
+        details.append(f"customer's requested design detail: {str(spec.style_notes.value)[:180]}")
+    design = " ".join(str(bit) for bit in bits if bit)
+    if details:
+        design += "; " + "; ".join(details)
+    return (
+        f"luxury jewellery concept of {design}; one coherent design shown in a clean three-panel triptych: "
+        "front view, side view, and top view; preserve the specified metal, stone types, and stone counts; "
+        "soft studio light, neutral background, no text, no watermark"
+    )
 
 
 class OfflineDemoProvider(PreviewProvider):
-    """No dependencies, no GPU: a simple SVG ring/piece illustration in the requested metal colour."""
+    """Render a deterministic three-view concept sheet when no image model is configured."""
 
     name = "offline_demo"
 
     def generate(self, prompt, reference, spec):
-        fill = _COLOURS.get(spec.colour.value or "yellow", _COLOURS["yellow"])
-        stone = "#9AD0F5" if spec.stones.present else "none"
-        piece = spec.piece_type.value or "piece"
-        svg = (
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">'
-            '<rect width="400" height="400" fill="#f6f3ee"/>'
-            f'<ellipse cx="200" cy="230" rx="95" ry="95" fill="none" stroke="{fill}" stroke-width="26"/>'
-            f'<circle cx="200" cy="128" r="26" fill="{stone}" stroke="{fill}" stroke-width="6"/>'
-            f'<text x="200" y="360" font-family="sans-serif" font-size="15" text-anchor="middle" fill="#555">'
-            f'{LABEL_EN} ({piece})</text></svg>')
-        return svg.encode("utf-8"), "image/svg+xml"
+        image = Image.new("RGB", (1200, 480), "#f6f3ee")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default()
+        metal = _COLOURS.get(spec.colour.value or "yellow", _COLOURS["yellow"])
+        stones = spec.stones.value or []
+        centre = next((stone for stone in stones if stone.role == "center"), None)
+        side_count = sum(stone.count for stone in stones if stone.role == "side")
+        side = next((stone for stone in stones if stone.role == "side"), None)
+        centre_fill = _STONE_COLOURS.get(centre.type if centre else "", "#C8E6F3")
+        side_fill = _STONE_COLOURS.get(side.type if side else "", "#C8E6F3")
+        is_bangle = spec.piece_type.value == "bangle"
+
+        def band(box, width):
+            draw.ellipse(box, outline=metal, width=width)
+
+        def gem(x, y, radius, fill):
+            draw.polygon(
+                [(x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)],
+                fill=fill, outline=metal,
+            )
+
+        def side_gems(center_x, y, radius):
+            left_count = (side_count + 1) // 2
+            right_count = side_count // 2
+            for index in range(min(left_count, 6)):
+                x = center_x - 42 - index * 22
+                gem(x, y + abs(index - 1) * 4, radius, side_fill)
+            for index in range(min(right_count, 6)):
+                x = center_x + 42 + index * 22
+                gem(x, y + abs(index - 1) * 4, radius, side_fill)
+
+        for index, label in enumerate(("FRONT VIEW", "SIDE VIEW", "TOP VIEW")):
+            left = index * 400
+            draw.rounded_rectangle((left + 14, 14, left + 386, 466), radius=18, fill="#fffdf9", outline="#e3ddd1", width=2)
+            draw.text((left + 28, 30), label, fill="#63564b", font=font)
+            centre_x = left + 200
+            if is_bangle:
+                band((centre_x - 105, 150, centre_x + 105, 360), 24 if index != 1 else 20)
+                if index == 1:
+                    draw.line((centre_x - 110, 255, centre_x + 110, 255), fill=metal, width=18)
+            elif index == 0:
+                band((centre_x - 105, 200, centre_x + 105, 405), 24)
+                side_gems(centre_x, 190, 9)
+                if centre:
+                    gem(centre_x, 155, 30, centre_fill)
+            elif index == 1:
+                draw.arc((centre_x - 110, 225, centre_x + 110, 430), 180, 360, fill=metal, width=24)
+                draw.line((centre_x, 242, centre_x, 190), fill=metal, width=11)
+                side_gems(centre_x, 215, 8)
+                if centre:
+                    gem(centre_x, 174, 27, centre_fill)
+            else:
+                band((centre_x - 125, 185, centre_x + 125, 365), 22)
+                side_gems(centre_x, 274, 8)
+                if centre:
+                    gem(centre_x, 274, 27, centre_fill)
+            draw.text((left + 28, 438), LABEL_EN, fill="#63564b", font=font)
+
+        buffer = BytesIO()
+        image.save(buffer, format="PNG", optimize=True)
+        return buffer.getvalue(), "image/png"
 
 
 class ComfyUIProvider(PreviewProvider):
@@ -75,39 +146,51 @@ class ComfyUIProvider(PreviewProvider):
     def __init__(self, settings: Settings):
         self.s = settings
 
-    def _workflow(self, uploaded: str, prompt: str) -> dict:
+    def _workflow(self, uploaded: str | None, prompt: str) -> dict:
         s = self.s
-        return {
+        workflow = {
             "checkpoint": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": s.comfyui_checkpoint}},
-            "reference_image": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
-            "upscaled_image": {"class_type": "ImageScale", "inputs": {
-                "image": ["reference_image", 0], "upscale_method": "lanczos", "width": 1024, "height": 1024,
-                "crop": "disabled"}},
             "positive_prompt": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["checkpoint", 1]}},
             "negative_prompt": {"class_type": "CLIPTextEncode",
                                 "inputs": {"text": NEGATIVE_PROMPT, "clip": ["checkpoint", 1]}},
-            "encoded_latent": {"class_type": "VAEEncode", "inputs": {"pixels": ["upscaled_image", 0],
-                                                                      "vae": ["checkpoint", 2]}},
+        }
+        if uploaded:
+            workflow.update({
+                "reference_image": {"class_type": "LoadImage", "inputs": {"image": uploaded}},
+                "upscaled_image": {"class_type": "ImageScale", "inputs": {
+                    "image": ["reference_image", 0], "upscale_method": "lanczos", "width": 1024, "height": 1024,
+                    "crop": "disabled"}},
+                "encoded_latent": {"class_type": "VAEEncode", "inputs": {"pixels": ["upscaled_image", 0],
+                                                                          "vae": ["checkpoint", 2]}},
+            })
+            latent = ["encoded_latent", 0]
+        else:
+            workflow["empty_latent"] = {"class_type": "EmptyLatentImage",
+                                        "inputs": {"width": 1024, "height": 1024, "batch_size": 1}}
+            latent = ["empty_latent", 0]
+        workflow.update({
             "sampler": {"class_type": "KSampler", "inputs": {
                 "model": ["checkpoint", 0], "positive": ["positive_prompt", 0], "negative": ["negative_prompt", 0],
-                "latent_image": ["encoded_latent", 0], "seed": int(uuid.uuid4().int % (2**31)),
+                "latent_image": latent, "seed": int(uuid.uuid4().int % (2**31)),
                 "steps": s.comfyui_steps, "cfg": s.comfyui_cfg_scale, "sampler_name": "dpmpp_2m",
                 "scheduler": "karras", "denoise": s.comfyui_denoise_strength}},
             "decoded_image": {"class_type": "VAEDecode", "inputs": {"samples": ["sampler", 0],
                                                                      "vae": ["checkpoint", 2]}},
             "output": {"class_type": "SaveImage", "inputs": {"images": ["decoded_image", 0],
                                                              "filename_prefix": "qirat_preview"}},
-        }
+        })
+        return workflow
 
     def generate(self, prompt, reference, spec):
-        if reference is None:
-            raise PreviewProviderError("ComfyUI img2img needs a reference image.")
         base, timeout = self.s.comfyui_base_url.rstrip("/"), self.s.preview_timeout_seconds
         try:
             with httpx.Client(timeout=timeout) as c:
-                up = c.post(f"{base}/upload/image", files={"image": ("reference.jpg", reference, "image/jpeg")})
-                up.raise_for_status()
-                q = c.post(f"{base}/prompt", json={"prompt": self._workflow(up.json()["name"], prompt),
+                uploaded = None
+                if reference is not None:
+                    up = c.post(f"{base}/upload/image", files={"image": ("reference.jpg", reference, "image/jpeg")})
+                    up.raise_for_status()
+                    uploaded = up.json()["name"]
+                q = c.post(f"{base}/prompt", json={"prompt": self._workflow(uploaded, prompt),
                                                    "client_id": str(uuid.uuid4())})
                 q.raise_for_status()
                 pid = q.json()["prompt_id"]

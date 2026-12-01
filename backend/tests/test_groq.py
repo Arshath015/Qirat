@@ -42,7 +42,7 @@ def test_rate_limited_key_is_parked_and_the_next_key_serves():
         clock=lambda: now[0])
     assert p.generate_json("s", "u") == '{"ok": true}'
     assert [k for k, _ in calls] == [1, 2]
-    assert pool.slots[0].until == pytest.approx(151.5)  # Groq's own hint, not a guess
+    assert list(pool.slots[0].model_until.values()) == [pytest.approx(151.5)]  # Groq's own hint, not a guess
     calls.clear()
     p.generate_json("s", "u")
     assert [k for k, _ in calls] == [2]  # key 1 is skipped with NO request while it is known to be exhausted
@@ -133,3 +133,16 @@ def test_keys_load_from_numbered_env_names_in_order(tmp_path, monkeypatch):
     assert load_groq_keys(f) == ["aaa", "bbb", "ccc"]
     monkeypatch.setenv("GROQ_API_KEY_2", "override")
     assert load_groq_keys(f) == ["aaa", "override", "ccc"]
+
+
+def test_one_models_daily_limit_does_not_block_the_fallback_model():
+    def handler(i, request):
+        if b'"model":"big"' in request.content.replace(b" ", b""):
+            return httpx.Response(429, text="tokens per day. Please try again in 30m0.0s.")
+        return ok()
+    p, calls, _ = provider(handler)
+    with pytest.raises(LLMProviderError):
+        p.generate_json("s", "u", model="big")
+    calls.clear()
+    assert p.generate_json("s", "u", model="small") == '{"ok": true}'  # the same keys still serve the other model
+    assert [k for k, _ in calls] == [1]

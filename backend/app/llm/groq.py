@@ -1,5 +1,6 @@
 """Groq (OpenAI-compatible chat completions) adapter with a failover key pool.
 
+A rate limit belongs to one key AND one model (Groq counts each model's quota apart), so it parks only that pair.
 Keys come from GROQ_API_KEY_1, _2, ... (the same naming as the Catalog Agent) and are tried in FIXED priority order, not
 round-robin. Each key remembers its own state: a 429 puts that key on cooldown for the time Groq says ("try again in
 26m50s"), so a known-exhausted key is skipped with no network call (a rejected request still counts against quota);
@@ -14,7 +15,7 @@ from __future__ import annotations
 import base64
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import httpx
@@ -33,7 +34,8 @@ COOLDOWN_AUTH = 3600.0
 class KeySlot:
     index: int  # 1-based, for logs and errors only
     key: str
-    until: float = 0.0  # monotonic time before which this key is skipped
+    until: float = 0.0  # monotonic time before which this key is skipped (rejected, or the network failed)
+    model_until: dict = field(default_factory=dict)  # model -> time before which this key is rate limited for it
 
 
 def parse_retry_after(text: str) -> float | None:
@@ -49,12 +51,15 @@ class KeyPool:
         self.slots = [KeySlot(i, k) for i, k in enumerate(keys, 1)]
         self.clock = clock
 
-    def available(self) -> list[KeySlot]:
+    def available(self, model: str | None = None) -> list[KeySlot]:
         now = self.clock()
-        return [s for s in self.slots if s.until <= now]
+        return [s for s in self.slots if s.until <= now and s.model_until.get(model, 0.0) <= now]
 
-    def park(self, slot: KeySlot, seconds: float) -> None:
-        slot.until = self.clock() + seconds
+    def park(self, slot: KeySlot, seconds: float, model: str | None = None) -> None:
+        if model is None:
+            slot.until = self.clock() + seconds
+        else:
+            slot.model_until[model] = self.clock() + seconds
 
     def status(self) -> list[dict]:
         now = self.clock()
@@ -77,7 +82,7 @@ class GroqProvider(LLMProvider):
         tried = 0
         transient = 0
         last = ""
-        for slot in self.pool.available():
+        for slot in self.pool.available(payload.get("model")):
             tried += 1
             try:
                 if self._client is not None:
@@ -96,7 +101,7 @@ class GroqProvider(LLMProvider):
                 continue
             if resp.status_code == 429:
                 wait = parse_retry_after(resp.text) or COOLDOWN_RATE_LIMIT_UNKNOWN
-                self.pool.park(slot, wait + 1)
+                self.pool.park(slot, wait + 1, payload.get("model"))
                 last = f"key {slot.index}: rate limited"
                 continue
             if resp.status_code in (401, 403):

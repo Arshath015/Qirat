@@ -24,6 +24,7 @@ _FLEX = re.compile(r"flexible|flex\b|some room|a bit of room|room to|negotiable|
 _FIXED = re.compile(r"\bfixed\b|\bfirm\b|\bstrict\b|not more than|no more than|can'?t go|cannot go|\bmaximum\b|\bmax\b|\bfinal\b|ثابتة|لا تزيد|حد أقصى")
 _CHANGE = re.compile(r"\bchange\b|\bwrong\b|\bincorrect\b|not (?:quite |really )?(?:right|correct)|\bno\b|\bnope\b|تغيير|أغير|خطأ|غير صحيح|^لا\b")
 _CHANGE_ONLY = re.compile(r"^(?:i (?:want|would like|need) to |let me |can i |i'd like to )?change (?:something|anything|some things|a (?:thing|detail)|it)\b|^أريد تغيير شيء|^تغيير شيء")
+_IMPLICIT_YES = re.compile(r"\b(?:let'?s do that|do that|that works for me|always been my favorite)\b")
 
 
 _NO_BUDGET = re.compile(r"\bno (?:fixed |set |specific |particular )?budget\b|\b(?:don'?t|do not) (?:have|need) a (?:fixed |set |specific )?budget\b|\bwithout a budget\b|"
@@ -40,6 +41,8 @@ def read_reply(text: str) -> str | None:
         return "flexible"
     if _FIXED.search(t) and not _FLEX.search(t):
         return "fixed"
+    if _IMPLICIT_YES.search(t):
+        return "yes"
     if rules.is_affirmative(text):
         return "yes"
     if _CHANGE_ONLY.search(t) or (_CHANGE.search(t) and len(t.split()) <= 4):

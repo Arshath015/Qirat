@@ -30,6 +30,8 @@ MEANINGS = {
     "piece": "the kind of piece (a word)",
     "budget": "the customer's budget in AED",
     "budget_text": "the customer's own budget including the currency, e.g. AED 5,000: use it to acknowledge their budget",
+    "weight": "the customer's approximate target weight in grams",
+    "rates_text": "the latest shop-recorded gold rates, one item per karat, in AED per gram; some items may say no rate is recorded",
     "suggested_carat": "the suggested centre-stone size in carat",
     "suggested_low": "the lowest estimated total in AED for the suggested size, VAT included",
     "suggested_high": "the highest estimated total in AED for the suggested size, VAT included",

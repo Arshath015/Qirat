@@ -16,10 +16,11 @@ S = Settings()
 FIELD_OF = {
     "karat_options": "karat", "karat_value": "karat", "size_value": "size", "size_options": "size", "colour": "colour", "piece": "piece_type",
     "stone": "stone", "stone_name": "stone", "count": "stone", "carat_options": "stone", "carat_value": "stone",
+    "stone_a": "stone", "stone_b": "stone",
     "suggested_carat": "stone", "suggested_low": "stone", "suggested_high": "stone", "budget": "budget_aed", "budget_text": "budget_aed",
 }
 # The customer's OWN budget echoed back as context in the fitted-size suggestion: the question is still only about the size.
-ECHOED_CONTEXT = {("ask_stone_carat_fit", "budget")}
+ECHOED_CONTEXT = {("ask_stone_carat_fit", "budget"), ("ask_stone_carat_fit_unsure", "budget")}
 QUESTION_PREFIXES = ("ask_", "confirm_")
 
 

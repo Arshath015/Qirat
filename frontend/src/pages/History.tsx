@@ -4,9 +4,10 @@ import { ApiError, Json, jewellerApi, range } from "../api";
 
 const STATUS: Record<string, { label: string; tone: string }> = {
   approved: { label: "Approved", tone: "ok" }, sent: { label: "Sent", tone: "ok" }, accepted: { label: "Accepted", tone: "ok" },
-  rejected: { label: "Rejected", tone: "bad" }, superseded: { label: "Superseded", tone: "" },
+  rejected: { label: "Rejected", tone: "bad" }, customer_declined: { label: "Customer declined", tone: "bad" },
+  superseded: { label: "Superseded", tone: "" },
 };
-const FILTERS = ["all", "sent", "accepted", "approved", "rejected", "superseded"] as const;
+const FILTERS = ["all", "sent", "accepted", "approved", "rejected", "customer_declined", "superseded"] as const;
 
 /** The server stores naive UTC timestamps. */
 export function when(ts: string): string {

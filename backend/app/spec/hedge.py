@@ -25,6 +25,7 @@ _EN = (
 _AR = "يمكن|ممكن|احتمال|اظن|اعتقد|تقريبا|ما ادري|مدري|مو متاكد|مب متاكد|مش متاكد|مش عارف|مو عارف|ما اعرف|مادري"
 _HARD_RE = re.compile(rf"\b(?:{_EN})\b|(?:{_AR})", re.I)
 _SOFT_RE = re.compile(r"\b(?:around|about|small|tiny|little|big|large|huge)\b|(?:حوالي|حدود)", re.I)
+_LEANING_RE = re.compile(r"\b(?:i(?:'m| am)\s+)?lean(?:ing)?\s+(?:towards?|to)\b|اميل\s+الي", re.I)
 _SPLIT = re.compile(r"[^.!?؟,،;\n]+[.!?؟,،;\n]*")
 _CONJ = re.compile(r"\s+(?:and|but)\s+", re.I)
 
@@ -71,6 +72,11 @@ def clause_flags(text: str, soft: bool = True) -> list[tuple[str, bool]]:
 
 def message_hedged(text: str, soft: bool = True) -> bool:
     return any(h for _, h in clause_flags(text, soft))
+
+
+def has_explicit_hedge_marker(text: str, soft: bool = True) -> bool:
+    return any(_HARD_RE.search(clause) or (soft and _SOFT_RE.search(clause))
+               for clause in _clauses(text))
 
 
 def hedged_tokens(text: str, tokens: list[str], soft: bool = True) -> bool | None:
@@ -131,6 +137,7 @@ def carat_tokens(value) -> list[str]:
 def apply_hedges(spec, text: str, asked: list[str] | None = None) -> None:
     """Cap (and mark) every field this message set from the customer's own words if they said it with a hedge.
     ``spec`` is the spec built from THIS message only, so earlier firm values are never touched."""
+    from . import rules
     from .schema import HEDGE_CAP, Source
     if not message_hedged(text):
         return
@@ -139,7 +146,21 @@ def apply_hedges(spec, text: str, asked: list[str] | None = None) -> None:
         a = getattr(spec, name)
         if not a.present or a.source not in (Source.TEXT, Source.CUSTOMER_ANSWER):
             continue
-        soft = name != "budget_aed"
+        matching_clauses = [
+            clause for clause, _ in clause_flags(text)
+            if any(re.search(rf"(?<![\w.]){token}(?![\w]|\.\d)", clause, re.I)
+                   for token in tokens_for(name, a.value))
+        ]
+        if (name == "karat" and any(_LEANING_RE.search(clause) for clause in matching_clauses)):
+            a.confidence = min(a.confidence, 0.7)
+            a.hedged = False
+            continue
+        if (name == "colour" and matching_clauses
+                and rules.colour_mentions(text)[:1] == [a.value]
+                and re.search(r"\b(?:better|prefer)\b.{0,80}\bthan\b", rules.prepare(text))):
+            continue
+        # "around", "small", "big" qualify a number; they say nothing about whether it is a ring, or gold, or white
+        soft = name in ("karat", "size")
         h = hedged_tokens(text, tokens_for(name, a.value), soft=soft)
         if h is None and name in asked_fields:  # an answer to the question we just asked, worded without quoting the value
             h = message_hedged(text, soft=soft)

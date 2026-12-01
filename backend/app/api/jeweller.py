@@ -1,27 +1,33 @@
-"""Jeweller endpoints: queue, quote detail, edit, approve, reject, gold rate, trace. All require the jeweller token.
+"""Jeweller endpoints: queue, quote detail, edit, follow-up, approve, reject, gold rate and trace.
 
-Nothing reaches a customer unless `approve` is called here: send_quote refuses any quote that is not
-`approved`, and `approve` is the only route that sets that status.
+Quotes reach customers only after approval. A jeweller may separately instruct the chat agent to send a
+non-quote follow-up, which pauses approval until the customer replies.
 """
 from __future__ import annotations
 
 from decimal import Decimal
+from pathlib import Path
 
 from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
+from app.approval.followup import FollowupError, FollowupNumberCheckError, draft_customer_message
+from app.approval.service import ApprovalError, approve, in_bundle, reject
+from app.spec.extract import cross_check_photo
+from app.spec.photo import analyze_photo
+from app.spec.schema import Spec
 from app.approval.edit import QuoteEdits, edit_quote
 from app.approval.bundle import bundle_of, decide_bundle, option_of
-from app.approval.service import ApprovalError, approve, reject
-from app.db.models import Case, PriceBook, QuoteBundle, QuoteRow, Reminder
-from app.planner.loop import resume
+from app.db.models import Case, Outbox, PriceBook, QuoteBundle, QuoteRow, Reminder
+from app.planner.loop import audit, resume, save_state
+from app.planner.state import CaseState
 from app.pricing.repo import append_gold_rate
 from app.pricing.types import KARATS
 from app.tools.impl import GoldRateIn, get_gold_rate
 
 from .deps import CtxDep, Jeweller, JewellerDep
-from .views import attention_view, quote_detail, trace
+from .views import attention_view, conversation, quote_detail, trace
 
 router = APIRouter()
 
@@ -95,7 +101,7 @@ def decide(bundle_id: str, body: DecideBody, ctx=CtxDep, who: Jeweller = Jewelle
     return {**quote_detail(ctx, row), "case_outcome": state.outcome, "escalation": state.escalation}
 
 
-HISTORY_STATUSES = ("approved", "sent", "accepted", "rejected", "superseded")
+HISTORY_STATUSES = ("approved", "sent", "accepted", "rejected", "customer_declined", "superseded")
 
 
 @router.get("/history")
@@ -128,9 +134,43 @@ def get_quote(quote_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
     return quote_detail(ctx, _row(ctx, quote_id))
 
 
+@router.post("/quotes/{quote_id}/photo-check")
+def check_quote_photo(quote_id: str, ctx=CtxDep, who: Jeweller = JewellerDep):
+    row = _row(ctx, quote_id)
+    if not row.spec_json:
+        raise HTTPException(409, "This quote has no stored reference photo.")
+    spec = Spec.model_validate(row.spec_json)
+    if not spec.reference_images:
+        raise HTTPException(409, "This quote has no stored reference photo.")
+
+    image_path = Path(spec.reference_images[0]).resolve()
+    upload_root = (ctx.media_dir / "uploads").resolve()
+    if not image_path.is_relative_to(upload_root):
+        raise HTTPException(404, "The stored reference photo is unavailable.")
+    try:
+        image = image_path.read_bytes()
+    except OSError as e:
+        raise HTTPException(404, "The stored reference photo is unavailable.") from e
+
+    photo = analyze_photo(image)
+    if photo.available and ctx.llm is not None:
+        cross_check_photo(photo, image, ctx.llm, [])
+    elif photo.available:
+        photo.annotations.clear()
+        photo.warnings.append("The vision model is unavailable; photo annotations are hidden.")
+    spec.photo = photo
+    row.spec_json = spec.model_dump(mode="json")
+    ctx.session.flush()
+    return quote_detail(ctx, row)
+
+
 @router.post("/quotes/{quote_id}/edit")
 def edit(quote_id: str, edits: QuoteEdits, ctx=CtxDep, who: Jeweller = JewellerDep):
-    _row(ctx, quote_id)
+    row = _row(ctx, quote_id)
+    case = ctx.session.get(Case, row.case_id)
+    state = (case.state_json if case else None) or {}
+    if state.get("approval_followup_pending") and state.get("approval_followup_quote_id") == row.id:
+        raise HTTPException(409, "Wait for the customer to reply before re-pricing this quote.")
     try:
         new = edit_quote(ctx, quote_id, who.name, edits)
     except ApprovalError as e:
@@ -140,6 +180,49 @@ def edit(quote_id: str, edits: QuoteEdits, ctx=CtxDep, who: Jeweller = JewellerD
 
 class ApproveBody(BaseModel):
     acknowledged: list[str] = []
+
+
+class FollowupBody(BaseModel):
+    instruction: str = Field(min_length=1, max_length=1200)
+
+
+@router.post("/quotes/{quote_id}/follow-up")
+def follow_up_quote(quote_id: str, body: FollowupBody, ctx=CtxDep, who: Jeweller = JewellerDep):
+    row = _row(ctx, quote_id)
+    if row.status != "pending_approval":
+        raise HTTPException(409, f"Quote {quote_id} is {row.status}, not pending approval.")
+    if in_bundle(ctx.session, quote_id):
+        raise HTTPException(409, "Send a follow-up from the bundle decision instead.")
+    case = ctx.session.get(Case, row.case_id)
+    if case is None:
+        raise HTTPException(404, "Unknown customer request.")
+    state = CaseState.model_validate(case.state_json or {})
+    if state.quote_id != row.id:
+        raise HTTPException(409, "Only the current quote can receive a follow-up.")
+    if state.approval_followup_pending:
+        raise HTTPException(409, "A customer follow-up is already waiting for a reply.")
+    instruction = body.instruction.strip()
+    if not instruction:
+        raise HTTPException(422, "Enter an instruction for the chat agent.")
+    try:
+        message = draft_customer_message(ctx, row, instruction, conversation(ctx, row.case_id))
+    except FollowupNumberCheckError as e:
+        return JSONResponse(status_code=409, content={"detail": str(e)})
+    except FollowupError as e:
+        raise HTTPException(503, str(e)) from e
+
+    sent_at = ctx.now()
+    state.start_approval_followup(row.id, instruction, message, sent_at)
+    ctx.session.add(Outbox(case_id=row.case_id, quote_id=row.id, channel="chat", kind="question",
+                           language=case.language, body=message, sent_at=sent_at))
+    audit(ctx, state, "send_followup", "jeweller", "jeweller requested a customer follow-up",
+          {"instruction": instruction}, {"message": message}, 1.0, 0)
+    state.approval_followup_pending = True
+    state.approval_followup_quote_id = row.id
+    state.approval_followup_instruction = instruction
+    state.waiting = "customer"
+    save_state(ctx, case, state)
+    return quote_detail(ctx, row)
 
 
 @router.post("/quotes/{quote_id}/approve")
@@ -165,6 +248,15 @@ def reject_quote(quote_id: str, body: RejectBody = Body(...), ctx=CtxDep, who: J
         reject(ctx.session, quote_id, who.name, body.reason, ctx.now())
     except ApprovalError as e:
         raise HTTPException(409, str(e))
+    case = ctx.session.get(Case, row.case_id)
+    if case is not None:
+        state = CaseState.model_validate(case.state_json or {})
+        if state.approval_followup_quote_id == row.id:
+            state.finish_approval_followup(row.id, "jeweller_rejected", ctx.now())
+            state.approval_followup_pending = False
+            state.approval_followup_quote_id = None
+            state.approval_followup_instruction = None
+            save_state(ctx, case, state)
     resume(ctx, row.case_id)
     ctx.session.refresh(row)
     return quote_detail(ctx, row)
@@ -196,7 +288,14 @@ def add_rate(body: RateBody, ctx=CtxDep, who: Jeweller = JewellerDep):
         repriced = check_rate_watches(ctx)
     except ImportError:
         pass
-    return {"rate": row.model_dump(mode="json"), "repriced": repriced}
+    resumed = []
+    for case in ctx.session.query(Case).filter(Case.status.in_(("needs_attention", "waiting_jeweller"))).all():
+        state = case.state_json or {}
+        if (state.get("price_failure") and not state.get("finished")
+                and state.get("escalation") in (None, "stock_price_pending")):
+            resume(ctx, case.id)  # the missing rate was what they were waiting for
+            resumed.append(case.id)
+    return {"rate": row.model_dump(mode="json"), "repriced": repriced, "resumed": resumed}
 
 
 @router.get("/cases/{case_id}/trace")

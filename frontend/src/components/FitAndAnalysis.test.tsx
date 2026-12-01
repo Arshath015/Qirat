@@ -47,7 +47,7 @@ const ann = [
 ];
 
 it("draws a box for everything the analysis found on the photo and lists the groups", () => {
-  const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann} />);
+  const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann} verification="confirmed" />);
   expect(container.querySelectorAll(".abox").length).toBe(5);
   const legend = screen.getByRole("list", { name: "What the analysis found" });
   expect(within(legend).getByText("Centre stone")).toBeTruthy();
@@ -58,10 +58,26 @@ it("draws a box for everything the analysis found on the photo and lists the gro
 });
 
 it("a group can be switched off and its boxes disappear", () => {
-  const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann} />);
+  const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann} verification="confirmed" />);
   fireEvent.click(within(screen.getByText("Small stones").closest("li") as HTMLElement).getByRole("checkbox"));
   expect(container.querySelectorAll(".abox.ab-stone").length).toBe(0);
   expect(container.querySelectorAll(".abox").length).toBe(3);
+});
+
+it("shows only the photo finding groups that passed the vision cross-check", () => {
+  const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann.slice(0, 2)} verification="review" />);
+  expect(container.querySelectorAll(".abox").length).toBe(2);
+  expect(screen.queryByText("Centre stone")).toBeNull();
+  expect(screen.getByText("Piece")).toBeTruthy();
+  expect(screen.getByText("Metal colour")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toMatch(/some findings need manual review/i);
+});
+
+it("hides all photo findings when the vision check is unavailable", () => {
+  const { container } = render(<PhotoAnalysis url="blob:x" annotations={ann} verification="unavailable" />);
+  expect(container.querySelectorAll(".abox").length).toBe(0);
+  expect(screen.queryByText("Centre stone")).toBeNull();
+  expect(screen.getByRole("status").textContent).toMatch(/unavailable/i);
 });
 
 it("tells the jeweller whether the customer said the budget is fixed or flexible", () => {

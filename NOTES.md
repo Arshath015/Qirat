@@ -152,3 +152,10 @@ untouched and is what runs when the customer does not engage, nothing similar is
   reseed (or enter a rate on the Gold rate page) before a demo.
 
 - **Stock catalogue** (`/jeweller/stock`, API in `backend/app/api/stock.py`): the jeweller adds, edits, removes pieces, changes units and uploads photos. Prices are never typed: the pricing engine computes them from weight, karat, stones and making rule at today's gold rate. Remove is a soft delete (the row stays inactive so old quotes still read); 0 units keeps a piece listed as sold out but the matcher stops offering it. The signed-in name defaults to Arshath.
+
+## The conversation contract (1 December 2026)
+- **Customer wording is built by code.** `llm_talk` is now off by default: the number check cannot stop a rewrite from inventing a claim ("you have a budget in mind", "sure, I'll show you our designs"). The model still reads every customer message. The jeweller's follow-up drafts still use the model (number-checked).
+- **Every turn** ends in `planner/reply.py`: the customer always gets an answer, and a detail they just gave or changed is acknowledged from the recorded spec.
+- **Browsing** (`planner/intent.py`, `_handle_stock_browse_request`) does not depend on pending questions or on today's rate. Without a current rate the pieces are shown with no price and the jeweller confirms it; logging the rate resumes waiting cases.
+- A model that is unreachable falls back to exactly the rules path. A colour the customer never named ("22K" read as yellow) is not recorded.
+- **Conversation bible**: `cd backend && ../.venv/Scripts/python -m tests.bible_scenarios` regenerates the scripted scenarios; `../.venv/Scripts/python tests/_replay_qirat_bible_once.py` runs all of them with the shop's own settings (`QIRAT_BIBLE_OFFLINE=1` for the model-down behaviour, `QIRAT_BIBLE_IDS=C001,S115` for a few). `tests/bible_runner.py` holds the invariants checked on every turn.
