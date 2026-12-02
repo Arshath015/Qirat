@@ -511,7 +511,10 @@ def parse_pick(text: str, options: list[dict]) -> str | None:
     wanted = {"karat": {int(m) for m in re.findall(r"(\d{1,2})\s*k\b", t)},
               "colour": {c for c in ("yellow", "white", "rose") if re.search(rf"\b{c}\b", t)},
               "stone": {s for s in ("diamond", "ruby", "sapphire", "emerald", "pearl") if s in t}}
-    if any(wanted.values()):
+    worded_as_a_pick = re.search(
+        r"\b(?:one|ones|piece|design|option|choose|pick|select|take|go with|go for)\b|"
+        r"\b(?:the|that|this)\s+(?:\w+\s+){0,4}(?:ring|bangle|bracelet|necklace|chain|pendant|earrings?|band)\b", t)
+    if any(wanted.values()) and worded_as_a_pick:
         def score(o):
             return ((o.get("karat") in wanted["karat"]) + (o.get("colour") in wanted["colour"])
                     + len(wanted["stone"] & set(o.get("stones") or [])))

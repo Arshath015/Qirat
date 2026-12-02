@@ -63,3 +63,13 @@ def test_two_offered_karats_are_asked_as_a_choice_not_read_back_as_one_of_them()
         {"say": "I want a solitaire ring, either 22 or 24 karat, size 7", "expect": {"includes": ["22K or 24K"], "excludes": ["is it 24K", "is it 22K"]}}]}
     result = run_conversation(shop, scenario, Path(tempfile.mkdtemp()), offline=True)
     assert result["passed"], result["reason"]
+
+
+def test_a_karat_stated_while_pieces_are_shown_is_not_a_pick_of_the_only_piece_in_that_karat():
+    # recorded replay C004, live: "umm let's say 22k for now" was taken as choosing the one 22K piece on show
+    from app.planner.stock_choice import parse_pick
+    options = [{"sku": "A", "name_en": "Gold ring", "karat": 22, "colour": "yellow", "stones": ["emerald"], "total": "1"},
+               {"sku": "B", "name_en": "White band", "karat": 18, "colour": "white", "stones": [], "total": "2"}]
+    assert parse_pick("umm let's say 22k for now", options) is None
+    assert parse_pick("22k", options) is None
+    assert parse_pick("the 22k one", options) == "A"
