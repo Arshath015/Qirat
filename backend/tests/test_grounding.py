@@ -73,3 +73,15 @@ def test_a_karat_stated_while_pieces_are_shown_is_not_a_pick_of_the_only_piece_i
     assert parse_pick("umm let's say 22k for now", options) is None
     assert parse_pick("22k", options) is None
     assert parse_pick("the 22k one", options) == "A"
+
+
+def test_a_choice_the_customer_left_open_is_asked_before_any_other_field():
+    # recorded replay C172, live: after "either 22 or 24" the next question was the ring size (the chooser picked another field)
+    from types import SimpleNamespace
+    from app.spec.schema import Spec
+    from app.tools.impl import AskIn, _choose_question_field
+    spec = Spec()
+    spec.karat_candidates = [22, 24]
+    ctx = SimpleNamespace(llm=object(), settings=Settings(planner_use_llm=True, llm_provider="groq"))
+    field, _decided_by, _why = _choose_question_field(ctx, AskIn(spec=spec), ["size", "karat"])
+    assert field == "karat"

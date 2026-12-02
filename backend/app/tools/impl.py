@@ -183,6 +183,10 @@ def _choose_question_field(ctx: ToolContext, inp: AskIn, needed: list[str]) -> t
         r"\bi need (?:a|an) of\b.*\bring\b",
         customer_text,
     ))
+    open_choice = next((f for f, offered in (("karat", inp.spec.karat_candidates), ("size", inp.spec.size_candidates),
+                                             ("stone_carat", inp.spec.carat_candidates)) if offered and f in needed), None)
+    if open_choice:
+        return open_choice, "fallback", "the customer offered two values for this field: ask which one"
     if malformed_empty_article_opening and inp.spec.piece_type.value == "ring" and "size" in needed:
         return "size", "fallback", "explicit custom ring opening: collect the ring size first"
     if (len(needed) < 2 or ctx.llm is None or not ctx.settings.planner_use_llm
