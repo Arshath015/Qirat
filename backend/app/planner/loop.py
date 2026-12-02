@@ -259,7 +259,9 @@ def save_state(ctx: ToolContext, case: Case, state: CaseState) -> None:
             ))
             or state.stock_step in ("show", "pick_answer")
         )
-        if (state.confirming and _turn_moved(ctx, state, message.id)
+        offered_choice = bool(state.spec and (state.spec.karat_candidates or state.spec.size_candidates
+                                              or state.spec.carat_candidates))  # "either 22 or 24" is still open
+        if ((state.confirming or offered_choice) and _turn_moved(ctx, state, message.id)
                 and any(_questions_near_duplicate(message.body, earlier) for earlier in state.recent_questions[-3:])):
             intro = "متى كنت جاهزاً:" if state.language == "ar" else "Whenever you're ready:"
             message.body = T.render("question_loop_alternate", state.language if state.language in T.TEMPLATES else "en",
@@ -3732,7 +3734,10 @@ def _clarify_karat_pair_selection(ctx: ToolContext, state: CaseState, text: str,
         state.ask_attempts["karat"] = max(0, state.ask_attempts.get("karat", 0) - 1)
         return True
 
-    pair = rules.extract_karat_pair(rules.prepare(text))
+    prepared = rules.prepare(text)
+    pair = rules.extract_karat_pair(prepared)
+    if not pair and re.search(r"\b(?:either|between)\b", prepared):
+        pair = rules.extract_karat_alternatives(prepared, bare=True)
     if len(pair) != 2 or state.spec is None:
         return False
     explicit_two_pieces = re.search(

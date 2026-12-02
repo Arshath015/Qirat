@@ -130,7 +130,7 @@ def extract_karat_alternatives(t: str, bare: bool = False) -> list[int]:
         for n in (int(x) for x in re.findall(r"(?<![\d.])(\d{1,2})(?![\d.])", t)):
             if n in KARATS and n not in found:
                 found.append(n)
-    return found if len(found) >= 2 else []
+    return sorted(found) if len(found) >= 2 else []  # lowest first: "22K or 24K", whichever was written first
 
 
 _BOTH = re.compile(r"\bboth\b|\beach\b|\ball (?:of )?(?:them|the|options)\b|\bcompare\b|\beither\b|\bany (?:one|of)\b|الاثنين|الاثنان|كلاهما|كليهما|كل")

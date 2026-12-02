@@ -51,3 +51,15 @@ def test_either_x_or_y_is_two_karats_even_when_the_karat_was_not_the_question():
     out = extract("either 22 or 24", llm=FakeLLM([json.dumps({"karat": 22, "message_intent": "answer"})]), settings=S,
                   existing=first, asked=["size"])
     assert out.spec.karat_candidates == [22, 24] and "karat" in out.spec.needs_question()
+
+
+def test_two_offered_karats_are_asked_as_a_choice_not_read_back_as_one_of_them():
+    # found in the browser: "either 22 or 24 karat" was answered "is it 24K?" (a pick the customer never made)
+    from tests.bible_runner import run_conversation
+    import tempfile
+    from pathlib import Path
+    shop = Settings(stock_choice_enabled=True, confirm_before_quote_enabled=True, llm_talk=False, planner_use_llm=False)
+    scenario = {"id": "G1", "category": "either_or", "turns": [
+        {"say": "I want a solitaire ring, either 22 or 24 karat, size 7", "expect": {"includes": ["22K or 24K"], "excludes": ["is it 24K", "is it 22K"]}}]}
+    result = run_conversation(shop, scenario, Path(tempfile.mkdtemp()), offline=True)
+    assert result["passed"], result["reason"]

@@ -247,6 +247,8 @@ def _is_confirm(spec: Spec, field: str) -> bool:
     if field == "side_stone_carat":
         s = spec.side_target(field)
         return bool(s and s.carat_each is not None)
+    if {"karat": spec.karat_candidates, "size": spec.size_candidates, "stone_carat": spec.carat_candidates}.get(field):
+        return False
     return not spec.is_missing(field)
 
 
@@ -301,7 +303,9 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None,
             word = _STONE_WORDS[lang].get(s.type, "")
             return "ask_side_stone_carat", {"count": n, "stone": word + "s" if lang == "en" and word and not word.endswith("s") and n > 1 else word}
         return "ask_side_stone_carat_generic", {}
-    if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
+    offered_two = {"karat": spec.karat_candidates, "size": spec.size_candidates, "stone_carat": spec.carat_candidates}.get(field)
+    if (field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field)
+            and not offered_two):
         return _confirm_part(field, spec, lang)
     if field == "size":
         if spec.size_candidates:  # "6 or 7": offer exactly those, once, instead of repeating the same question
