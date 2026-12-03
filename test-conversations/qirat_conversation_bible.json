@@ -5,7 +5,7 @@
   "purpose": "Single ground-truth specification of required conversational behavior, built from recurring real bugs found across many rounds of recorded and manual testing. This supersedes scenario-by-scenario patching: implement/refactor against this file as a whole, then verify every scenario passes.",
   "core_architectural_principle": "The agent must understand each customer message on its own merits -- intent, any stated or changed field values, any embedded question -- before deciding what to ask next. A pending field list is allowed to shape what gets asked about next; it must NEVER cause the agent to ignore, override, or fail to respond to what the customer's message actually says. This single principle explains nearly every bug in this file: browse requests ignored because colour was pending, rate questions refused because a 'must be approved' rule fired on the wrong trigger, confirmations dropped because a different field was expected next, identical questions repeated because the system wasn't tracking what it had already asked and been told.",
   "out_of_scope": "The pricing/approval/trust architecture (code-only number computation, jeweller approval gate, number-check, confidence/provenance tracking) is NOT to be changed by work against this bible, except where a scenario is explicitly tagged as a regression lock verifying it still holds.",
-  "scenario_count": 432,
+  "scenario_count": 437,
   "categories": [
     "after_quote_arabic",
     "after_quote_browse",
@@ -10813,13 +10813,14 @@
               "karat"
             ],
             "chips": [
-              "22K",
-              "24K"
+              "Just one, 22K",
+              "Just one, 24K",
+              "Two separate pieces"
             ]
           }
         },
         {
-          "chip": "^22K$",
+          "chip": "^Just one, 22K$",
           "expect": {
             "spec": {
               "karat": 22
@@ -10830,6 +10831,69 @@
     },
     {
       "id": "C285",
+      "category": "two_values_chips",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "gold ring"
+        },
+        {
+          "say": "either 22 or 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ],
+            "chips": [
+              "Just one, 22K",
+              "Just one, 24K",
+              "Two separate pieces"
+            ]
+          }
+        },
+        {
+          "chip": "^Just one, 24K$",
+          "expect": {
+            "spec": {
+              "karat": 24
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C286",
+      "category": "two_values_chips",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "gold ring"
+        },
+        {
+          "say": "either 22 or 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ],
+            "chips": [
+              "Just one, 22K",
+              "Just one, 24K",
+              "Two separate pieces"
+            ]
+          }
+        },
+        {
+          "chip": "^Two separate pieces$",
+          "expect": {
+            "includes": [
+              "two separate pieces.*22K.*24K.*jeweller"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C287",
       "category": "two_values_chips",
       "conditions": {
         "llm": "down"
@@ -10845,17 +10909,112 @@
               "karat"
             ],
             "chips": [
-              "22K",
-              "24K"
+              "Just one, 22K",
+              "Just one, 24K",
+              "Two separate pieces"
             ]
           }
         },
         {
-          "chip": "^22K$",
+          "chip": "^Just one, 22K$",
           "expect": {
             "spec": {
               "karat": 22
             }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C288",
+      "category": "two_values_chips",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "gold ring"
+        },
+        {
+          "say": "either 22 or 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ],
+            "chips": [
+              "Just one, 22K",
+              "Just one, 24K",
+              "Two separate pieces"
+            ]
+          }
+        },
+        {
+          "chip": "^Just one, 24K$",
+          "expect": {
+            "spec": {
+              "karat": 24
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C289",
+      "category": "two_values_chips",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "gold ring"
+        },
+        {
+          "say": "either 22 or 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ],
+            "chips": [
+              "Just one, 22K",
+              "Just one, 24K",
+              "Two separate pieces"
+            ]
+          }
+        },
+        {
+          "chip": "^Two separate pieces$",
+          "expect": {
+            "includes": [
+              "two separate pieces.*22K.*24K.*jeweller"
+            ],
+            "acceptable": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "C290",
+      "category": "two_values_chips",
+      "conditions": {},
+      "language": "ar",
+      "turns": [
+        {
+          "say": "أريد خاتم ذهب"
+        },
+        {
+          "say": "عيار 22 أو 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ]
+          }
+        },
+        {
+          "chip": "منفصلتين",
+          "expect": {
+            "includes": [
+              "قطعتين منفصلتين.*الصائغ"
+            ]
           }
         }
       ]

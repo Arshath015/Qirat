@@ -427,8 +427,17 @@ def build() -> list[dict]:
 
     # two karats offered: the quick replies are those karats, never Yes / No, and tapping one records it
     for conditions in ({}, DOWN):
-        add("two_values_chips", [say("gold ring"), say("either 22 or 24", pending=["karat"], chips=["22K", "24K"]),
-                                 {"chip": "^22K$", "expect": {"spec": {"karat": 22}}}], conditions)
+        chips = ["Just one, 22K", "Just one, 24K", "Two separate pieces"]
+        for karat in (22, 24):
+            add("two_values_chips", [say("gold ring"), say("either 22 or 24", pending=["karat"], chips=chips),
+                                     {"chip": f"^Just one, {karat}K$", "expect": {"spec": {"karat": karat}}}], conditions)
+        add("two_values_chips", [say("gold ring"), say("either 22 or 24", pending=["karat"], chips=chips),
+                                 {"chip": "^Two separate pieces$",
+                                  "expect": {"includes": ["two separate pieces.*22K.*24K.*jeweller"], "acceptable": 0}}],
+            conditions)
+
+    add("two_values_chips", [say("أريد خاتم ذهب"), say("عيار 22 أو 24", pending=["karat"]),
+                             {"chip": "منفصلتين", "expect": {"includes": ["قطعتين منفصلتين.*الصائغ"]}}], language="ar")
 
     return scenarios
 

@@ -1,6 +1,8 @@
 """Model readings must be grounded in what the customer wrote (found live, not by the offline tests)."""
 import json
 
+import pytest
+
 from app.config import Settings
 from app.llm.fake import FakeLLM
 from app.spec.extract import extract
@@ -96,3 +98,26 @@ def test_asking_for_news_while_the_price_waits_gets_the_status_not_a_recap():
     state = SimpleNamespace(price_failure="no rate", pending_fields=[], language="en", case_id="C", history=[])
     loop._post_response(ctx, state, "details_answer", "any news?", summary="21K")
     assert "pricing" in added[0].body
+
+
+def test_two_separate_pieces_is_not_read_as_comparing_the_two_karats():
+    from types import SimpleNamespace
+    from app.planner.loop import _wants_two_separate_pieces
+    from app.spec.schema import Spec
+    spec = Spec()
+    spec.karat_candidates = [22, 24]
+    state = SimpleNamespace(pending_fields=["karat"], spec=spec)
+    assert _wants_two_separate_pieces(state, "Two separate pieces")
+    assert _wants_two_separate_pieces(state, "قطعتين منفصلتين")
+    for other in ("Just one piece, in 22K", "give me both", "compare two pieces", "not two separate pieces, just 22k"):
+        assert not _wants_two_separate_pieces(state, other), other
+
+
+@pytest.mark.parametrize("text", ["\u0639\u064a\u0627\u0631 22 \u0623\u0648 24", "either 22 or 24 karat", "karat 22 or 24"])
+def test_two_karats_sharing_one_karat_word_are_neither_sizes_nor_a_pick(text):
+    # bible C290: while the ring size was the open question, the Arabic form was read as two sizes and 22 was recorded
+    from app.spec import rules
+    spec = extract(text, llm=None, settings=S, asked=["size"]).spec
+    assert spec.karat_candidates == [22, 24] and spec.size_candidates == [] and not spec.size.present
+    assert not spec.karat.present or spec.karat.hedged
+    assert rules.extract_size_alternatives(rules.prepare("18k ring, size 14 or 15")) == [14, 15]

@@ -15,7 +15,7 @@ def test_two_karats_are_not_an_answer_whether_written_bare_or_with_k():
 
 def test_the_quick_replies_offer_only_the_karats_the_customer_named():
     labels = lambda r: [x["label"] for x in r]  # noqa: E731
-    assert labels(quick_replies(["karat"], None, "en", karat_candidates=[18, 21])) == ["18K", "21K"]
+    assert labels(quick_replies(["karat"], None, "en", karat_candidates=[18, 21])) == ["Just one, 18K", "Just one, 21K", "Two separate pieces"]
     assert len(quick_replies(["karat"], None, "en")) == 6
 
 
@@ -25,6 +25,6 @@ def test_the_conversation_follows_up_with_the_two_karats_then_accepts_the_choice
     r = answer(client, case, "18 or 21")
     last = r["messages"][-1]["body"]
     assert "18K or 21K" in last and "Which gold karat would you like: 24K" not in last, last
-    assert [q["label"] for q in r["quick_replies"] if q["field"] == "karat"] == ["18K", "21K"]
+    assert [q["label"] for q in r["quick_replies"] if q["field"] == "karat"] == ["Just one, 18K", "Just one, 21K", "Two separate pieces"]
     r = answer(client, case, "21K")
     assert "karat" not in r["pending_fields"]

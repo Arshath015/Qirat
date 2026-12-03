@@ -31,7 +31,7 @@ from app.spec import hedge, rules, sizing
 from app.spec.extract import (
     RawMultipleValues, apply_corrections, classify_stock_browse_intent, classify_stock_custom_choice,
 )
-from app.spec.schema import CONF_ANSWER, CONF_STATED, HEDGE_CAP, KARATS, Source, Spec, StoneSpec
+from app.spec.schema import CONF_ANSWER, CONF_STATED, HEDGE_CAP, KARATS, Attr, Source, Spec, StoneSpec
 from app.tools.core import REGISTRY, ToolContext, next_id
 
 from . import after_quote, confirm, guard, policy, reply, stock_choice
@@ -1621,6 +1621,10 @@ def _customer_reply(ctx: ToolContext, case_id: str, text: str, *, image_path: st
         _record_budget_range(state, budget_range)
         save_state(ctx, case, state)
         return advance(ctx, case_id)
+    if not image_path and _wants_two_separate_pieces(state, text):
+        _handoff_two_karat_pieces(ctx, state)
+        save_state(ctx, case, state)
+        return advance(ctx, case_id)
     if "multi_order_confirm" in state.pending_fields and not image_path:
         if rules.is_affirmative(text) and not hedge.message_hedged(text):
             _handoff_multi_order(ctx, state)
@@ -2474,6 +2478,40 @@ def _ask_multi_order_confirmation(ctx: ToolContext, state: CaseState, count: int
                count=format_number(count, lang),
                size_a=format_number(sizes[0], lang),
                size_b=format_number(sizes[1], lang))
+
+
+_SEPARATE_PIECES = re.compile(
+    r"\b(?:two|2)\s+(?:separate\s+|different\s+)?(?:pieces|rings|items|bangles|bracelets|necklaces)\b|"
+    r"\bseparate\s+(?:pieces|rings|items)\b|قطعتين|قطعتان|منفصل")
+
+
+def _wants_two_separate_pieces(state: CaseState, text: str) -> bool:
+    """The answer to "22K or 24K: one of these, or two separate pieces?" is the second. (Asking to compare both is not this.)"""
+    prepared = rules.prepare(text)
+    return bool("karat" in state.pending_fields and state.spec is not None and len(state.spec.karat_candidates) == 2
+                and _SEPARATE_PIECES.search(prepared) and not re.search(r"\b(?:not|no)\b|\bcompare\b", prepared))
+
+
+def _handoff_two_karat_pieces(ctx: ToolContext, state: CaseState) -> None:
+    """Two pieces are an order the jeweller prices: never turned into a "pick one of these two karats" quote."""
+    lang = state.language if state.language in T.TEMPLATES else "en"
+    first, second = sorted(state.spec.karat_candidates)
+    note = f"Customer wants two separate pieces: one in {first}K and one in {second}K."
+    existing = state.spec.style_notes.value
+    state.spec.style_notes.value = (f"{existing}; {note}" if existing else note)[-300:]
+    state.spec.style_notes.confidence, state.spec.style_notes.hedged = 1.0, False
+    state.spec.style_notes.source = Source.CUSTOMER_MODIFICATION
+    state.spec.karat = Attr()
+    state.spec.karat_candidates, state.spec.karat_options = [], []
+    state.spec.version += 1
+    state.pending_fields, state.confirming = [], []
+    state.pick_requested_quantity = 2
+    state.stock_choice, state.stock_step, state.chosen_sku = "skipped", "done", None
+    state.escalation = "customer_multi_piece_request"
+    post_fixed(ctx, state, "two_karat_pieces_handover", kind="help",
+               karat_a=format_number(first, lang), karat_b=format_number(second, lang))
+    audit(ctx, state, "multi_piece_request_handover", "policy", "two separate pieces need a jeweller quote",
+          {"karats": [first, second]}, {"needs_jeweller": True, "single_piece_quote_created": False}, None, 0)
 
 
 def _handoff_multi_order(ctx: ToolContext, state: CaseState) -> None:
