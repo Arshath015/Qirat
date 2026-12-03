@@ -127,6 +127,16 @@ def _mismatch_note(ctx: ToolContext, inp: StockQuestionIn) -> None:
                          stock_carats=sep0.join(T.format_number(c, lang0) for c in carat_note[1]))
         ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="status", language=inp.language, body=body0, sent_at=ctx.now()))
         ctx.session.flush()
+    combination_off = (not (karat_off or colour_off) and wanted_karat is not None and wanted_colour is not None
+                       and spec.colour.present
+                       and not any(p.karat == wanted_karat and p.colour == wanted_colour for p in pieces))
+    if combination_off:  # each is in stock, but no piece shown has both: say that, so a near match is never read as a match
+        lang = inp.language if inp.language in T.TEMPLATES else "en"
+        body = T.render("stock_note_combination", lang, karat_value=int(wanted_karat),
+                        colour=T.COLOURS[lang].get(wanted_colour, wanted_colour))
+        ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="status", language=inp.language, body=body,
+                               sent_at=ctx.now()))
+        ctx.session.flush()
     if not (karat_off or colour_off):
         return
     lang = inp.language if inp.language in T.TEMPLATES else "en"

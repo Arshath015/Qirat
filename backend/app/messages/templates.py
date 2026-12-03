@@ -287,6 +287,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
                               "We can make a custom piece in {colour} gold."),
         "stock_note_carat": ("Please note: none of these pieces has a {carat_value} carat {stone}. The closest we have are about {stock_carats} "
                              "carat. We can make a custom piece with a {carat_value} carat {stone}."),
+        "stock_note_combination": ("Please note: none of these pieces is {karat_value}K {colour} gold, as you asked. These are the "
+                                   "closest we have in stock, and we can also make a custom piece exactly to your choice."),
         "stock_note_both": ("Please note: none of these pieces is {karat_value}K {colour} gold, as you asked. The closest we have are "
                             "{stock_karats} {stock_colours} gold. We can make a custom piece exactly to your spec."),
         "order_confirmed": ("Thank you, your order is confirmed. Your reference is {ref}. Our workshop will start on your piece "
@@ -528,6 +530,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
                               "يمكننا صنع قطعة مخصصة بذهب {colour}."),
         "stock_note_carat": ("ملاحظة: لا توجد بين هذه القطع قطعة بحجر {stone} بوزن {carat_value} قيراط. أقرب ما لدينا حوالي {stock_carats} قيراط. "
                              "يمكننا صنع قطعة مخصصة بحجر {stone} بوزن {carat_value} قيراط."),
+        "stock_note_combination": ("ملاحظة: لا توجد بين هذه القطع قطعة بعيار {karat_value} وبذهب {colour} كما طلبت. هذه أقرب "
+                                   "القطع المتوفرة، ويمكننا أيضاً صنع قطعة مخصصة حسب اختيارك تماماً."),
         "stock_note_both": ("ملاحظة: لا توجد بين هذه القطع قطعة بعيار {karat_value} وبذهب {colour} كما طلبت. أقرب ما لدينا هو "
                             "{stock_karats} بذهب {stock_colours}. يمكننا صنع قطعة مخصصة تماماً حسب مواصفاتك."),
         "order_confirmed": "شكراً لك، تم تأكيد طلبك. رقمك المرجعي {ref}. سيبدأ الورشة العمل على قطعتك وسنوافيك بالمستجدات هنا.",

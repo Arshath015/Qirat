@@ -171,7 +171,7 @@ def build() -> list[dict]:
     # ------------------------------------------------------------ 8. two values, never one chosen silently
     for text in ["maybe 18 or 22k", "18k or 21k, can't decide", "either 22 or 24"]:
         for conditions in ({}, DOWN):
-            add("two_values", [say("gold ring"), say(text, spec={"karat": None})  # neither is chosen for them; which detail is asked next is up to the planner], conditions)
+            add("two_values", [say("gold ring"), say(text, includes=["18|21|22|24"], pending=["karat"])], conditions)  # asked, never chosen for them
 
     # ------------------------------------------------------------ 9. whole conversations, start to approved quote
     add("end_to_end", [
@@ -409,6 +409,26 @@ def build() -> list[dict]:
             add("choice_buttons", [say(opening, pending=["stock_choice"]),
                                    say(custom, excludes=["per gram", "للغرام", "أسعار الذهب", "Gold rates"])],
                 conditions, language=language)
+
+    # a karat AND colour stated outright filter the pieces; a vague look, or only one of the two, ranks them (found in the
+    # browser: "18k yellow gold" also showed white, rose and 22K pieces)
+    for conditions in ({}, STALE, DOWN):
+        add("browse_explicit_spec", [say("can you show me what rings you have in stock, 18k yellow gold, size 7", browse=True,
+                                         cards=True, cards_only={"karat": 18, "colour": "yellow"})], conditions)
+        add("browse_explicit_spec", [say("show me your 18k rose gold rings", browse=True, cards=True,
+                                         cards_only={"karat": 18, "colour": "rose"})], conditions)
+        add("browse_vague_soft", [say("can u show me what ring designs u have", browse=True, cards=True, cards_mixed=True)],
+            conditions)
+        add("browse_vague_soft", [say("show me your 18k rings", browse=True, cards=True, cards_mixed=True)], conditions)
+        add("browse_vague_soft", [say("I want an 18k yellow gold ring"),
+                                  say("show me your whole collection", browse=True, cards=True, cards_mixed=True)], conditions)
+    add("browse_explicit_spec", [say("ورني خواتم ذهب أصفر عيار 18", browse=True, cards=True,
+                                     cards_only={"karat": 18, "colour": "yellow"})], language="ar")
+
+    # two karats offered: the quick replies are those karats, never Yes / No, and tapping one records it
+    for conditions in ({}, DOWN):
+        add("two_values_chips", [say("gold ring"), say("either 22 or 24", pending=["karat"], chips=["22K", "24K"]),
+                                 {"chip": "^22K$", "expect": {"spec": {"karat": 22}}}], conditions)
 
     return scenarios
 

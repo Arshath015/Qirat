@@ -79,6 +79,8 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
                   has_reference_photo: bool = False) -> list[dict]:
     lang = lang if lang in ("en", "ar") else "en"
     out: list[dict] = []
+    offered = {"karat": karat_candidates, "size": size_options, "stone_carat": carat_candidates}
+    confirming = [f for f in confirming or [] if not offered.get(f)]  # a question between two values is not a yes / no one
     for field in pending:
         if field in (confirming or []) and field in ("stone_type", "side_stone_type"):
             out += [{"field": field, "label": label, "value": label} for label in STONE[lang].values()]  # "a diamond, or another stone?"

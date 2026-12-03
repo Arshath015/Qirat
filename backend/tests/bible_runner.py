@@ -435,6 +435,16 @@ def check_expectations(expect: dict, new: list[dict], state: CaseState, view: di
         names = [c["name"] for c in cards]
         if not all(re.search(expect["card_piece"], n, re.I) for n in names):
             problems.append(f"cards are not all {expect['card_piece']}: {names}")
+    if "cards_only" in expect:  # a karat and colour stated outright FILTER the pieces
+        off = [c["name"] for c in cards if any(c.get(k) != v for k, v in expect["cards_only"].items())]
+        if off or not cards:
+            problems.append(f"cards that are not {expect['cards_only']}: {off}" if off else "expected stock cards")
+    if expect.get("cards_mixed") and len({(c.get("karat"), c.get("colour")) for c in cards}) < 2:
+        problems.append("a vague look at the stock was narrowed to a single karat and colour")
+    if "chips" in expect:
+        labels = [c["label"] for c in view.get("quick_replies") or []]
+        if labels != expect["chips"]:
+            problems.append(f"quick replies are {labels}, expected {expect['chips']}")
     for pattern in expect.get("includes", []):
         if not re.search(pattern, bodies, re.I):
             problems.append(f"missing {pattern!r} in {bodies[:200]!r}")

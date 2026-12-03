@@ -216,6 +216,8 @@ def test_the_one_with_the_emerald_picks_the_only_piece_with_an_emerald(client):
     if len(with_emerald) != 1:
         pytest.skip("the offered pieces do not single out one emerald piece")
     v = say(client, v, "the one with the emerald please")
+    if v["pending_fields"] == ["pick_confirm"]:  # exactly the 22K yellow gold asked for: a plain pick, read back first
+        v = say(client, v, "yes")
     assert v["waiting"] == "jeweller"
 
 
@@ -237,7 +239,7 @@ def test_what_is_the_difference_at_the_stock_or_custom_question(client):
 
 
 def test_add_a_diamond_is_a_note_for_the_jeweller_not_a_swap_of_the_stone(client):
-    v = at_the_pieces(client, "a yellow gold ring with an emerald 0.3 carat, 22K, size 7")
+    v = at_the_pieces(client, "a yellow gold ring with an emerald 0.3 carat, 22K, open to similar, size 7")
     piece = options(v)[1]
     v = say(client, v, f"{piece['name']} but can we add a diamond?")
     last = outs(v)[-1]

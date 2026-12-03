@@ -75,14 +75,15 @@ def test_the_customer_is_asked_with_three_chips_through_the_api(client):
 def test_asking_for_stock_options_shows_each_piece_with_its_photo_and_exact_price(client):
     v = say(client, begin(client), "Show me the stock options", stock_browse=True)
     opts = options_message(v)["options"]
-    assert len(opts) == 10 and v["pending_fields"] == ["stock_pick"]
+    # REQUEST states karat and colour outright ("18K rose gold"): only pieces with both are offered, all on one page
+    assert len(opts) == 8 and v["pending_fields"] == ["stock_pick"]
     for o in opts:
         assert o["name"] and o["currency"] == "AED" and o["price"] and o["sku"].startswith("SKU-")
         r = client.get(o["image_url"])  # the photo loads with no token: it is catalog data, not a customer upload
         assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:3] == b"\xff\xd8\xff"
     chips = [c["label"] for c in v["quick_replies"]]
     assert chips[:len(opts)] == [o["name"] for o in opts] and chips[-1] == "None of these"
-    assert "Show more options" in chips
+    assert "Show more options" not in chips  # all the 18K rose gold pieces fit on this page
 
 
 def test_stock_options_respect_the_customers_budget(client):
@@ -237,7 +238,7 @@ def test_options_are_shown_in_arabic_names_for_an_arabic_customer(client):
     chips = [c["label"] for c in v["quick_replies"]]
     assert chips[:len(opts)] == [o["name"] for o in opts]
     assert chips[-1] == "لا شيء منها"
-    assert "عرض خيارات أخرى" in chips
+    assert "عرض خيارات أخرى" not in chips  # only the 18K rose gold pieces asked for: no further page
 
 
 def test_only_the_case_owner_can_see_the_options(client):

@@ -3912,7 +3912,7 @@ def _handle_stock_browse_request(ctx: ToolContext, case: Case, state: CaseState,
         out = run_tool(ctx, state, "match_inventory", {"spec": state.spec}, "policy",
                        "show stock pieces without changing the open quote")
         options = stock_choice.offerable(out, ctx.settings, allow_below_threshold=True, browsing=True,
-                                         spec=state.spec) if out is not None else []
+                                         spec=state.spec, message=text) if out is not None else []
         options = options[:stock_choice.option_page_size(ctx.settings, browsing=True)]
         if not options:
             _post_no_stock_reason(ctx, state, out)

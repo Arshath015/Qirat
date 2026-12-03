@@ -5,7 +5,7 @@
   "purpose": "Single ground-truth specification of required conversational behavior, built from recurring real bugs found across many rounds of recorded and manual testing. This supersedes scenario-by-scenario patching: implement/refactor against this file as a whole, then verify every scenario passes.",
   "core_architectural_principle": "The agent must understand each customer message on its own merits -- intent, any stated or changed field values, any embedded question -- before deciding what to ask next. A pending field list is allowed to shape what gets asked about next; it must NEVER cause the agent to ignore, override, or fail to respond to what the customer's message actually says. This single principle explains nearly every bug in this file: browse requests ignored because colour was pending, rate questions refused because a 'must be approved' rule fired on the wrong trigger, confirmations dropped because a different field was expected next, identical questions repeated because the system wasn't tracking what it had already asked and been told.",
   "out_of_scope": "The pricing/approval/trust architecture (code-only number computation, jeweller approval gate, number-check, confidence/provenance tracking) is NOT to be changed by work against this bible, except where a scenario is explicitly tagged as a regression lock verifying it still holds.",
-  "scenario_count": 414,
+  "scenario_count": 432,
   "categories": [
     "after_quote_arabic",
     "after_quote_browse",
@@ -18,9 +18,11 @@
     "arabic_parity",
     "browse_after_custom",
     "browse_arabic",
+    "browse_explicit_spec",
     "browse_honest",
     "browse_intent",
     "browse_matrix",
+    "browse_vague_soft",
     "browse_with_quote",
     "budget_awareness",
     "budget_claims",
@@ -46,6 +48,7 @@
     "stock_or_custom_bundle",
     "trust_architecture_regression",
     "two_values",
+    "two_values_chips",
     "undecided_at_pieces",
     "unit_multivalue_fields"
   ],
@@ -10500,6 +10503,359 @@
               "أسعار الذهب",
               "Gold rates"
             ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "C268",
+      "category": "browse_explicit_spec",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "can you show me what rings you have in stock, 18k yellow gold, size 7",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "yellow"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C269",
+      "category": "browse_explicit_spec",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "show me your 18k rose gold rings",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "rose"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C270",
+      "category": "browse_vague_soft",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "can u show me what ring designs u have",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C271",
+      "category": "browse_vague_soft",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "show me your 18k rings",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C272",
+      "category": "browse_vague_soft",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "I want an 18k yellow gold ring"
+        },
+        {
+          "say": "show me your whole collection",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C273",
+      "category": "browse_explicit_spec",
+      "conditions": {
+        "stale_rates": true
+      },
+      "turns": [
+        {
+          "say": "can you show me what rings you have in stock, 18k yellow gold, size 7",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "yellow"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C274",
+      "category": "browse_explicit_spec",
+      "conditions": {
+        "stale_rates": true
+      },
+      "turns": [
+        {
+          "say": "show me your 18k rose gold rings",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "rose"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C275",
+      "category": "browse_vague_soft",
+      "conditions": {
+        "stale_rates": true
+      },
+      "turns": [
+        {
+          "say": "can u show me what ring designs u have",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C276",
+      "category": "browse_vague_soft",
+      "conditions": {
+        "stale_rates": true
+      },
+      "turns": [
+        {
+          "say": "show me your 18k rings",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C277",
+      "category": "browse_vague_soft",
+      "conditions": {
+        "stale_rates": true
+      },
+      "turns": [
+        {
+          "say": "I want an 18k yellow gold ring"
+        },
+        {
+          "say": "show me your whole collection",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C278",
+      "category": "browse_explicit_spec",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "can you show me what rings you have in stock, 18k yellow gold, size 7",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "yellow"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C279",
+      "category": "browse_explicit_spec",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "show me your 18k rose gold rings",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "rose"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C280",
+      "category": "browse_vague_soft",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "can u show me what ring designs u have",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C281",
+      "category": "browse_vague_soft",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "show me your 18k rings",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C282",
+      "category": "browse_vague_soft",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "I want an 18k yellow gold ring"
+        },
+        {
+          "say": "show me your whole collection",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_mixed": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "C283",
+      "category": "browse_explicit_spec",
+      "conditions": {},
+      "language": "ar",
+      "turns": [
+        {
+          "say": "ورني خواتم ذهب أصفر عيار 18",
+          "expect": {
+            "browse": true,
+            "cards": true,
+            "cards_only": {
+              "karat": 18,
+              "colour": "yellow"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C284",
+      "category": "two_values_chips",
+      "conditions": {},
+      "turns": [
+        {
+          "say": "gold ring"
+        },
+        {
+          "say": "either 22 or 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ],
+            "chips": [
+              "22K",
+              "24K"
+            ]
+          }
+        },
+        {
+          "chip": "^22K$",
+          "expect": {
+            "spec": {
+              "karat": 22
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "C285",
+      "category": "two_values_chips",
+      "conditions": {
+        "llm": "down"
+      },
+      "turns": [
+        {
+          "say": "gold ring"
+        },
+        {
+          "say": "either 22 or 24",
+          "expect": {
+            "pending": [
+              "karat"
+            ],
+            "chips": [
+              "22K",
+              "24K"
+            ]
+          }
+        },
+        {
+          "chip": "^22K$",
+          "expect": {
+            "spec": {
+              "karat": 22
+            }
           }
         }
       ]

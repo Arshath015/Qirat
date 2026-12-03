@@ -22,6 +22,7 @@ from decimal import Decimal
 
 from app.db.models import QuoteBundle, QuoteRow
 from app.spec import rules
+from app.spec.schema import CONF_STATED, Source
 
 from . import intent
 
@@ -53,9 +54,41 @@ def _browse_preference_score(candidate, spec) -> float | None:
 
 
 # ------------------------------------------------------------------ what is worth offering
+_OWN_WORDS = (Source.TEXT, Source.CUSTOMER_ANSWER, Source.CUSTOMER_MODIFICATION)
+# the customer widening the search themselves: the stated karat and colour are then a preference again
+_BROADEN = re.compile(
+    r"\b(?:any|other|another|different|all)\s+(?:gold\s+)?(?:colou?rs?|karats?|designs?|options?|pieces?|styles?)\b|"
+    r"\b(?:anything|everything|whole collection|full collection|entire collection|open to|flexible|similar)\b|"
+    r"اي لون|الوان اخرى|لون اخر|عيار اخر|كل القطع|كل المجموعة|اي شيء|مشابه")
+_VAGUE_BROWSE = re.compile(r"\b(?:collections?|catalog(?:ue)?|designs)\b|مجموع|تصاميم")  # "show me your designs"
+
+
+def stated_karat_and_colour(spec, message: str = "") -> tuple[str, str] | None:
+    """(karat, colour) when the customer stated BOTH in their own words and has not widened the search: results are then
+    filtered to them. Anything less (one of the two, a hedge, a soft preference, a reading from a photo or a model's inference,
+    "show me other colours", a look at the collection that names neither) only ranks."""
+    t = rules.prepare(message or "")
+    if spec is None or spec.karat_candidates or spec.karat_options or _BROADEN.search(t):
+        return None
+    if _VAGUE_BROWSE.search(t) and not (rules.extract_karats(t) and rules.colour_mentions(t)):
+        return None
+    for attr in (spec.karat, spec.colour):
+        if not attr.present or attr.hedged or attr.confidence < CONF_STATED or attr.source not in _OWN_WORDS:
+            return None
+    if spec.colour.value in spec.soft_colour_preferences:
+        return None
+    return str(spec.karat.value), str(spec.colour.value)
+
+
+def _is_exactly(candidate, wanted: tuple[str, str]) -> bool:
+    has = {e.attribute: str(e.stock) for e in candidate.explanations}
+    return (has.get("karat"), has.get("colour")) == wanted
+
+
 def offerable(out, settings, *, allow_below_threshold: bool = False, browsing: bool = False,
-              spec=None) -> list[dict]:
-    """Rank matches; browsing treats non-piece attributes as preferences, not eligibility filters."""
+              spec=None, message: str = "") -> list[dict]:
+    """Rank matches. A karat and colour the customer stated outright filter the pieces; otherwise browsing treats non-piece
+    attributes as preferences, not eligibility filters. When no offerable piece has both, the closest are shown (and said to be)."""
     status = {c.sku: {e.attribute: e.status for e in c.explanations} for c in out.match.candidates}
     priced = {c.sku: c for c in out.candidates}
 
@@ -124,6 +157,10 @@ def offerable(out, settings, *, allow_below_threshold: bool = False, browsing: b
         ranked = diverse + [candidate for candidate in ranked if candidate.sku not in diverse_skus]
     else:
         ranked = sorted(out.match.candidates, key=lambda c: (bool(c.reasons), -c.match_score, c.sku))
+    wanted = stated_karat_and_colour(spec, message)
+    if wanted:
+        exact = [c for c in ranked if _is_exactly(c, wanted) and can_offer(c)]
+        ranked = exact or ranked
     options: list[dict] = []
     for candidate in ranked:
         if not can_offer(candidate):
@@ -161,9 +198,10 @@ def on_match(ctx, state, out) -> None:
     impossible_24k_setting = bool(not browsing and state.spec and state.spec.karat.value == 24 and has_requested_stones)
     options = [] if impossible_24k_setting else offerable(
         out, ctx.settings, allow_below_threshold=browsing, browsing=browsing, spec=state.spec,
+        message=state.last_customer_text or "",
     )
     if not options and state.stock_choice_first and not browsing and not impossible_24k_setting:
-        options = offerable(out, ctx.settings, allow_below_threshold=True)
+        options = offerable(out, ctx.settings, allow_below_threshold=True, spec=None)
     budget = state.spec.budget_aed.value if state.spec and state.spec.budget_aed.present else None
     if budget is not None:
         within_budget = [option for option in options
