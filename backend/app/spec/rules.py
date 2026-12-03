@@ -120,12 +120,29 @@ def _cued_karats(t: str) -> list[int]:
     return out
 
 
+# one karat word shared by two numbers: "عيار 22 أو 24", "karat 18 or 21", "22 or 24 karat". Only one number carries the cue, but
+# both are karats, whatever the question that happens to be open (found live: asked for the ring size, "عيار 22 أو 24" was read as
+# two sizes, and 22 was recorded as the karat)
+_SHARED_CUE_PAIRS = (r"(?:عيار|\bkarat)\s*(\d{1,2})\s*(?:\bor\b|او|/)\s*(?:عيار\s*)?(\d{1,2})(?!\d)",
+                     r"(?<![\d.])(\d{1,2})\s*(?:\bor\b|او|/)\s*(\d{1,2})\s*(?:karats?\b|kt\b|k\b)")
+
+
+def _shared_cue_pairs(t: str):
+    for pattern in _SHARED_CUE_PAIRS:
+        for m in re.finditer(pattern, t):
+            pair = [int(m.group(1)), int(m.group(2))]
+            if pair[0] != pair[1] and all(n in KARATS for n in pair):
+                yield m, pair
+
+
 def extract_karat_alternatives(t: str, bare: bool = False) -> list[int]:
     """Two or more karats offered as a choice ("18 or 21", "18K or 21K"): the customer has not chosen. ``bare`` also counts plain
     numbers (only safe when the customer is answering a karat question)."""
     if not re.search(r"\bor\b|او|/", t):
         return []
     found = _cued_karats(t)
+    for _match, pair in _shared_cue_pairs(t):
+        found += [n for n in pair if n not in found]
     if bare:
         for n in (int(x) for x in re.findall(r"(?<![\d.])(\d{1,2})(?![\d.])", t)):
             if n in KARATS and n not in found:
@@ -264,6 +281,8 @@ _SIZE_ALT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:or|/|او|to|-)\s*(\d+(?:\.\d+)?)"
 def extract_size_alternatives(t: str) -> list[Decimal]:
     """The sizes in "somewhere around 6 or 7" (two or more distinct candidates), or [] when the customer named one or none."""
     out: list[Decimal] = []
+    for match, _pair in list(_shared_cue_pairs(t)):  # two karats are not two sizes
+        t = t.replace(match.group(0), " ")
     for m in _SIZE_ALT.finditer(t):
         for g in m.groups():
             n = Decimal(g)
