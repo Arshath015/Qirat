@@ -3044,8 +3044,12 @@ def _piece_label(state: CaseState) -> str:
     return T.PIECES[lang].get(piece_type, T.PIECES[lang]["other"])
 
 
+_STATUS_ASKED = re.compile(r"\b(?:any (?:news|updates?)|news yet|ready yet|status|how long|still waiting)\b|جديد|وش صار|ايش صار")
+
+
 def _post_response(ctx: ToolContext, state: CaseState, template: str, text: str, **slots) -> None:
-    if template == "question_unknown" and state.price_failure and not state.pending_fields:
+    status_asked = template in ("details_answer", "details_not_ready") and _STATUS_ASKED.search(rules.prepare(text))
+    if state.price_failure and (status_asked or (template == "question_unknown" and not state.pending_fields)):
         template, slots = "price_pending_again", {}
     from app.messages.speak import speak
 

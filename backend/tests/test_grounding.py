@@ -85,3 +85,14 @@ def test_a_choice_the_customer_left_open_is_asked_before_any_other_field():
     ctx = SimpleNamespace(llm=object(), settings=Settings(planner_use_llm=True, llm_provider="groq"))
     field, _decided_by, _why = _choose_question_field(ctx, AskIn(spec=spec), ["size", "karat"])
     assert field == "karat"
+
+
+def test_asking_for_news_while_the_price_waits_gets_the_status_not_a_recap():
+    # bible C097, live: the model read "any news?" as asking for the details
+    from types import SimpleNamespace
+    from app.planner import loop
+    added = []
+    ctx = SimpleNamespace(session=SimpleNamespace(add=added.append), llm=None, settings=S, now=lambda: None)
+    state = SimpleNamespace(price_failure="no rate", pending_fields=[], language="en", case_id="C", history=[])
+    loop._post_response(ctx, state, "details_answer", "any news?", summary="21K")
+    assert "pricing" in added[0].body
