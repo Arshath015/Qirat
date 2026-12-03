@@ -395,6 +395,9 @@ def attention_reason(escalation: str | None, price_failure: str | None) -> tuple
                 "Contact the customer, or fill the detail in yourself.")
     if esc.startswith("customer_asked_for_jeweller"):
         return ("The customer asked to talk to the jeweller.", "Contact the customer.")
+    if esc == "customer_multi_piece_request":
+        return ("The customer wants more than one piece (see the design notes).",
+                "Prepare a quote for each piece and confirm the total with them.")
     if esc == "customer_quantity_request":
         return ("The customer requested multiple units of a piece.", "Confirm availability and the total for the requested quantity.")
     if esc == "customer_customization_requires_jeweller":

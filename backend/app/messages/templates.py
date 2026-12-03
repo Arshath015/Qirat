@@ -211,6 +211,8 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "multiple_values_clarify": ("I heard more than one value for {field}. Are those meant for separate pieces, "
                                     "or which single value should I use?"),
         "multiple_size_clarify": "I heard different sizes for the same ring. Which size should I use?",
+        "two_karat_pieces_handover": ("I’ve recorded two separate pieces, one in {karat_a}K and one in {karat_b}K. I’ve asked the "
+                                      "jeweller to quote them; no single-piece quote has been prepared."),
         "multi_order_handover": ("I’ve recorded {count} rings in this design, one size {size_a} and one size {size_b}. I’ve asked the jeweller to quote "
                                  "both together; no single-ring quote has been prepared."),
         "stone_type_photo": ("No problem—the photo can guide the design, but I can’t confidently identify the stone type from the image alone. "
@@ -471,6 +473,7 @@ TEMPLATES: dict[str, dict[str, str]] = {
         "multi_order_correct": "لا مشكلة. أخبرني بعدد الخواتم ومقاس كل واحد؛ سأبقي الطلب معلقاً حتى تتضح التفاصيل.",
         "multiple_values_clarify": "وصلني أكثر من اختيار لـ{field}. هل تقصد قطعاً منفصلة، أم أي قيمة واحدة تريدني أن أعتمد؟",
         "multiple_size_clarify": "وصلني مقاسان مختلفان للخاتم نفسه. أي مقاس تريدني أن أعتمد؟",
+        "two_karat_pieces_handover": "سجلت طلبك لقطعتين منفصلتين، إحداهما عيار {karat_a} والأخرى عيار {karat_b}. طلبت من الصائغ تسعيرهما، ولم أجهّز عرضاً لقطعة واحدة.",
         "multi_order_handover": "سجلت طلبك لعدد {count} من الخواتم بهذا التصميم، أحدها مقاس {size_a} والآخر مقاس {size_b}. طلبت من الصائغ تسعيرهما معاً، ولم أجهّز عرضاً لخاتم واحد.",
         "stone_type_photo": "لا مشكلة، يمكن استخدام الصورة كمرجع للتصميم، لكن لا أستطيع تحديد نوع الحجر منها بثقة. أخبرني بتفضيلك إن كان لديك واحد، وإلا يمكن للصائغ تحديده قبل التسعير.",
         "stone_type_handover": "لا أستطيع تحديد نوع الحجر من الصورة وحدها بأمان، لذلك طلبت من الصائغ مراجعتها قبل التسعير. لن أخمّن نوع الحجر.",

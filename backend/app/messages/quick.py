@@ -23,6 +23,8 @@ ASK_SIZE_JEWELLER = {
 
 
 YESNO = {"en": ("Yes", "No"), "ar": ("نعم", "لا")}
+JUST_ONE = {"en": ("Just one, {k}", "Just one piece, in {k}K"), "ar": ("قطعة واحدة، عيار {k}", "قطعة واحدة فقط، عيار {k}")}
+TWO_PIECES = {"en": "Two separate pieces", "ar": "قطعتين منفصلتين"}
 SIDE_CARAT_OPTIONS = tuple(Decimal(x) for x in ("0.01", "0.02", "0.03", "0.05"))  # small side stones, per stone
 
 
@@ -123,7 +125,13 @@ def quick_replies(pending: list[str], suggestion: dict | None, lang: str, confir
             out += [{"field": field, "label": helpers[0][0], "value": helpers[0][1]}, {"field": field, "label": helpers[1][0], "value": helpers[1][1]}]
         elif field == "size" and size_options:  # undecided between two sizes: one tap for each
             out += [{"field": field, "label": format_number(Decimal(str(c)), lang), "value": str(c)} for c in size_options]
-        elif field == "karat":  # undecided between two karats: one tap for each of those, not the whole list
+        elif field == "karat" and len(karat_candidates or []) == 2:  # "22K or 24K: one piece, or two?": each answer is a tap
+            for k in karat_candidates:
+                label, value = JUST_ONE[lang]
+                shown = f"{format_number(k, lang)}K" if lang == "en" else format_number(k, lang)
+                out.append({"field": field, "label": label.format(k=shown), "value": value.format(k=k)})
+            out.append({"field": field, "label": TWO_PIECES[lang], "value": TWO_PIECES[lang]})
+        elif field == "karat":  # undecided between karats: one tap for each of those, not the whole list
             out += [{"field": field, "label": f"{format_number(k, lang)}K" if lang == "en" else f"{format_number(k, lang)}",
                      "value": f"{k}K" if lang == "en" else f"عيار {k}"} for k in (karat_candidates or KARATS)]
         elif field == "budget_aed":  # a budget is a range for most people: tap one, or type their own
