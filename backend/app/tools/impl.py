@@ -6,15 +6,20 @@ app.messages.templates, and every outgoing message passes the number check.
 """
 from __future__ import annotations
 
+import json
+import logging
+import re
 from datetime import timedelta
 from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel
 
+from app.db.models import Case, Inbox, JobTicket, Outbox, PriceBook, QuoteRow, RateWatch, Reminder
+from app.llm.base import LLMProviderError
 from app.approval.service import ApprovalError
-from app.db.models import Case, JobTicket, Outbox, PriceBook, QuoteRow, RateWatch, Reminder
 from app.inventory.match import MatchResult, match
+from app.messages.history import recent_conversation
 from app.messages import templates as T
 from app.numcheck.check import NumberCheckBlocked, check_text, guard
 from app.preview.render import PreviewResult, render_preview as _render_preview
@@ -22,11 +27,16 @@ from app.pricing import engine
 from app.pricing.repo import load_gold_rates, load_price_book
 from app.pricing.types import (
     GoldRateRow, MissingInputError, PriceRequest, PricingError, Quote, QuoteKind, StoneRequest,
+    MissingRateError,
+    StaleRateError,
 )
-from app.spec.extract import ExtractionResult, extract
+from app.spec import hedge, rules
+from app.spec.extract import ExtractionResult, RawMultipleValues, extract
 from app.spec.schema import KARATS, Spec
 
 from .core import ToolContext, next_id, tool
+
+_logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------- extract_spec
@@ -39,6 +49,10 @@ class ExtractSpecIn(BaseModel):
     asked: list[str] = []  # fields the shop just asked about (context for understanding a short reply)
     suggestion: str | None = None  # a proposal awaiting the customer's answer, in words
     confirm_fields: list[str] = []  # fields the customer just confirmed with a plain "yes"
+    confirming_fields: list[str] = []  # fields awaiting a semantic confirmation from the customer's current message
+    conversation_history: list[dict[str, str]] = []
+    recent_answered_topic: str | None = None
+    recent_answered_karats: list[int] = []
 
 
 class ExtractSpecOut(BaseModel):
@@ -46,6 +60,17 @@ class ExtractSpecOut(BaseModel):
     method: str
     events: list[str] = []
     accepts_suggestion: bool = False
+    message_intent: str | None = None
+    contains_question: bool = False
+    question_topic: str | None = None
+    requested_karats: list[int] = []
+    requested_all_karats: bool = False
+    selected_karat: int | None = None
+    stock_browse: bool = False
+    custom_build: bool = False
+    confirmed_fields: list[str] = []
+    multiple_values: list[RawMultipleValues] = []
+    message_sentiment: str | None = None
     confidence: float | None = None
 
 
@@ -62,9 +87,21 @@ def extract_spec(ctx: ToolContext, inp: ExtractSpecIn) -> ExtractSpecOut:
     res: ExtractionResult = extract(inp.text, llm=ctx.llm, settings=ctx.settings, image=image,
                                     existing=inp.existing_spec, language=inp.language,
                                     answering_field=inp.answering_field, reference_images=refs,
-                                    asked=inp.asked, suggestion=inp.suggestion, confirm_fields=inp.confirm_fields)
+                                    asked=inp.asked, suggestion=inp.suggestion, confirm_fields=inp.confirm_fields,
+                                    confirming_fields=inp.confirming_fields,
+                                    conversation_history=inp.conversation_history,
+                                    recent_answered_topic=inp.recent_answered_topic,
+                                    recent_answered_karats=inp.recent_answered_karats)
     return ExtractSpecOut(spec=res.spec, method=res.method.value, events=res.events,
-                          accepts_suggestion=res.accepts_suggestion, confidence=res.spec.overall_confidence)
+                          accepts_suggestion=res.accepts_suggestion, message_intent=res.message_intent,
+                          contains_question=res.contains_question, question_topic=res.question_topic,
+                          requested_karats=res.requested_karats,
+                          requested_all_karats=res.requested_all_karats, selected_karat=res.selected_karat,
+                          stock_browse=res.stock_browse, custom_build=res.custom_build,
+                          confirmed_fields=res.confirmed_fields,
+                          multiple_values=res.multiple_values,
+                          message_sentiment=res.message_sentiment,
+                          confidence=res.spec.overall_confidence)
 
 
 # ---------------------------------------------------------------- ask_customer
@@ -74,6 +111,7 @@ class AskIn(BaseModel):
     case_id: str | None = None
     already_asked: list[str] = []
     customer_said: str | None = None  # the customer's latest message, so the wording can respond to it
+    recent_answered_topic: str | None = None
     photo_colour: str | None = None  # the metal colour read from their photo, to confirm in the same message
     budget_ok: bool = False  # the conversation is already under way and every required question is settled
 
@@ -98,12 +136,16 @@ class AskOut(BaseModel):
     message: str | None = None  # the single message sent to the customer
     composed_by: str | None = None  # "llm" | "template"
     composed_note: str | None = None  # why the template was used, when it was
+    selected_by: str | None = None
+    selection_note: str | None = None
     suggestion: SuggestionOut | None = None
     confirming: list[str] = []  # fields asked as "is it X?" because the customer's value was hedged
     confidence: float | None = None
 
 
-_ASK_ORDER = ("piece_type", "karat", "size", "stone_type", "stone_carat", "side_stone_type", "side_stone_carat", "colour")
+_ASK_FALLBACK_ORDER = (
+    "piece_type", "karat", "size", "stone_type", "stone_carat", "side_stone_type", "side_stone_carat", "colour",
+)
 _STONE_NAMES = {"en": {"diamond": "diamond", "ruby": "ruby", "sapphire": "sapphire", "emerald": "emerald",
                        "pearl": "pearl", "moissanite": "moissanite"},
                 "ar": {"diamond": "ألماس", "ruby": "ياقوت", "sapphire": "سفير", "emerald": "زمرد", "pearl": "لؤلؤ",
@@ -123,6 +165,67 @@ def _stone_phrase(spec: Spec, lang: str) -> str:
 
 def _centre(spec: Spec):
     return next((s for s in spec.stones.value or [] if s.role == "center"), None)
+
+
+def _fallback_question_field(needed: list[str], spec: Spec) -> str:
+    order = {field: index for index, field in enumerate(_ASK_FALLBACK_ORDER)}
+    if spec.language == "ar" and spec.piece_type.value == "ring":
+        order["size"], order["karat"] = 1, 2
+    if spec.stone_type_candidates:
+        order["stone_type"], order["size"] = 2, 3
+    return min(needed, key=lambda field: order.get(field, 99))
+
+
+def _choose_question_field(ctx: ToolContext, inp: AskIn, needed: list[str]) -> tuple[str, str, str | None]:
+    fallback = _fallback_question_field(needed, inp.spec)
+    customer_text = rules.prepare(inp.customer_said or "")
+    malformed_empty_article_opening = bool(re.search(
+        r"\bi need (?:a|an) of\b.*\bring\b",
+        customer_text,
+    ))
+    open_choice = next((f for f, offered in (("karat", inp.spec.karat_candidates), ("size", inp.spec.size_candidates),
+                                             ("stone_carat", inp.spec.carat_candidates)) if offered and f in needed), None)
+    if open_choice:
+        return open_choice, "fallback", "the customer offered two values for this field: ask which one"
+    if malformed_empty_article_opening and inp.spec.piece_type.value == "ring" and "size" in needed:
+        return "size", "fallback", "explicit custom ring opening: collect the ring size first"
+    if (len(needed) < 2 or ctx.llm is None or not ctx.settings.planner_use_llm
+            or ctx.settings.llm_provider == "fake"):
+        return fallback, "fallback", None
+
+    prompt = json.dumps({
+        "customer_message": inp.customer_said,
+        "recent_conversation": recent_conversation(ctx.session, inp.case_id) if inp.case_id else [],
+        "known_spec": _facts(inp.spec, []),
+        "candidate_fields": sorted(needed),
+        "previously_asked": inp.already_asked,
+        "instruction": (
+            "Choose the single missing detail that is most useful to ask for next, using the customer conversation "
+            "and request context. Do not follow a fixed sequence. If the customer interrupted an unanswered question "
+            "to ask something, continue with that same unresolved detail before moving to unrelated missing fields. "
+            "Return only JSON: {\"field\": one candidate field}."
+        ),
+    }, ensure_ascii=False)
+    try:
+        response = ctx.llm.generate_json(
+            "Select one eligible next question for a jewellery order. Never invent a field or choose outside the candidates.",
+            prompt,
+            model=ctx.settings.llm_primary_model,
+        )
+    except LLMProviderError:
+        _logger.warning("LLM next-question selection failed; using the safe fallback.")
+        return fallback, "fallback", "LLM selection call failed"
+
+    try:
+        result = json.loads(response)
+    except json.JSONDecodeError:
+        _logger.warning("LLM next-question selection returned invalid JSON; using the safe fallback.")
+        return fallback, "fallback", "LLM selection returned invalid JSON"
+    field = result.get("field") if isinstance(result, dict) else None
+    if field not in needed:
+        _logger.warning("LLM next-question selection returned an ineligible field; using the safe fallback.")
+        return fallback, "fallback", "LLM selection returned an ineligible field"
+    return field, "llm", None
 
 
 def _budget_suggestion(ctx: ToolContext, spec: Spec) -> SuggestionOut | None:
@@ -148,6 +251,8 @@ def _is_confirm(spec: Spec, field: str) -> bool:
     if field == "side_stone_carat":
         s = spec.side_target(field)
         return bool(s and s.carat_each is not None)
+    if {"karat": spec.karat_candidates, "size": spec.size_candidates, "stone_carat": spec.carat_candidates}.get(field):
+        return False
     return not spec.is_missing(field)
 
 
@@ -173,8 +278,14 @@ def _side(spec: Spec, field: str):
     return spec.side_target(field)
 
 
-def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -> tuple[str, dict]:
+def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None,
+          recent_answered_topic: str | None = None) -> tuple[str, dict]:
     """(template name, variables) for one question. Numbers here are constants or engine/customer figures."""
+    if field == "stone_type" and len(spec.stone_type_candidates) >= 2:
+        names = [_STONE_NAMES[lang].get(name, name) for name in spec.stone_type_candidates[:2]]
+        if spec.stone_type_both_clarify:
+            return "ask_stone_type_both_clarify", {"stone_a": names[0], "stone_b": names[1]}
+        return "ask_stone_type_choice", {"stone_a": names[0], "stone_b": names[1]}
     if field in ("side_stone_type", "side_stone_carat"):
         s = _side(spec, field)
         # never print a number nobody gave: until a count exists the question is asked about "the side stones"
@@ -196,7 +307,9 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
             word = _STONE_WORDS[lang].get(s.type, "")
             return "ask_side_stone_carat", {"count": n, "stone": word + "s" if lang == "en" and word and not word.endswith("s") and n > 1 else word}
         return "ask_side_stone_carat_generic", {}
-    if field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field):
+    offered_two = {"karat": spec.karat_candidates, "size": spec.size_candidates, "stone_carat": spec.carat_candidates}.get(field)
+    if (field not in ("budget_aed", "side_stone_type", "side_stone_carat") and not spec.is_missing(field)
+            and not offered_two):
         return _confirm_part(field, spec, lang)
     if field == "size":
         if spec.size_candidates:  # "6 or 7": offer exactly those, once, instead of repeating the same question
@@ -209,6 +322,8 @@ def _part(field: str, spec: Spec, lang: str, suggestion: SuggestionOut | None) -
             sep = " or " if lang == "en" else " أو "
             names = [f"{T.format_number(k, lang)}K" if lang == "en" else T.format_number(k, lang) for k in spec.karat_candidates]
             return "ask_karat_clarify", {"karat_options": sep.join(names)}
+        if recent_answered_topic == "gold_rates":
+            return "ask_karat_after_rates", {}
         return "ask_karat", {"karat_options": T.karat_options(lang)}
     if field == "stone_carat":
         stone = _stone_phrase(spec, lang)
@@ -230,16 +345,17 @@ def _facts(spec: Spec, fields: list[str]) -> dict:
     names = {"piece_type": "the type of piece", "karat": "the gold karat", "size": "the size", "colour": "the gold colour",
              "stone_type": "which stone the centre stone is", "stone_carat": "the centre stone size in carat",
              "budget_aed": "an optional budget"}
-    return {"ask_about": [names.get(f, f) for f in fields], "already_understood": describe(spec),
-            "customer_wants_centre_stone": spec.centre_stone_change.value if spec.centre_stone_change.present else None}
+    facts = {"ask_about": [names.get(f, f) for f in fields], "already_understood": describe(spec),
+             "customer_wants_centre_stone": spec.centre_stone_change.value if spec.centre_stone_change.present else None}
+    if spec.stone_type_candidates:
+        facts["customer_considering_stones"] = list(spec.stone_type_candidates)
+    return facts
 
 
 @tool("ask_customer", "Ask only for fields that are missing or low-confidence, in one natural message.", AskIn)
 def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     from app.messages.speak import speak_many
     needed = [f for f in inp.spec.needs_question(ctx.settings.ask_below_confidence) if f not in inp.already_asked]
-    order = {f: i for i, f in enumerate(_ASK_ORDER)}
-    needed.sort(key=lambda f: order.get(f, 99))
     # The stone-size question is better with a budget-fitted suggestion, which needs the karat and piece type first.
     if "stone_carat" in needed and inp.spec.budget_aed.present and ({"karat", "piece_type", "stone_type"} & set(needed)):
         needed.remove("stone_carat")
@@ -249,31 +365,42 @@ def ask_customer(ctx: ToolContext, inp: AskIn) -> AskOut:
     # ONE field per message, always. Earlier versions asked up to two due fields in one message (max_questions=2), and a
     # later patch only separated read-backs from open questions, so "is it 18K, and is the centre stone a diamond?" still
     # went out as one message and one "yes" could not be told apart from two answers.
-    chosen = needed[:1]
-    if not chosen:
+    if not needed:
         return AskOut(questions=[], done=True)
+    field, selected_by, selection_note = _choose_question_field(ctx, inp, needed)
+    chosen = [field]
     suggestion = _budget_suggestion(ctx, inp.spec) if "stone_carat" in chosen and inp.spec.is_missing("stone_carat") else None
     confirming = [f for f in chosen if f != "budget_aed" and _is_confirm(inp.spec, f)]
-    parts = [_part(f, inp.spec, inp.language, suggestion) for f in chosen]
+    parts = [_part(f, inp.spec, inp.language, suggestion, inp.recent_answered_topic) for f in chosen]
     if inp.photo_colour:
         parts.insert(0, ("photo_read", {"colour": inp.photo_colour}))
+    if suggestion and chosen == ["stone_carat"] and hedge.message_hedged(inp.customer_said or ""):
+        _, variables = parts[-1]
+        parts[-1] = ("ask_stone_carat_fit_unsure", variables)
     questions = [Question(field=f, text=T.render(n, inp.language, **v))
                  for f, (n, v) in zip(chosen, parts[1:] if inp.photo_colour else parts)]
-    extra = None
+    extra = {}
     if inp.spec.budget_aed.present:  # the customer's own figure with its currency, as a ready-made phrase
         b = inp.spec.budget_aed.value
         extra = {"budget_text": f"{T.format_amount(b, inp.language, places=0 if b == b.to_integral() else 2)}"
                                 + (" درهم" if inp.language == "ar" else "")}
         if inp.language != "ar":
             extra["budget_text"] = "AED " + extra["budget_text"]
+    stated_karat = rules.extract_karat(rules.prepare(inp.customer_said or ""))
+    if inp.spec.karat.present and stated_karat == inp.spec.karat.value:
+        extra["karat"] = inp.spec.karat.value
+    facts = _facts(inp.spec, chosen)
+    if inp.spec.based_on_name:
+        facts["based_on_design"] = inp.spec.based_on_name
     composed = speak_many(ctx, parts, inp.language, purpose="ask the customer these questions in one friendly message",
-                          facts=_facts(inp.spec, chosen), customer_said=inp.customer_said, extra_slots=extra)
+                          facts=facts, customer_said=inp.customer_said, extra_slots=extra or None)
     if inp.case_id:
         ctx.session.add(Outbox(case_id=inp.case_id, channel="chat", kind="question", language=inp.language,
                                body=composed.text, sent_at=ctx.now()))
         ctx.session.flush()
     return AskOut(questions=questions, done=False, message=composed.text, composed_by=composed.by,
-                  composed_note=composed.why, suggestion=suggestion, confirming=confirming)
+                  composed_note=composed.why, selected_by=selected_by, selection_note=selection_note,
+                  suggestion=suggestion, confirming=confirming)
 
 
 # ---------------------------------------------------------------- get_gold_rate
@@ -334,6 +461,7 @@ class PricedCandidate(BaseModel):
     total: Decimal | None  # exact price from the pricing engine, None if it could not be priced
     quote: Quote | None
     price_error: str | None = None
+    price_pending: bool = False  # only today's gold rate is missing or stale: the piece can be shown, not priced
     image_path: str | None = None
 
 
@@ -343,24 +471,26 @@ class MatchOut(BaseModel):
     confidence: float | None = None
 
 
-@tool("match_inventory", "Score the spec against stock and return the three closest pieces with exact prices.",
+@tool("match_inventory", "Score the spec against available stock and price the matching candidates.",
       MatchIn)
 def match_inventory(ctx: ToolContext, inp: MatchIn) -> MatchOut:
     book, rates, now = load_price_book(ctx.session), load_gold_rates(ctx.session), ctx.now()
     res = match(inp.spec, book, on=now.date(), threshold=ctx.settings.match_auto_select_threshold,
-                top_n=ctx.settings.match_top_n)
+                top_n=len(book) if ctx.settings.stock_choice_enabled else ctx.settings.match_top_n)
     age = _max_age(ctx)
     cands = []
     for c in res.candidates:
-        quote, err = None, None
+        quote, err, pending = None, None, False
         try:
             quote = engine.price(PriceRequest(sku=c.sku), book, rates, now, vat_rate=ctx.settings.vat_rate,
                                  currency=ctx.settings.currency, max_rate_age=age)
+        except (StaleRateError, MissingRateError) as e:
+            err, pending = str(e), True  # the piece is fine; today's gold rate has not been entered
         except PricingError as e:
             err = str(e)
         cands.append(PricedCandidate(reasons=c.reasons, sku=c.sku, name_en=c.name_en, name_ar=c.name_ar, match_score=c.match_score,
                                      reliable=c.reliable, total=quote.total_low if quote else None, quote=quote,
-                                     price_error=err, image_path=c.image_path))
+                                     price_error=err, price_pending=pending, image_path=c.image_path))
     return MatchOut(match=res, candidates=cands,
                     confidence=res.candidates[0].match_score if res.candidates else 0.0)
 

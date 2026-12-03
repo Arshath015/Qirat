@@ -5,15 +5,19 @@ import App from "../App";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-it("the first page has two cards: the customer's WhatsApp chat and the jeweller dashboard", () => {
+it("the first page has separate doors for sizing, customer chat, and the jeweller dashboard", () => {
   render(<MemoryRouter initialEntries={["/"]}><App /></MemoryRouter>);
+  const size = screen.getByRole("link", { name: /Open ring and bangle size guide/ });
   const chat = screen.getByRole("link", { name: /Open the customer chat on WhatsApp/ });
   const crm = screen.getByRole("link", { name: /Open the jeweller dashboard/ });
+  expect(size.getAttribute("href")).toBe("/size");
   expect(chat.getAttribute("href")).toBe("/chat");
   expect(crm.getAttribute("href")).toBe("/jeweller");
+  expect(screen.getByRole("heading", { name: "Find your size" })).toBeTruthy();
+  expect(screen.getByText(/Measure with a ruler, paper, or thread/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Chat on WhatsApp" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Jeweller dashboard" })).toBeTruthy();
-  expect(screen.getAllByRole("link").length).toBe(2);  // nothing else competes with the two doors
+  expect(screen.getAllByRole("link").length).toBe(3);
 });
 
 it("the chat lives at /chat and looks like WhatsApp: business header, encryption notice, message box, send button", () => {

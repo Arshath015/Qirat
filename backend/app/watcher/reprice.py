@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from app.db.models import Case, QuoteRow, RateWatch, Reminder
+from app.db.models import Case, Outbox, QuoteRow, RateWatch, Reminder
 from app.messages import templates as T
 from app.numcheck.check import check_text
 from app.planner.loop import load_state, save_state
@@ -38,6 +38,15 @@ def check_rate_watches(ctx: ToolContext) -> list[dict]:
         old = ctx.session.get(QuoteRow, w.quote_id)
         if old is None or old.status not in ("sent", "approved"):
             w.status = "cancelled"  # accepted, rejected or already superseded: nothing to update
+            continue
+        case, state = load_state(ctx, old.case_id)
+        if state.revises_quote_id == old.id:  # a revision is already being prepared: the stale offer is withdrawn, not re-priced
+            old.status, w.status = "superseded", "cancelled"
+            lang = state.language if state.language in T.TEMPLATES else "en"
+            ctx.session.add(Outbox(case_id=old.case_id, channel="chat", kind="status", language=state.language,
+                                   body=T.render("after_quote_earlier_withdrawn", lang, quote=old.id), sent_at=ctx.now()))
+            ctx.session.flush()
+            out.append({"quote_id": old.id, "withdrawn": "a revision is pending"})
             continue
         try:
             quote, notes = price_request_to_quote(ctx, PriceRequest.model_validate(old.request_json))
@@ -148,12 +157,20 @@ def accept_quote(ctx: ToolContext, case_id: str, quote_id: str | None = None) ->
     case, state = load_state(ctx, case_id)
     if state.bundle_id and state.bundle_stage == "sent":
         return _accept_from_bundle(ctx, case, state, quote_id)
+    if state.revises_quote_id and quote_id in (None, state.revises_quote_id):
+        from app.planner import after_quote
+        earlier = ctx.session.get(QuoteRow, state.revises_quote_id)
+        if earlier is not None and earlier.status == "sent":
+            after_quote.withdraw_revision(ctx, state)  # they chose the quote in hand: the revision is no longer wanted
     if quote_id is not None and quote_id != state.quote_id:
         raise ValueError(f"{quote_id} is not the quote that was sent to you.")
     q = ctx.session.get(QuoteRow, state.quote_id) if state.quote_id else None
     if q is None or q.status != "sent":
         raise ValueError("There is no sent quote to accept.")
     q.status = "accepted"
+    from app.planner.after_quote import SETTLED_BY_ACCEPTING
+    if state.escalation in SETTLED_BY_ACCEPTING:
+        state.escalation = None  # otherwise the case would wait for a person and the order would never be opened
     state.finished, state.outcome = False, None  # the case was resting after "sent"; accepting wakes it so the job can be opened
     for w in ctx.session.query(RateWatch).filter_by(quote_id=q.id, status="active"):
         w.status = "cancelled"

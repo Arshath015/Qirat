@@ -10,6 +10,7 @@ import Landing from "./pages/Landing";
 import Orders from "./pages/Orders";
 import Queue from "./pages/Queue";
 import Rates from "./pages/Rates";
+import SizePortal from "./pages/SizePortal";
 import Stock from "./pages/Stock";
 import Trace from "./pages/Trace";
 
@@ -40,6 +41,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/chat" element={<Chat />} />
+        <Route path="/size" element={<SizePortal />} />
         <Route path="/jeweller/*" element={<JewellerArea />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

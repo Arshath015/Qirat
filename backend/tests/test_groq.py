@@ -28,11 +28,11 @@ def ok(text='{"ok": true}'):
     return httpx.Response(200, json={"choices": [{"message": {"content": text}}]})
 
 
-def test_uses_the_first_key_and_stays_on_it():
+def test_keys_are_used_in_turn():
     p, calls, _ = provider(lambda i, r: ok())
-    for _ in range(3):
+    for _ in range(4):
         p.generate_json("s", "u")
-    assert [k for k, _ in calls] == [1, 1, 1]  # fixed priority, not round-robin
+    assert [k for k, _ in calls] == [1, 2, 3, 1]
 
 
 def test_rate_limited_key_is_parked_and_the_next_key_serves():
@@ -42,14 +42,55 @@ def test_rate_limited_key_is_parked_and_the_next_key_serves():
         clock=lambda: now[0])
     assert p.generate_json("s", "u") == '{"ok": true}'
     assert [k for k, _ in calls] == [1, 2]
-    assert pool.slots[0].until == pytest.approx(151.5)  # Groq's own hint, not a guess
+    assert list(pool.slots[0].model_until.values()) == [pytest.approx(151.5)]  # Groq's own hint, not a guess
     calls.clear()
-    p.generate_json("s", "u")
-    assert [k for k, _ in calls] == [2]  # key 1 is skipped with NO request while it is known to be exhausted
+    for _ in range(4):
+        p.generate_json("s", "u")
+    assert 1 not in [k for k, _ in calls]  # key 1 is skipped with NO request while it is known to be exhausted
     now[0] = 200.0
     calls.clear()
-    p.generate_json("s", "u")
-    assert [k for k, _ in calls] == [1]  # and comes back by itself
+    for _ in range(3):
+        p.generate_json("s", "u")
+    assert 1 in [k for k, _ in calls]  # and comes back by itself
+
+
+def test_keys_of_one_organisation_are_parked_together():
+    def handler(i, request):
+        if i in (1, 3):  # the same organisation
+            return httpx.Response(429, text="in organization `org_abc` tokens per day. Please try again in 9m0s.")
+        return ok()
+    p, calls, pool = provider(handler)
+    pool.slots[2].org = "org_abc"  # learned earlier
+    p.generate_json("s", "u", model="small")
+    for _ in range(4):
+        p.generate_json("s", "u", model="small")
+    assert [k for k, _ in calls].count(1) == 1 and 3 not in [k for k, _ in calls]
+
+
+def test_waits_for_a_key_instead_of_giving_up():
+    now = [0.0]
+    p, calls, _ = provider(
+        lambda i, r: httpx.Response(429, text="Please try again in 3s.") if now[0] < 3 else ok(), clock=lambda: now[0])
+    p._sleep = lambda seconds: now.__setitem__(0, now[0] + seconds)
+    assert p.generate_json("s", "u", model="small") == '{"ok": true}'
+    assert now[0] >= 4 and p.stats["failed"] == 0
+
+
+def test_language_requests_move_to_the_fallback_model_when_the_first_has_no_quota():
+    def handler(i, request):
+        if b"gpt-oss-120b" in request.content:
+            return httpx.Response(429, text="tokens per day. Please try again in 30m0s.")
+        return ok()
+    p, calls, _ = provider(handler)
+    assert p.generate_json("s", "u") == '{"ok": true}'
+    assert calls[-1][1]["model"] == "openai/gpt-oss-20b" and p.stats["served:openai/gpt-oss-20b"] == 1
+
+
+def test_an_oversized_request_does_not_park_any_key():
+    p, calls, pool = provider(lambda i, r: httpx.Response(429, text="Request too large ... tokens per minute"))
+    with pytest.raises(LLMProviderError, match="too large"):
+        p.generate_json("s", "u", model="small")
+    assert len(calls) == 1 and all(not s.model_until for s in pool.slots)
 
 
 def test_rejected_key_is_parked_for_an_hour():
@@ -122,6 +163,7 @@ def test_empty_message_is_an_error_not_a_silent_blank():
 def test_parse_retry_after():
     assert parse_retry_after("Please try again in 26m50.496s.") == pytest.approx(1610.496)
     assert parse_retry_after("try again in 7.5s") == 7.5 and parse_retry_after("nothing here") is None
+    assert parse_retry_after("try again in 1h2m3s") == 3723 and parse_retry_after("try again in 780ms") == pytest.approx(0.78)
 
 
 def test_keys_load_from_numbered_env_names_in_order(tmp_path, monkeypatch):
@@ -133,3 +175,16 @@ def test_keys_load_from_numbered_env_names_in_order(tmp_path, monkeypatch):
     assert load_groq_keys(f) == ["aaa", "bbb", "ccc"]
     monkeypatch.setenv("GROQ_API_KEY_2", "override")
     assert load_groq_keys(f) == ["aaa", "override", "ccc"]
+
+
+def test_one_models_daily_limit_does_not_block_the_fallback_model():
+    def handler(i, request):
+        if b'"model":"big"' in request.content.replace(b" ", b""):
+            return httpx.Response(429, text="tokens per day. Please try again in 30m0.0s.")
+        return ok()
+    p, calls, _ = provider(handler)
+    with pytest.raises(LLMProviderError):
+        p.generate_json("s", "u", model="big")
+    calls.clear()
+    assert p.generate_json("s", "u", model="small") == '{"ok": true}'  # the same keys still serve the other model
+    assert len(calls) == 1

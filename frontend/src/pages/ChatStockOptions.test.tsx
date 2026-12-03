@@ -45,6 +45,22 @@ it("shows each stock piece with its real photo, name and exact price", async () 
   expect(within(cards[2]).queryByRole("img")).toBeNull();  // no photo: a blank slot, not a broken image
 });
 
+it("marks the stock piece currently in use", async () => {
+  const view = {
+    ...picking,
+    waiting: "jeweller",
+    pending_fields: [],
+    quick_replies: [],
+    messages: [{ ...picking.messages[0], options: options.map((option, index) => ({ ...option, in_use: index === 1 })) }],
+  };
+  stub(view);
+  mount();
+  const list = await screen.findByRole("list", { name: "Stock pieces" });
+  const cards = within(list).getAllByRole("listitem");
+  expect(within(cards[1]).getByText("In use")).toBeTruthy();
+  expect(within(cards[0]).queryByText("In use")).toBeNull();
+});
+
 it("choosing a piece sends its name as the answer", async () => {
   stub(picking, { ...picking, pending_fields: [], waiting: "jeweller", quick_replies: [] });
   mount();
@@ -109,4 +125,22 @@ it("shows the unavailable label in Arabic, and not on an ordinary quote card", a
   mount();
   await screen.findByText(/Estimated total/);
   expect(screen.queryByText("No longer available")).toBeNull();
+});
+
+it("says the price is to be confirmed when today's rate is missing, never showing a figure", async () => {
+  stub({ ...picking, messages: [{ ...picking.messages[0], options: [{ ...options[0], price: null }] }] });
+  mount();
+  const list = await screen.findByRole("list", { name: "Stock pieces" });
+  const card = within(list).getAllByRole("listitem")[0];
+  expect(within(card).getByText("Price to be confirmed by the jeweller")).toBeTruthy();
+  expect(within(card).queryByText(/n\/a|Exact price/)).toBeNull();
+  expect((within(card).getByRole("button", { name: "Choose this piece" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("does not repeat every card as a reply button, so the cards are not buried", async () => {
+  stub(picking);
+  mount();
+  await screen.findByRole("list", { name: "Stock pieces" });
+  const chips = within(screen.getByRole("group", { name: "Quick replies" })).getAllByRole("button").map((b) => b.textContent);
+  expect(chips).toEqual(["None of these"]);
 });

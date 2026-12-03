@@ -66,6 +66,17 @@ def test_the_details_are_read_back_with_the_budget_before_anything_is_quoted(cli
     assert [c["label"] for c in v["quick_replies"]] == ["Yes, that's right", "Budget is flexible", "Budget is fixed", "Change something"]
 
 
+def test_per_piece_budget_scope_is_read_back_and_kept_for_the_jeweller(client):
+    v = begin(client, REQUEST + " each")
+    assert "8,000 per piece" in strip_greeting(outs(v)[-1])
+    v = say(client, v, "Yes, and my budget is flexible")
+    quote_id = pending(client)[0]["quote_id"]
+    detail = client.get(f"/api/jeweller/quotes/{quote_id}", headers=JW).json()
+    budget = next(row for row in detail["spec_rows"] if row["field"] == "budget_aed")
+    assert budget["value"] == "8000 per piece"
+    assert detail["spec"]["budget_scope"] == "per_piece"
+
+
 def test_yes_and_flexible_prepares_the_quote_and_tells_the_jeweller_the_budget_can_move(client):
     v = say(client, begin(client), "Yes, and my budget is flexible")
     assert v["waiting"] == "jeweller", (v["pending_fields"], outs(v)[-2:])

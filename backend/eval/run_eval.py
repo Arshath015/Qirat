@@ -55,7 +55,9 @@ def hostile_llm(system: str, user: str) -> str:
 
 def reply_for(pending: list[str], answers: dict, lang: str) -> str:
     required = [f for f in pending if f != "budget_aed"]
-    return ", ".join(answers.get(f, "no idea") for f in required) or answers.get("piece_type", "ok")
+    if not required:  # only the optional budget was asked: decline it (answering with the piece word changed the request)
+        return "لا توجد ميزانية" if lang == "ar" else "no budget"
+    return ", ".join(answers.get(f, "no idea") for f in required)
 
 
 def audit_outbound(ctx, case_id: str) -> tuple[int, int, list[str]]:
@@ -90,9 +92,16 @@ def audit_outbound(ctx, case_id: str) -> tuple[int, int, list[str]]:
                     if sug:
                         allowed |= {Decimal(str(sug[k])) for k in ("carat", "total_low", "total_high")}
                 case_row = session.get(Case, case_id)
-                b = (((case_row.spec_json or {}).get("budget_aed") or {}).get("value")) if case_row else None
+                spec = (case_row.spec_json if case_row else None) or {}
+                b = (spec.get("budget_aed") or {}).get("value")
                 if b is not None:
                     allowed.add(Decimal(str(b)))
+                # and what the customer said about their own piece, which the acknowledgement repeats back to them
+                size = (spec.get("size") or {}).get("value") or {}
+                own = [(spec.get("karat") or {}).get("value"), size.get("number")]
+                for stone in (spec.get("stones") or {}).get("value") or []:
+                    own += [stone.get("carat_each"), stone.get("count")]
+                allowed |= {Decimal(str(n)) for n in own if n is not None}
             nums = extract_numbers(text)
             res = check_text(text, allowed)
             checked += len(nums)
@@ -157,7 +166,11 @@ def pct(values: list[float], p: float) -> float:
 def run(limit: int | None, adversarial: bool, out_dir: Path) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix="qirat-eval-"))
     settings = Settings(database_url=f"sqlite:///{tmp / 'eval.db'}", media_dir=str(tmp / "media"),
-                        planner_use_llm=adversarial, llm_provider="fake")
+                        planner_use_llm=adversarial, llm_provider="fake",
+                        # this set measures the single-quote path (request -> questions -> quote -> approval -> send); the
+                        # stock-or-custom choice and the read-back are covered by the conversation bible. Fixed here so the
+                        # result does not depend on the machine's .env
+                        stock_choice_enabled=False, confirm_before_quote_enabled=False)
     engine = make_engine(settings.database_url)
     Base.metadata.create_all(engine)
     llm = FakeLLM(hostile_llm) if adversarial else None

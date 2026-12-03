@@ -155,7 +155,30 @@ def test_preview_offline_demo_is_labelled(ctx):
     spec = spec_from(ctx, "18K rose gold ring with a diamond")
     out = call_tool("render_preview", ctx, {"case_id": "c1", "spec": spec})
     assert out.preview.status == "ok" and "Illustration only" in out.preview.label
-    assert out.preview.image_path.endswith(".svg") and out.preview.glb_note
+    assert out.preview.image_path.endswith(".png") and out.preview.mime == "image/png" and out.preview.glb_note
+    from PIL import Image
+    with Image.open(out.preview.image_path) as image:
+        assert image.size == (1200, 480)
+
+
+def test_preview_prompt_preserves_custom_stone_details(ctx):
+    from app.preview.render import build_prompt
+    spec = spec_from(ctx, "18K rose gold ring with a 0.5 carat diamond and 6 side rubies")
+    prompt = build_prompt(spec).lower()
+    assert "three-panel triptych" in prompt and "front view" in prompt and "side view" in prompt and "top view" in prompt
+    assert "diamond" in prompt and "ruby" in prompt and "side stones" in prompt
+
+
+def test_comfyui_can_render_a_concept_without_a_customer_photo(ctx):
+    from app.preview.render import ComfyUIProvider
+    provider = ComfyUIProvider(ctx.settings)
+    prompt = "three-view design"
+    text_to_image = provider._workflow(None, prompt)
+    assert text_to_image["empty_latent"]["class_type"] == "EmptyLatentImage"
+    assert "reference_image" not in text_to_image
+    image_to_image = provider._workflow("ring.png", prompt)
+    assert image_to_image["reference_image"]["inputs"]["image"] == "ring.png"
+    assert "empty_latent" not in image_to_image
 
 
 def test_preview_timeout_never_blocks(ctx):

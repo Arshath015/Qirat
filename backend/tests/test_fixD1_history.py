@@ -37,7 +37,8 @@ def test_history_lists_decided_quotes_newest_first_with_date_and_status_but_not_
     assert first["date"] == (BASE + timedelta(hours=3)).isoformat() and first["total_low"] and first["summary"]
     sup = next(i for i in d["items"] if i["status"] == "superseded")
     assert sup["date"] == sup["created_at"] and sup["decided_by"] is None  # never decided: dated by when it was made
-    assert d["counts"] == {"approved": 1, "sent": 1, "accepted": 1, "rejected": 1, "superseded": 1}
+    assert d["counts"] == {"approved": 1, "sent": 1, "accepted": 1, "rejected": 1,
+                           "customer_declined": 0, "superseded": 1}
 
 
 def test_history_can_be_filtered_by_status_and_rejects_unknown_ones(client):

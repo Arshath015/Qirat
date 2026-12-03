@@ -5,6 +5,7 @@ import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 import PhotoDrop, { validatePhoto } from "../components/PhotoDrop";
 import SizeFinder from "../components/SizeFinder";
+import { createTestRecording } from "../lib/testRecorder";
 
 const KEY = "qirat.case";
 
@@ -46,8 +47,10 @@ const COPY = {
     privacy: "Photos are private and deleted after the retention period", checked: "Every quote is checked by a jeweller", live: "Priced at today's gold rate",
     encrypted: "Messages and calls are end-to-end encrypted. No one outside of this chat can read them.", today: "Today", home: "Back to home",
     drop: "Drop your photo to attach it", accept: "Accept this quote", accepted: "Quote accepted", unavailable: "No longer available", download: "Download PDF", again: "Start a new request",
-    choose: "Choose this piece", exactPrice: "Exact price, VAT included", optCustom: "Made to your exact spec", optStock: "From our stock",
+    choose: "Choose this piece", inUse: "In use", exactPrice: "Exact price, VAT included", pricePending: "Price to be confirmed by the jeweller", gram: "g", to: "to", dir: "ltr", optCustom: "Made to your exact spec", optStock: "From our stock",
     quote: "Your quote", updated: "Updated quote", estimate: "Estimated total", total: "Total incl. VAT", aed: "AED", hint: "Enter to send · Shift+Enter for a new line",
+    previewAlt: "Illustrative front, side and top views of the requested design",
+    previewCaption: "Illustration only: not the final piece · front, side and top views",
     colours: { yellow: "yellow gold", white: "white gold", rose: "rose gold" } as Record<string, string>,
     examples: ["Like this photo, but with a smaller centre stone. Budget around AED 5,000", "An 18K rose gold solitaire ring with a 0.5 carat diamond", "A 22K yellow gold bangle, 20 cm"],
   },
@@ -60,8 +63,10 @@ const COPY = {
     privacy: "الصور خاصة وتُحذف بعد فترة الاحتفاظ", checked: "الصائغ يراجع كل عرض", live: "التسعير بسعر الذهب اليوم",
     encrypted: "الرسائل والمكالمات مشفّرة من طرف إلى طرف. لا يمكن لأحد خارج هذه المحادثة قراءتها.", today: "اليوم", home: "العودة إلى الرئيسية",
     drop: "أفلت الصورة لإرفاقها", accept: "قبول العرض", accepted: "تم قبول العرض", unavailable: "لم يعد متاحاً", download: "تنزيل PDF", again: "بدء طلب جديد",
-    choose: "اختر هذه القطعة", exactPrice: "السعر النهائي شاملاً الضريبة", optCustom: "مصنوعة حسب مواصفاتك", optStock: "من مخزوننا",
+    choose: "اختر هذه القطعة", inUse: "قيد الاستخدام", exactPrice: "السعر النهائي شاملاً الضريبة", pricePending: "يؤكد الصائغ السعر", gram: "غ", to: "إلى", dir: "rtl", optCustom: "مصنوعة حسب مواصفاتك", optStock: "من مخزوننا",
     quote: "عرض السعر", updated: "عرض محدّث", estimate: "الإجمالي التقديري", total: "الإجمالي شاملاً الضريبة", aed: "درهم", hint: "Enter للإرسال",
+    previewAlt: "مناظر توضيحية للتصميم من الأمام والجانب والأعلى",
+    previewCaption: "رسم توضيحي فقط وليس القطعة النهائية · من الأمام والجانب والأعلى",
     colours: { yellow: "ذهب أصفر", white: "ذهب أبيض", rose: "ذهب وردي" } as Record<string, string>,
     examples: ["مثل هذه الصورة لكن بحجر مركزي أصغر. ميزانيتي نحو ٥٠٠٠ درهم", "خاتم سوليتير ذهب وردي عيار ١٨ بألماسة ٠٫٥ قيراط", "إسورة ذهب أصفر عيار ٢٢ بطول ٢٠ سم"],
   },
@@ -85,10 +90,15 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
           {o.image_url ? <img src={o.image_url as string} alt={o.name as string} loading="lazy" /> : <div className="stock-noimg" aria-hidden="true" />}
           <figcaption dir="auto">
             <strong>{o.name as string}</strong>
-            {o.karat ? <span className="stock-spec">{o.karat as number}K {t.colours[o.colour as string] ?? (o.colour as string)} · {Number(o.weight_g).toFixed(2)} g</span> : null}
+            {o.in_use ? <span className="badge ok">{t.inUse}</span> : null}
+            {o.karat ? <span className="stock-spec">{o.karat as number}K {t.colours[o.colour as string] ?? (o.colour as string)} · {Number(o.weight_g).toFixed(2)} {t.gram}</span> : null}
             {(o.stones as string[] | undefined)?.length ? <span className="stock-stones">{(o.stones as string[]).join(", ")}</span> : null}
-            <span className="stock-price"><small>{t.aed}</small> {aed(o.price as string)}</span>
-            <span className="muted small">{t.exactPrice}</span>
+            {o.price ? (
+              <>
+                <span className="stock-price" dir={t.dir}><small>{t.aed}</small> {aed(o.price as string)}</span>
+                <span className="muted small">{t.exactPrice}</span>
+              </>
+            ) : <span className="stock-price pending">{t.pricePending}</span>}
           </figcaption>
           <button type="button" className="wa-linkbtn" disabled={!enabled} onClick={() => onPick(o.name as string)}>{t.choose}</button>
         </figure>
@@ -99,17 +109,24 @@ function StockOptions({ options, t, enabled, onPick }: { options: Json[]; t: Cop
 
 function QuoteCard({ m, t, canAccept, accepted, onAccept }: { m: Json; t: Copy; canAccept: boolean; accepted: boolean; onAccept: () => void }) {
   const q = m.quote as Json;
-  // the other option of a custom + stock pair once the customer has chosen: still shown, but clearly not available any more
-  const unavailable = q.status === "superseded" && !!q.option;
+  const preview = q.preview as Json | undefined;
+  // the other option of a custom + stock pair, or a quote a revised one has replaced: still shown, clearly not available any more
+  const unavailable = q.status === "superseded";
   return (
     <div className={`quote-card${unavailable ? " unavailable" : ""}`}>
       {q.option && <div className="qc-option">{q.option_label ? `${q.option_label} · ${t.optCustom}` : q.option === "stock" ? `${t.optStock}: ${q.piece}` : t.optCustom}</div>}
       <div className="qc-head"><span>{m.kind === "reprice" ? t.updated : t.quote} · {q.ref}</span>{accepted && <span className="badge ok">{t.accepted}</span>}{unavailable && <span className="badge">{t.unavailable}</span>}</div>
       <div className="qc-total">
         <div className="qc-label">{q.kind === "exact" ? t.total : t.estimate}</div>
-        <div className="qc-amount"><small>{t.aed}</small>{range(q.total_low, q.total_high)}</div>
+        <div className="qc-amount" dir={t.dir}><small>{t.aed}</small>{range(q.total_low as string, q.total_high as string, t.to)}</div>
       </div>
       <p className="qc-text" dir="auto">{m.body}</p>
+      {preview?.status === "ok" && typeof preview.image_url === "string" && (
+        <figure className="qc-preview">
+          <img src={preview.image_url} alt={t.previewAlt} loading="lazy" />
+          <figcaption>{t.previewCaption}</figcaption>
+        </figure>
+      )}
       {m.pdf_url && (
         <a className="wa-doc" href={m.pdf_url as string} target="_blank" rel="noreferrer">
           <span className="wa-doc-icon" aria-hidden="true"><Icon name="file" /></span>
@@ -136,6 +153,10 @@ export default function Chat() {
   const [outgoing, setOutgoing] = useState<Json | null>(null);  // the message just sent, shown at once while the reply is on its way
   const [over, setOver] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const [savingRecording, setSavingRecording] = useState(false);
+  const [recordingStatus, setRecordingStatus] = useState("");
+  const [recordingError, setRecordingError] = useState("");
+  const [recordingNote, setRecordingNote] = useState("");
 
   const uiLang: "en" | "ar" = view?.language === "ar" ? "ar" : view?.language === "en" ? "en" : lang;
   const t = COPY[uiLang];
@@ -162,6 +183,23 @@ export default function Chat() {
     try { localStorage.removeItem(KEY); } catch { /* storage blocked */ }
     setSession(null);
     setView(null);
+  }
+
+  async function saveConversation() {
+    if (!session) return;
+    setSavingRecording(true);
+    setRecordingStatus("");
+    setRecordingError("");
+    try {
+      const recording = await createTestRecording(session.id, session.token, view, messages, recordingNote);
+      const result = await customerApi.saveTestRecording(recording);
+      setRecordingStatus(`Saved to ${result.saved_to}`);
+      setRecordingError(recording.capture_errors.join("\n"));
+    } catch (err) {
+      setRecordingStatus(err instanceof Error ? err.message : "Could not save the conversation.");
+    } finally {
+      setSavingRecording(false);
+    }
   }
 
   async function send(override?: string) {
@@ -230,12 +268,18 @@ export default function Chat() {
     catch (err) { setError(err instanceof ApiError ? err.message : "Could not accept the quote."); }
   }
 
-  const quick = ((view?.quick_replies ?? []) as Json[]).filter(() => view?.waiting === "customer");
+  // a piece shown as a card has its own "Choose this piece" button: repeating every name as a reply button only buries the cards
+  const onCards = new Set(lastOptionsIdx < 0 ? [] : ((messages[lastOptionsIdx].options ?? []) as Json[]).map((o) => o.name as string));
+  const quick = ((view?.quick_replies ?? []) as Json[])
+    .filter((q) => view?.waiting === "customer" && !(canPick && q.field === "stock_pick" && onCards.has(q.label as string)));
   const finished = !!view?.finished;
+  // a quote waiting for the customer's decision keeps the message box open: they can ask about it or ask for a change
+  const closed = finished && view?.can_reply !== true;
+  const acceptable = view?.acceptable_quotes as string[] | undefined;
   const hasContent = !!text.trim() || !!file;
 
   return (
-    <div className="wa-stage" dir="ltr" lang={uiLang}>{/* the WhatsApp frame (header, profile, buttons) never mirrors; only message text changes direction */}
+    <div className={`wa-stage${import.meta.env.DEV ? " has-recorder" : ""}`} dir="ltr" lang={uiLang}>{/* the WhatsApp frame (header, profile, buttons) never mirrors; only message text changes direction */}
       <Link to="/" className="wa-home"><Icon name="back" /> Qirat demo</Link>
       <div className="wa-phone">
         <div className="wa-status" aria-hidden="true"><span>9:41</span><span className="wa-status-icons"><i className="sig" /><i className="wifi" /><i className="batt" /></span></div>
@@ -259,7 +303,7 @@ export default function Chat() {
                 <button type="button" aria-pressed={lang === "ar"} onClick={() => setLang("ar")}>عربي</button>
               </div>
             )}
-            <span className="wa-head-icons" aria-hidden="true"><Icon name="video" /><Icon name="phone" /></span>
+            {session && <span className="wa-head-icons" aria-hidden="true"><Icon name="video" /><Icon name="phone" /></span>}
             {session && <button type="button" className="wa-iconbtn" onClick={forget} disabled={busy} aria-label={t.again} title={t.again}><Icon name="plus" /></button>}
           </header>
 
@@ -287,8 +331,9 @@ export default function Chat() {
                   <div className="bubble" dir="auto">
                     {m.quote ? (
                       <QuoteCard m={m} t={t}
-                        canAccept={(m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
-                        accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
+                        canAccept={acceptable ? acceptable.includes((m.quote as Json).ref as string)
+                          : (m.quote as Json).status === "sent" && view?.quote_status === "sent" && (sentCount > 1 || i === lastQuoteIdx)}
+                        accepted={(m.quote as Json).status === "accepted" || (view?.quote_status === "accepted" && i === lastQuoteIdx && !(m.quote as Json).option)} onAccept={() => void accept(acceptable || sentCount > 1 ? ((m.quote as Json).ref as string) : undefined)} />
                     ) : (
                       <>
                         {m.has_image && <ChatPhoto src={m.photo_url as string | undefined} local={m.photo_local as string | undefined} token={session?.token} alt="Your photo" />}
@@ -309,7 +354,7 @@ export default function Chat() {
             <div ref={end} />
           </div>
 
-          {finished ? (
+          {closed ? (
             <div className="wa-composer"><button type="button" className="wa-pillbtn" onClick={forget}>{t.again}</button></div>
           ) : (
             <>
@@ -357,6 +402,22 @@ export default function Chat() {
           )}
         </div>
       </div>
+      {import.meta.env.DEV && (
+        <aside className="wa-recorder" aria-label="Temporary test conversation recorder">
+          <strong>Record a conversation issue</strong>
+          <p>Development only. Add what went wrong; the chat and its context are saved with your note, so a screenshot is not needed.</p>
+          <label className="field wa-recorder-note">Issue note (optional)
+            <textarea value={recordingNote} onChange={(e) => setRecordingNote(e.target.value)} maxLength={4000}
+              rows={4} placeholder="What did the customer ask, and what should the assistant have done?" />
+          </label>
+          <button type="button" className="btn sm" disabled={!session || busy || savingRecording || messages.length === 0}
+            onClick={() => void saveConversation()}>
+            {savingRecording ? "Saving…" : "Save conversation"}
+          </button>
+          {recordingStatus && <p className="wa-recorder-status" role="status">{recordingStatus}</p>}
+          {recordingError && <p className="wa-recorder-error" role="alert">Image capture issue: {recordingError}</p>}
+        </aside>
+      )}
     </div>
   );
 }

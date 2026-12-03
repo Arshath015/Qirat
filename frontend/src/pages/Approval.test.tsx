@@ -70,6 +70,57 @@ describe("Approval screen", () => {
     expect(call?.[1]?.method).toBe("POST");
   });
 
+  it("sends a free-form instruction to the agent and pauses quote approval for the customer's reply", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).endsWith("/follow-up") && init?.method === "POST"
+        ? json({
+          ...base,
+          awaiting_customer_followup: true,
+          followup_instruction: "Explain the options clearly.",
+          followup_threads: [{
+            instruction: "Explain the options clearly.",
+            started_at: "2026-11-25T10:00:00",
+            completed_at: null,
+            outcome: null,
+            messages: [{ direction: "out", body: "Would you like to compare the options?", ts: "2026-11-25T10:00:00" }],
+          }],
+        })
+        : json(base));
+    mount();
+    const instruction = await screen.findByLabelText("Instruction for the agent");
+    expect(instruction.closest(".decision-bar")).toBeNull();
+    fireEvent.change(instruction, { target: { value: "Explain the options clearly." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send follow-up" }));
+
+    expect(await screen.findByText("Waiting for the customer's reply")).toBeTruthy();
+    expect(await screen.findByText("Follow-up sent to the customer chat. Replies will appear here.")).toBeTruthy();
+    expect(screen.getByText("Would you like to compare the options?")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve and send/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith("/follow-up"))!;
+    expect(call[1]?.method).toBe("POST");
+    expect(JSON.parse((call[1] as RequestInit).body as string)).toEqual({ instruction: "Explain the options clearly." });
+  });
+
+  it("shows a follow-up send failure beside the instruction instead of appearing to do nothing", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).endsWith("/follow-up") && init?.method === "POST"
+        ? json({ detail: "The number check blocked this follow-up." }, 409)
+        : json(base));
+    mount();
+    fireEvent.change(await screen.findByLabelText("Instruction for the agent"), { target: { value: "Explain the price." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send follow-up" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The number check blocked this follow-up.");
+  });
+
+  it("does not offer approval while a customer follow-up is waiting", async () => {
+    fetchMock.mockImplementation(() => json({ ...base, awaiting_customer_followup: true }));
+    mount();
+    expect(await screen.findByText("Waiting for the customer's reply")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Approve and send/ })).toBeNull();
+    expect(screen.queryByLabelText("Instruction for the agent")).toBeNull();
+  });
+
   it("does not offer approval for a superseded quote", async () => {
     fetchMock.mockImplementation(() => json({ ...base, status: "superseded" }));
     mount();

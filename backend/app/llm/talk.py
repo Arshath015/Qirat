@@ -46,7 +46,9 @@ SYSTEM = (
     "'Thank you for ...' ('Thank you for reaching out', 'for sharing', 'for your interest', 'for your patience'): vary how you "
     "start, and keep it brief. Never sound like a form or a template. No emojis, not salesy, no filler. "
     "STRICT RULES: (1) Keep EXACTLY the same information, the same questions and the same meaning as the draft: do not add, "
-    "drop or change any fact, question or offer, and do not ask anything the draft does not ask. (2) Keep every {{placeholder}} "
+    "drop or change any fact, question or offer, and do not ask anything the draft does not ask. You may briefly acknowledge "
+    "the customer's stated reaction or preference, but phrase it as their perspective; never claim you independently verified it. "
+    "(2) Keep every {{placeholder}} "
     "from the draft exactly as written, in curly braces. Never write any number, digit, amount or number word yourself. You MAY "
     "use a placeholder listed under optional to acknowledge something the customer told us, such as their own budget. "
     "(3) At most three short sentences. (4) Do not invent prices, discounts, delivery times or promises. (5) A figure listed under " "optional is the CUSTOMER'S OWN number (their budget): never call it a price, a cost or the price of any piece. "
@@ -128,10 +130,14 @@ def compose(llm: LLMProvider | None, settings: Settings, *, purpose: str, lang: 
             f"{user}\n\nYour previous text was rejected because it {reason}. Rewrite it following the rules exactly: no digits "
             "or number words of your own, only the placeholders given, the same questions as the draft.")
         try:
-            raw = llm.generate_json(system, prompt, model=settings.llm_primary_model, temperature=0.5 if attempt == 1 else 0.2)
+            model = settings.llm_primary_model if attempt == 1 else settings.llm_fallback_model
+            raw = llm.generate_json(system, prompt, model=model, temperature=0.5 if attempt == 1 else 0.2)
             text = str(json.loads(re.sub(r"^```(?:json)?|```$", "", raw.strip()).strip())["text"])
         except (LLMProviderError, json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
-            return Composed(fallback, "template", f"LLM unusable ({e.__class__.__name__})")
+            reason = f"unusable response ({e.__class__.__name__})"
+            if attempt == 2:
+                return Composed(fallback, "template", f"LLM unusable ({e.__class__.__name__})")
+            continue
         reason = validate_generated(text, set(slots), required, draft) or ""
         if not reason:
             break

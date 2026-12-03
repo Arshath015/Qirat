@@ -1,6 +1,7 @@
 """Read models shared by the customer chat, the approval screen and the trace view."""
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from app.approval.service import ack_required
 from app.api.catalog import catalog_url
 from app.api.fit import quote_fit
 from app.messages.quick import quick_replies
+from app.numcheck.format import format_number
 from app.planner.guard import help_chips
 from app.db.models import AuditLog, Case, Inbox, JobTicket, Outbox, PriceBook, QuoteBundle, QuoteRow
 from app.pricing.types import Quote
@@ -26,6 +28,16 @@ def media_url(ctx: ToolContext, path: str | None) -> str | None:
     return "/api/media/" + rel.as_posix()
 
 
+def _has_reference_photo(ctx: ToolContext, case: Case) -> bool:
+    now = ctx.now()
+    return any(
+        photo.get("path") and photo.get("expires_at")
+        and datetime.fromisoformat(photo["expires_at"]) > now
+        and Path(photo["path"]).is_file()
+        for photo in case.photos_json or []
+    )
+
+
 def piece_facts(ctx: ToolContext, sku: str, ar: bool) -> dict:
     """What a customer needs to tell stock pieces apart: karat, gold colour, weight and the stones set in it."""
     from app.pricing.repo import load_price_book
@@ -39,7 +51,11 @@ def piece_facts(ctx: ToolContext, sku: str, ar: bool) -> dict:
     for s in piece.stones:
         rate = rates.get(s.stone_rate_id)
         label = (rate.stone_type if rate else "stone") or "stone"
-        stones.append(f"{s.count} × {label}" + (f" {s.carat_each.normalize():f} ct" if s.carat_each is not None else ""))
+        unit = "قيراط" if ar else "ct"
+        if ar:
+            from app.tools.impl import _STONE_NAMES
+            label = _STONE_NAMES["ar"].get(label, "حجر")
+        stones.append(f"{s.count} × {label}" + (f" {s.carat_each.normalize():f} {unit}" if s.carat_each is not None else ""))
     return {"karat": piece.karat, "colour": piece.colour, "weight_g": str(piece.weight_g) if piece.weight_g is not None else None,
             "stones": stones}
 
@@ -55,6 +71,7 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     ar = bool(case and case.language == "ar")
     offers = st.get("stock_options") or []
     offer_sets = st.get("stock_offer_sets") or []
+    active_sku = st.get("chosen_sku")
     piece_name = {o["sku"]: (o.get("name_ar") if ar else o.get("name_en")) or o["sku"] for grp in [*offer_sets, offers] for o in grp}
     shown_sets = iter(offer_sets)
     bundle = ctx.session.query(QuoteBundle).filter_by(case_id=case_id).first()
@@ -66,6 +83,9 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
         j = q.quote_json
         out = {"ref": q.id, "kind": j["kind"], "currency": j.get("currency", "AED"), "total_low": j["total_low"],
                "total_high": j["total_high"], "karat": j["karat"], "status": q.status, "version": q.version}
+        preview = q.preview_json or {}
+        out["preview"] = {"status": preview.get("status"), "label": preview.get("label"),
+                          "image_url": media_url(ctx, preview.get("image_path"))}
         if bundle is not None and q.id in (bundle.custom_quote_id, bundle.stock_quote_id):  # one of the two options sent together
             out["option"] = "custom" if q.id == bundle.custom_quote_id else "stock"
             if bundle.stock_sku == "karats":  # the same piece in two karats: each card is labelled with its karat
@@ -81,6 +101,7 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
             return None
         mine = next(shown_sets, None) or offers  # the pieces THIS message offered (a changed search must not rewrite older messages)
         return [{"sku": o["sku"], "name": piece_name[o["sku"]], "price": o["total"], "currency": "AED",
+                 "in_use": o["sku"] == active_sku,
                  "image_url": catalog_url(o.get("image_path")), **piece_facts(ctx, o["sku"], ar)} for o in mine]
 
     msgs += [{"direction": "out", "kind": m.kind, "body": m.body, "ts": m.sent_at.isoformat(), "has_image": False,
@@ -89,17 +110,39 @@ def conversation(ctx: ToolContext, case_id: str) -> list[dict]:
     return sorted(msgs, key=lambda m: m["ts"])
 
 
+def _acceptable(ctx: ToolContext, case: Case, st: dict) -> list[str]:
+    """Quotes with the customer that they can still accept (while a revision is prepared, the earlier one stays here)."""
+    rows = ctx.session.query(QuoteRow).filter(QuoteRow.case_id == case.id, QuoteRow.status == "sent").order_by(QuoteRow.id)
+    current = {st.get("quote_id"), st.get("revises_quote_id"), *(st.get("bundle_approved") or [])}
+    return [row.id for row in rows if row.id in current]
+
+
 def case_view(ctx: ToolContext, case: Case) -> dict:
     st = case.state_json or {}
-    chips = quick_replies(st.get("pending_fields", []), st.get("suggestion"), case.language, st.get("confirming", []),
+    pending_fields = st.get("pending_fields", [])
+    has_reference_photo = _has_reference_photo(ctx, case)
+    if (st.get("stock_step") == "pick_answer" and "stock_more_confirmation" not in pending_fields
+            and not st.get("pick_to_confirm") and not st.get("escalation")):
+        pending_fields = ["stock_pick"]
+    chips = quick_replies(pending_fields, st.get("suggestion"), case.language, st.get("confirming", []),
                           ((st.get("spec") or {}).get("size_candidates") or []), st.get("stock_options") or [],
                           ((st.get("spec") or {}).get("karat_candidates") or []), ((st.get("spec") or {}).get("carat_candidates") or []),
-                          has_budget=bool((((st.get("spec") or {}).get("budget_aed")) or {}).get("value") is not None))
+                          has_budget=bool((((st.get("spec") or {}).get("budget_aed")) or {}).get("value") is not None),
+                          pick_disambiguation_number=st.get("pick_disambiguation_number"),
+                          pick_to_confirm=st.get("pick_to_confirm"),
+                          budget_candidates=st.get("budget_range_candidates") or [],
+                          has_more_options=bool(st.get("stock_option_queue")),
+                          has_reference_photo=has_reference_photo)
+    if "tweak_carat" in pending_fields:
+        chips = [{"field": "tweak_carat", "label": f"{c} ct" if case.language != "ar" else f"{format_number(Decimal(c), 'ar')} قيراط",
+                  "value": f"{c} carat" if case.language != "ar" else f"{c} قيراط"} for c in st.get("tweak_options") or []]
     if st.get("help_chips") and not st.get("finished"):  # after an out-of-scope or unreadable message: the way back, as taps
         offer_stock = bool(ctx.settings.stock_choice_enabled and st.get("stock_step") is None and not st.get("quote_id"))
         chips = chips[:12] + help_chips(case.language, stock=offer_stock)
     return {"case_id": case.id, "status": case.status, "language": case.language, "waiting": st.get("waiting"),
-            "pending_fields": st.get("pending_fields", []), "finished": st.get("finished", False),
+            "pending_fields": pending_fields, "finished": st.get("finished", False),
+            "acceptable_quotes": (acceptable := _acceptable(ctx, case, st)),
+            "can_reply": not st.get("finished", False) or bool(acceptable),
             "outcome": st.get("outcome"), "quote_status": st.get("quote_status"),
             "piece_type": ((st.get("spec") or {}).get("piece_type") or {}).get("value"),
             "needs_person": (str(st.get("escalation") or "").startswith("customer_")
@@ -149,6 +192,8 @@ def spec_rows(spec: Spec, flag_below: float) -> list[dict]:
         if name == "stone_count_change":
             shown = spec.photo.visible_stones if spec.photo and spec.photo.available else None
             return f"{v} side stones requested" + (f" (the photo shows {shown})" if shown else "")
+        if name == "budget_aed" and spec.budget_scope == "per_piece":
+            return f"{v} per piece"
         return str(v)
     rows = []
     # (the customer's own words are in the conversation; "centre stone change", "stone count change" and an engraving nobody mentioned
@@ -232,6 +277,15 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
     matches = match_inventory(ctx, MatchIn(spec=spec))
     case = ctx.session.get(Case, row.case_id)
     st = (case.state_json if case else None) or {}
+    awaiting_followup = (
+        st.get("approval_followup_pending")
+        and st.get("approval_followup_quote_id") == row.id
+    )
+    followup_threads = [
+        {key: thread.get(key) for key in ("instruction", "started_at", "completed_at", "outcome", "messages")}
+        for thread in st.get("approval_followup_history", [])
+        if thread.get("quote_id") == row.id
+    ]
     prev = row.preview_json or {}
     versions = [{"id": q.id, "version": q.version, "status": q.status, "kind": q.kind,
                  "total_low": q.quote_json["total_low"], "total_high": q.quote_json["total_high"]}
@@ -257,6 +311,9 @@ def quote_detail(ctx: ToolContext, row: QuoteRow) -> dict:
                     "glb_note": prev.get("glb_note"), "error": prev.get("error"), "provider": prev.get("provider")},
         "versions": versions, "approved_by": row.approved_by, "rejected_reason": row.rejected_reason,
         "job_ticket_id": ticket.id if ticket else None, "conversation": conversation(ctx, row.case_id),
+        "awaiting_customer_followup": bool(awaiting_followup),
+        "followup_instruction": st.get("approval_followup_instruction") if awaiting_followup else None,
+        "followup_threads": followup_threads,
         "bundle": bundle_view(ctx, row),
         "fit": quote_fit(ctx, row),
     }
@@ -338,6 +395,22 @@ def attention_reason(escalation: str | None, price_failure: str | None) -> tuple
                 "Contact the customer, or fill the detail in yourself.")
     if esc.startswith("customer_asked_for_jeweller"):
         return ("The customer asked to talk to the jeweller.", "Contact the customer.")
+    if esc == "customer_quantity_request":
+        return ("The customer requested multiple units of a piece.", "Confirm availability and the total for the requested quantity.")
+    if esc == "customer_customization_requires_jeweller":
+        return ("The customer selected a stock piece and requested a custom design.",
+                "Review the requested changes and prepare an estimate. Do not approve the stock piece as-is.")
+    if esc == "customer_multiple_stones_require_jeweller":
+        return ("The customer is considering multiple stone types in one piece.",
+                "Confirm the stone placement and sizes before preparing any quote.")
+    if esc == "customer_prefers_stock_piece":
+        return ("The customer would rather have one of the stock pieces shown.",
+                "Contact them about that piece; do not send the open quote as it is.")
+    if esc == "customer_wants_change_after_quote":
+        return ("The customer asked for a change to a quote they were sent.",
+                "Read the chat, then edit or prepare a quote for the change; the sent quote is still open to them.")
+    if esc == "customer_unclear_stock_choice":
+        return ("The customer could not clarify the stock choice or quantity.", "Contact the customer to confirm what they want.")
     if esc == "number_check_blocked":
         return ("A message did not pass the automatic number check, so nothing was sent to the customer.",
                 "Open the trace to see which number differed.")
@@ -367,6 +440,6 @@ def attention_view(ctx, case: Case) -> dict:
         summary += f" with {by['centre_stone'].split(',')[0]}"
     return {"case_id": case.id, "status": "Needs attention", "reason": what, "next_step": todo,
             "summary": summary, "since": (case.updated_at or case.created_at).isoformat(), "started": case.created_at.isoformat(),
-            "has_photo": bool(case.photos_json), "waiting_for": st.get("waiting"),
+            "has_photo": _has_reference_photo(ctx, case), "waiting_for": st.get("waiting"),
             "escalation": st.get("escalation"), "price_failure": st.get("price_failure"), "language": case.language,
             "request": first.body if first else "", "spec_rows": rows, "flags": flags}

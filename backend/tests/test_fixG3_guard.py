@@ -40,7 +40,7 @@ def test_tapping_see_stock_pieces_shows_them(client):
     v = begin(client, "18K rose gold ring")
     v = say(client, v, "can I get a discount?")
     tap = next(c for c in v["quick_replies"] if c["label"] == "See stock pieces")["value"]
-    v = say(client, v, tap)
+    v = say(client, v, tap, stock_browse=True)
     assert any(m["kind"] == "stock_options" for m in v["messages"]) or v["pending_fields"] in (["stock_pick"], ["stock_choice"])
 
 

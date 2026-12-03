@@ -44,6 +44,7 @@ LABELS = {
         "unpriced1": "Small stones that are not fully specified (for example a halo seen in your photo) are not included in this price.",
         "unpriced2": "Our jeweller will confirm their type and size and price them separately.",
         "illus": "Illustration only: not the final piece.",
+        "view_title": "Design illustration · front, side and top views",
         "metal": "gold", "making": "Making charge", "stone": "Stones", "vat": "VAT",
         "to": "to", "grams": "g", "rate": "Gold rate", "karat_word": "",
     },
@@ -57,6 +58,7 @@ LABELS = {
         "unpriced1": "الأحجار الصغيرة غير المحددة بالكامل (مثل الهالة الظاهرة في صورتك) غير مشمولة في هذا السعر.",
         "unpriced2": "سيؤكد الصائغ نوعها وحجمها ويسعّرها بشكل منفصل.",
         "illus": "الصورة للتوضيح فقط وليست القطعة النهائية.",
+        "view_title": "رسم توضيحي للتصميم · من الأمام والجانب والأعلى",
         "metal": "ذهب عيار", "making": "أجور الصياغة", "stone": "الأحجار", "vat": "ضريبة القيمة المضافة",
         "to": "إلى", "grams": "جرام", "rate": "سعر الذهب:", "karat_word": "عيار",
     },
@@ -228,12 +230,14 @@ def render_quote_pdf(ctx, row, quote: Quote, lang: str):
     y -= 5 * mm
     put([(f"{row.id} / {quote.gold_rate_id}", True)], edge, y, 7, edge_anchor, grey=True)  # ids: ignored by the check
 
+    c.showPage()
     prev = row.preview_json or {}
     img = prev.get("image_path")
     if img and Path(img).is_file() and Path(img).suffix.lower() in (".png", ".jpg", ".jpeg"):
         try:
-            c.drawImage(img, left, 30 * mm, width=60 * mm, height=60 * mm, preserveAspectRatio=True)
-            put([ar(L["illus"])], edge, 26 * mm, 8, edge_anchor, grey=True)
+            put([ar(L["view_title"])], left, H - 25 * mm, 13)
+            c.drawImage(img, left, H - 115 * mm, width=170 * mm, height=68 * mm, preserveAspectRatio=True)
+            put([ar(L["illus"])], left, 28 * mm, 9, grey=True)
         except Exception:
             pass  # a bad image must not block the quote
     c.showPage()

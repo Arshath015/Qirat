@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from enum import Enum
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -32,9 +32,10 @@ KARAT_ASK_BELOW = 0.75  # karat drives the price: never accept a guess, ask unle
 
 
 class PhotoReading(BaseModel):
-    """What classical CV could read from the customer's photo (see app.spec.photo)."""
+    """Photo findings from classical CV and their independent vision-model check."""
 
     available: bool = False
+    vision_check: Literal["confirmed", "review", "unavailable"] = "unavailable"
     metal_colour: str | None = None  # rose | yellow | white | two_tone, or None when unclear
     colour_confidence: float = 0.0
     tones: list[str] = Field(default_factory=list)  # every tone seen: ["rose", "white"] for a two-tone piece
@@ -52,6 +53,7 @@ class Source(str, Enum):
     TEXT = "text"
     CUSTOMER_ANSWER = "customer_answer"
     CUSTOMER_MODIFICATION = "customer_modification"  # what the customer WANTS changed, as opposed to what the photo shows
+    STOCK = "stock"  # attributes already recorded on a selected inventory piece
     JEWELLER_EDIT = "jeweller_edit"
     DEFAULT = "default"
 
@@ -133,10 +135,14 @@ class Spec(BaseModel):
     karat: Attr[int] = Field(default_factory=Attr)
     colour: Attr[str] = Field(default_factory=Attr)
     stones: Attr[list[StoneSpec]] = Field(default_factory=Attr)
+    stone_type_candidates: list[str] = Field(default_factory=list)
+    stone_type_both_clarify: bool = False
     size: Attr[SizeSpec] = Field(default_factory=Attr)
     style_notes: Attr[str] = Field(default_factory=Attr)
+    soft_colour_preferences: list[str] = Field(default_factory=list)
     engraving: Attr[str] = Field(default_factory=Attr)
     budget_aed: Attr[Decimal] = Field(default_factory=Attr)  # customer-supplied, not agent-generated
+    budget_scope: Literal["total", "per_piece"] = "total"
     centre_stone_change: Attr[str] = Field(default_factory=Attr)  # "smaller" | "larger" relative to the reference
     # how many side stones the customer WANTS when that differs from what the photo shows (e.g. 3 instead of the photo's 5);
     # kept apart from the photo reading, like centre_stone_change
@@ -145,6 +151,7 @@ class Spec(BaseModel):
     size_candidates: list[Decimal] = Field(default_factory=list)
     karat_candidates: list[int] = Field(default_factory=list)  # likewise "18 or 21" for the karat
     carat_candidates: list[Decimal] = Field(default_factory=list)  # likewise "3 or 4" for the centre stone's carat
+    carat_range: list[Decimal] = Field(default_factory=list)  # approximate interval, not competing carat choices
     # the customer does not know their ring or bangle size ("I'll try it on in the shop"): not asked again; the quote says the size
     # is still to be confirmed and the jeweller settles it before the piece is made
     size_deferred: bool = False
@@ -168,7 +175,7 @@ class Spec(BaseModel):
         the customer wants in full rose gold). The customer's words win; the jeweller is told about the difference."""
         ph = self.photo
         if not (ph and ph.available and ph.tones and self.colour.present
-                and self.colour.source in (Source.TEXT, Source.CUSTOMER_ANSWER, Source.JEWELLER_EDIT)):
+                and self.colour.source in (Source.TEXT, Source.CUSTOMER_ANSWER, Source.STOCK, Source.JEWELLER_EDIT)):
             return None
         extra = [t for t in ph.tones if t != self.colour.value]
         if not extra:
@@ -221,7 +228,7 @@ class Spec(BaseModel):
             self.size_candidates = []
             self.size_deferred = False
         c = self.centre_stone()
-        if c is not None and c.carat_each is not None:
+        if c is not None and c.carat_each is not None and not self.carat_range:
             self.carat_candidates = []
             self.carat_deferred = False
         if self.karat.present and not self.karat.hedged:
@@ -234,7 +241,7 @@ class Spec(BaseModel):
                 if name == "size" and self.piece_type.value not in SIZED_PIECES:
                     continue
                 if name == "karat" and self.karat_options:
-                    continue  # two karats were asked for: both are quoted
+                    continue  # only an explicitly resolved multi-karat request is quoted as both options
                 if name == "size" and self.size_deferred:
                     flags.append("size_unconfirmed")
                     continue
@@ -318,6 +325,8 @@ class Spec(BaseModel):
             if not a.present or a.confidence < floor:
                 out.append(name)
         centre = self.centre_stone()
+        if self.stone_type_candidates and centre is None:
+            out.append("stone_type")
         # "make the centre stone smaller" implies a centre stone: we need to know which one before we can size or price it.
         if self.centre_stone_change.present and centre is None:
             out.append("stone_type")
