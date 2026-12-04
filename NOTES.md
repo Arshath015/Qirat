@@ -151,7 +151,7 @@ untouched and is what runs when the customer does not engage, nothing similar is
 - Seed gold rates are stamped when you run `python -m app.seed`; a rate older than 36 hours is refused by the pricing engine, so
   reseed (or enter a rate on the Gold rate page) before a demo.
 
-- **Stock catalogue** (`/jeweller/stock`, API in `backend/app/api/stock.py`): the jeweller adds, edits, removes pieces, changes units and uploads photos. Prices are never typed: the pricing engine computes them from weight, karat, stones and making rule at today's gold rate. Remove is a soft delete (the row stays inactive so old quotes still read); 0 units keeps a piece listed as sold out but the matcher stops offering it. The signed-in name defaults to Arshath.
+- **Stock catalogue** (`/jeweller/stock`, API in `backend/app/api/stock.py`): the jeweller adds, edits, removes pieces, changes units and uploads photos. Prices are never typed: the pricing engine computes them from weight, karat, stones and making rule at today's gold rate. Remove is a soft delete (the row stays inactive so old quotes still read); 0 units keeps a piece listed as sold out but the matcher stops offering it. The signed-in name defaults to "Jeweller".
 
 ## The conversation contract (1 December 2026)
 - **Customer wording is built by code.** `llm_talk` is now off by default: the number check cannot stop a rewrite from inventing a claim ("you have a budget in mind", "sure, I'll show you our designs"). The model still reads every customer message. The jeweller's follow-up drafts still use the model (number-checked).

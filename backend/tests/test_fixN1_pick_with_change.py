@@ -15,7 +15,7 @@ from app.seed import seed
 from app.spec import rules
 
 NOW = datetime(2026, 11, 15, 12, 0)
-JW = {"Authorization": "Bearer test-token", "X-Jeweller-Name": "Arshath"}
+JW = {"Authorization": "Bearer test-token", "X-Jeweller-Name": "Jeweller"}
 
 
 @pytest.fixture

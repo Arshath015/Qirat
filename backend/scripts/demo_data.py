@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
-JW = {"Authorization": "Bearer dev-token", "X-Jeweller-Name": "Arshath", "Content-Type": "application/json"}
+JW = {"Authorization": "Bearer dev-token", "X-Jeweller-Name": "Jeweller", "Content-Type": "application/json"}
 
 
 def call(path, data=None, headers=None, method=None, js=None):

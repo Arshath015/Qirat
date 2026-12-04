@@ -1,0 +1,14 @@
+.git
+**/.env*
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/*.db
+backend/var
+backend/data/fixtures/catalog/raw
+test-conversations
+test-data
+snapshot
+Championship-Kit

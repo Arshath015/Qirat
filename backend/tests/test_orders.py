@@ -1,7 +1,7 @@
 """Orders: accepting a quote opens a workshop order, tells the customer, reserves a stock piece; the jeweller moves it along."""
 from tests.test_stock_choice_api import begin, client, options_message, say  # noqa: F401  (client is a fixture)
 
-JW = {"Authorization": "Bearer test-token", "X-Jeweller-Name": "Arshath"}
+JW = {"Authorization": "Bearer test-token", "X-Jeweller-Name": "Jeweller"}
 
 
 def outs(v):

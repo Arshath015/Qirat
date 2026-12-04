@@ -42,6 +42,16 @@ The demo opens the dashboard without a sign-in page (the frontend sends the demo
 `QIRAT_REPRICE_THRESHOLD_PCT`, preview provider (`offline_demo` or `comfyui`), `QIRAT_PLANNER_USE_LLM`, and more.
 With no LLM configured everything still works from the deterministic rules and templates.
 
+## Deploy (Vercel)
+
+One project, one URL: `Dockerfile.vercel` builds the frontend and runs it with the API in a single container. Import the
+repository in Vercel (root directory = repository root) and set these environment variables: `QIRAT_LLM_PROVIDER=groq`,
+`QIRAT_PLANNER_USE_LLM=true`, `GROQ_API_KEY_1..N`. Without keys it still runs on rules and templates
+(`QIRAT_LLM_PROVIDER=fake`).
+
+This is a public demo setup: sample prices, the jeweller dashboard open to anyone, and a SQLite database in `/tmp` that
+resets when the container is idle or redeployed. Do not enter real personal data.
+
 ## The LLM (Groq)
 
 Put `GROQ_API_KEY_1`, `GROQ_API_KEY_2`, ... in `backend/.env` (gitignored) and set `QIRAT_LLM_PROVIDER=groq`. Keys are tried in
@@ -58,8 +68,8 @@ Maintenance (re-price watched quotes, due follow-ups, privacy purge): `python -m
 ## Tests and eval
 
 ```powershell
-cd backend ; python -m pytest -q                      # 921 passed, 1 skipped
-cd frontend ; npm test -- --run ; npm run build       # 94 tests, typecheck, production build
+cd backend ; python -m pytest -q                      # 1069 passed
+cd frontend ; npm test -- --run ; npm run build       # 101 tests, typecheck, production build
 cd backend ; python -m eval.run_eval                  # 50 sample requests: time to quote and number mismatches
 cd backend ; python -m eval.run_eval --adversarial-llm  # a planner LLM that tries to skip approval and slip numbers in
 ```

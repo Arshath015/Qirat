@@ -15,6 +15,7 @@ export default function Landing() {
 
       <section className="landing-hero">
         <h1>Custom jewellery, quoted in minutes</h1>
+        <p className="landing-note">Demo: sample stock and gold rates, not real prices. The WhatsApp chat is simulated.</p>
       </section>
 
       <div className="landing-cards">

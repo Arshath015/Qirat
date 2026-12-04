@@ -10,7 +10,7 @@ it("demo mode: /jeweller opens the dashboard straight away, with no sign-in page
   localStorage.clear();
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ pending: [], needs_attention: [], reminders: [], rates: [] })))));
   render(<MemoryRouter initialEntries={["/jeweller"]}><App /></MemoryRouter>);
-  expect(await screen.findByText(/Welcome back, Arshath/)).toBeTruthy();
+  expect(await screen.findByText(/Welcome back, Jeweller/)).toBeTruthy();
   expect(screen.queryByText("Access token")).toBeNull();
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   expect(jewellerAuth.token).toBe("dev-token");  // the API calls carry the demo token

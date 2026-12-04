@@ -14,7 +14,7 @@ from app.db.base import Base, make_engine, make_session_factory
 from app.llm.factory import get_llm
 from app.tools.core import utcnow
 
-from . import catalog, customer, jeweller, orders, sizing, stock, test_recording
+from . import catalog, customer, hosting, jeweller, orders, sizing, stock, test_recording
 
 
 async def _maintenance_loop(app: FastAPI, interval: int) -> None:
@@ -54,6 +54,10 @@ def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, ll
     st.llm = llm if llm is not None else get_llm(settings)
     st.media_dir = Path(settings.media_dir)
     st.pdf_renderer = None
+    if settings.demo_seed:
+        hosting.seed_demo(app)
+    if settings.rate_limit_per_minute > 0:
+        hosting.limit_messages(app, settings.rate_limit_per_minute)
     try:  # step 6 provides the PDF renderer; absent PDF support must not stop the API
         from app.docs.quote_pdf import render_quote_pdf
         st.pdf_renderer = render_quote_pdf
@@ -72,5 +76,8 @@ def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, ll
     @app.get("/api/health")
     def health():
         return {"status": "ok", "llm_provider": st.llm.name, "preview_provider": settings.preview_provider}
+
+    if settings.static_dir:
+        hosting.serve_frontend(app, settings.static_dir)
 
     return app
