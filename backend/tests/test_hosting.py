@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
@@ -38,3 +39,28 @@ def test_one_client_cannot_flood_the_chat(tmp_path):
     assert codes[:2] == [200, 200] and codes[2] == 429
     other = client.post("/api/cases", data={"text": "hello"}, headers={"x-forwarded-for": "203.0.113.9"})
     assert other.status_code == 200
+
+
+def test_a_hosted_database_url_wins_over_sqlite():
+    from app.api.hosting import database_url
+    assert database_url("sqlite:///x.db", {}) == "sqlite:///x.db"
+    assert database_url("sqlite:///x.db", {"DATABASE_URL": "postgres://u:p@h/d"}) == "postgresql+psycopg://u:p@h/d"
+
+
+def test_a_file_written_by_one_instance_is_restored_on_another(tmp_path):
+    from app.api.hosting import SharedMedia
+    app = app_for(tmp_path)
+    one, two = tmp_path / "one", tmp_path / "two"
+    (one / "uploads").mkdir(parents=True)
+    (one / "uploads" / "p.jpg").write_bytes(b"photo")
+    SharedMedia(app.state.sessions, one).push()
+    SharedMedia(app.state.sessions, two).pull()
+    assert (two / "uploads" / "p.jpg").read_bytes() == b"photo"
+
+
+@pytest.mark.parametrize("raw", [
+    '{"ok": true}', '```json\n{"ok": true}\n```', 'The box is fine.\n\n```json\n{"ok": true}\n```',
+])
+def test_a_json_answer_is_found_in_the_vision_models_reply(raw):
+    from app.spec.extract import _strip_fences
+    assert _strip_fences(raw) == '{"ok": true}'

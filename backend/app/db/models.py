@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, Numeric, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Integer, LargeBinary, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -220,3 +220,11 @@ class AuditLog(Base):
     confidence: Mapped[float | None] = mapped_column()
     latency_ms: Mapped[float | None] = mapped_column()
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class MediaFile(Base):
+    """Hosting only: a copy of an uploaded photo or generated file, so every instance can serve it."""
+
+    __tablename__ = "media_file"
+    name: Mapped[str] = mapped_column(String(300), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary)

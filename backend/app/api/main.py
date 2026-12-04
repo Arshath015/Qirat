@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
 from app.db import models  # noqa: F401
-from app.db.base import Base, make_engine, make_session_factory
+from app.db.base import make_engine, make_session_factory
 from app.llm.factory import get_llm
 from app.tools.core import utcnow
 
@@ -47,8 +47,9 @@ def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, ll
             task.cancel()
 
     app = FastAPI(title="Qirat custom-order agent", version="0.1.0", lifespan=lifespan)
-    engine = make_engine(settings.database_url)
-    Base.metadata.create_all(engine)
+    url = hosting.database_url(settings.database_url) if settings.demo_seed else settings.database_url
+    engine = make_engine(url)
+    hosting.create_tables(engine)
     st = app.state
     st.settings, st.engine, st.sessions, st.clock = settings, engine, make_session_factory(engine), clock
     st.llm = llm if llm is not None else get_llm(settings)
@@ -56,6 +57,8 @@ def create_app(settings: Settings | None = None, *, clock: Callable = utcnow, ll
     st.pdf_renderer = None
     if settings.demo_seed:
         hosting.seed_demo(app)
+        if not url.startswith("sqlite"):
+            hosting.share_media(app)
     if settings.rate_limit_per_minute > 0:
         hosting.limit_messages(app, settings.rate_limit_per_minute)
     try:  # step 6 provides the PDF renderer; absent PDF support must not stop the API

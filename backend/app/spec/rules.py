@@ -685,7 +685,13 @@ def parse_answer(field: str, text: str, piece_type: str | None = None, strict: b
                 and any(word not in {"a", "the", "about", "around", "roughly", "approximately", "maybe"}
                         for word in re.findall(r"[^\W\d_]+", core))):
             return None  # "the green one" is a stone choice, not a one-carat answer
+        if extract_budget(text) is not None or re.search(_CUR + r"|\bbudget\b|ميزاني", t):
+            # money in the reply: only a number that carries the carat word is a stone size
+            cued = re.search(r"(?<![\d.,])(\d*\.?\d+)\s*-?\s*(?:carats?\b|cts?\b|قيراط)", t)
+            return Decimal(cued.group(1)) if cued else None
         v = extract_carat_answer(t)
+        if v is not None and v >= MIN_PLAUSIBLE_BUDGET:
+            return None  # no stone is this big: it is a price or a typo, so the question stays open
         if v is None:
             for pat, val in _RELATIVE_CARAT:  # "small one", "a big one": a size in words, offered back as a guess to confirm
                 if re.search(pat, t):
