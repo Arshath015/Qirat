@@ -3,7 +3,7 @@ export type Json = Record<string, any>;
 
 const TOKEN_KEY = "qirat.jeweller.token";
 const NAME_KEY = "qirat.jeweller.name.v2";
-export const DEFAULT_JEWELLER = "Arshath";
+export const DEFAULT_JEWELLER = "Jeweller";
 
 /** Demo mode (the default): the dashboard opens straight away with the demo token, no sign-in page. Build with
  *  VITE_REQUIRE_SIGNIN=true to bring the sign-in page back (the token is then typed in, as for a real deployment). */

@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     media_dir: str = "./var/media"
     # Local, development-only endpoint for exporting test conversations into the repository.
     test_recorder_enabled: bool = False
+    # Hosting. All off by default; Dockerfile.vercel turns them on.
+    demo_seed: bool = False  # fill an empty database with the sample price book, stock and gold rates on startup
+    static_dir: str | None = None  # a built frontend to serve from this process (one URL for app and API)
+    rate_limit_per_minute: int = 0  # customer messages per client address; 0 = off
 
 
     @cached_property
