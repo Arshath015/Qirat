@@ -214,7 +214,8 @@ def render_quote_pdf(ctx, row, quote: Quote, lang: str):
     c.line(left, y + 3 * mm, right, y + 3 * mm)
     y -= 3 * mm
     put([ar(L["total"] if quote.kind is QuoteKind.EXACT else L["est_total"])], item_x, y, 11, item_a)
-    put(amount_tokens(quote.total_low, quote.total_high, lang), amt_x, y, 12, amt_a)
+    # the total sits at the far edge: a range in the amount column would run into the total label
+    put(amount_tokens(quote.total_low, quote.total_high, lang), left if rtl else right, y, 12, "left" if rtl else "right")
     y -= 12 * mm
     put([ar(L["exact"] if quote.kind is QuoteKind.EXACT else L["estimate"])], edge, y, 9, edge_anchor)
     if UNPRICED_FLAGS & set(row.flags_json or []):
