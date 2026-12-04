@@ -264,7 +264,11 @@ class ExtractionResult(BaseModel):
 
 
 def _strip_fences(text: str) -> str:
-    text = re.sub(r"^```(?:json)?\s*", "", text.strip())
+    text = text.strip()
+    blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    if blocks:  # the vision model sometimes reasons in prose and puts its answer in a fenced block
+        return blocks[-1]
+    text = re.sub(r"^```(?:json)?\s*", "", text)
     return re.sub(r"\s*```$", "", text).strip()
 
 
